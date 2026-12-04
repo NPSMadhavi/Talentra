@@ -19,8 +19,8 @@ export default defineConfig(({ mode }) => {
       },
     },
     build: {
-      outDir: "../candidate-portal/dist/admin",
-      emptyOutDir: false,
+      outDir: "dist",
+      emptyOutDir: true,
       sourcemap: true,
       chunkSizeWarningLimit: 1200,
     },

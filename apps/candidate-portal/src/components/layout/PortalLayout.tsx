@@ -1,7 +1,7 @@
 import { useTranslation } from "react-i18next";
-import { Link, Outlet, useLocation, useNavigate } from "react-router-dom";
+import { Link, Outlet, useLocation, useMatch, useNavigate } from "react-router-dom";
 import { useEffect, useState } from "react";
-import { useLogout, useMe, useNotifications, useProfile } from "@/api/hooks";
+import { useApplications, useLogout, useMe, useNotifications, useProfile } from "@/api/hooks";
 import { Bell, LogOut } from "@/components/ui/icons";
 import { Avatar } from "@/components/ui/misc";
 import { useRealtime } from "@/hooks/useRealtime";
@@ -17,7 +17,14 @@ export function PortalLayout() {
   const navigate = useNavigate();
   const location = useLocation();
   const logout = useLogout();
+  const tenantAppMatch = useMatch("/:tenant/applications/:appId/*");
+  const rootAppMatch = useMatch("/applications/:appId/*");
+  const appMatch = tenantAppMatch ?? rootAppMatch;
   const basePrefix = location.pathname.startsWith(`/${tenant.slug}/`) ? `/${tenant.slug}` : "";
+  const apps = useApplications(tenant.slug);
+  const activeAppId = appMatch?.params.appId || apps.data?.[0]?.id;
+  const myAppTo = activeAppId ? `${basePrefix}/applications/${activeAppId}` : `${basePrefix}/applications`;
+  const isMyAppActive = Boolean(appMatch) || location.pathname === `${basePrefix}/applications`;
   const notifications = useNotifications(tenant.slug, Boolean(me.data));
   const [, setNotifVersion] = useState(0);
 
@@ -72,12 +79,22 @@ export function PortalLayout() {
     <div className="flex min-h-screen flex-col">
       <header className="border-b border-line bg-white">
         <div className="page flex min-h-[76px] flex-wrap items-center justify-between gap-x-6 gap-y-3 py-3">
-          <Link to={`/${tenant.slug}/applications`} className="min-h-[44px] no-underline">
+          <Link to={myAppTo} className="min-h-[44px] no-underline">
             <BrandMark />
           </Link>
           <div className="flex items-center gap-2.5">
             <Link
-              to={`/${tenant.slug}/notifications`}
+              to={myAppTo}
+              className={`rounded-xl px-3.5 py-2 text-sm font-semibold no-underline transition-colors ${
+                isMyAppActive
+                  ? "bg-brand-soft text-brand"
+                  : "text-ink-2 hover:bg-canvas hover:text-ink"
+              }`}
+            >
+              My application
+            </Link>
+            <Link
+              to={`${basePrefix}/notifications`}
               className="relative flex h-11 w-11 items-center justify-center rounded-full border border-line text-ink-2 hover:bg-canvas"
               aria-label={unread ? t("common.notificationsUnread", { count: unread }) : t("common.notifications")}
             >

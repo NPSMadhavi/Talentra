@@ -33,19 +33,7 @@ export function createApp() {
 
   const __dirname = path.dirname(fileURLToPath(import.meta.url));
   const candidateDistDir = path.resolve(__dirname, "../../candidate-portal/dist");
-  const adminDistDir = path.join(candidateDistDir, "admin");
   const candidateIndex = path.join(candidateDistDir, "index.html");
-  const adminIndex = path.join(adminDistDir, "index.html");
-
-  if (fs.existsSync(adminDistDir)) {
-    app.get("/admin", (_req, res) => res.redirect(301, "/admin/"));
-    app.use("/admin", express.static(adminDistDir, { index: "index.html" }));
-    app.get("/admin/*", (req, res, next) => {
-      if (req.path.startsWith("/admin/assets/")) return next();
-      if (!fs.existsSync(adminIndex)) return next();
-      res.sendFile(adminIndex);
-    });
-  }
 
   if (fs.existsSync(candidateDistDir)) {
     app.use(express.static(candidateDistDir, { index: "index.html" }));
@@ -53,7 +41,6 @@ export function createApp() {
       if (
         req.path.startsWith("/api") ||
         req.path.startsWith("/auth") ||
-        req.path.startsWith("/admin") ||
         req.path.startsWith("/assets/")
       ) {
         return next();

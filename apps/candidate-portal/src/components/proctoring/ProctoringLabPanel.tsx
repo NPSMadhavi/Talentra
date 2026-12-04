@@ -1,15 +1,16 @@
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Button } from "@/components/ui/Button";
 import { Shield } from "@/components/ui/icons";
 import type { CalibrationTarget, LabAiTelemetry } from "@/hooks/useProctoringLab";
 
-const TARGET_POSITIONS: Record<CalibrationTarget, string> = {
-  CENTER: "top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2",
-  TOP: "top-16 left-12",
-  RIGHT: "top-16 right-12",
-  BOTTOM: "bottom-20 right-12",
-  LEFT: "bottom-20 left-12",
-};
+const CALIBRATION_PATH: Array<{ key: CalibrationTarget; x: number; y: number }> = [
+  { key: "CENTER", x: 50, y: 50 },
+  { key: "TOP", x: 7, y: 8 },
+  { key: "RIGHT", x: 93, y: 8 },
+  { key: "BOTTOM", x: 93, y: 86 },
+  { key: "LEFT", x: 7, y: 86 },
+];
 
 export function GazeCalibrationModal({
   open,
@@ -65,9 +66,11 @@ export function GazeCalibrationModal({
 
   if (!open) return null;
 
-  return (
+  const activeIdx = Math.max(0, CALIBRATION_PATH.findIndex((p) => p.key === target));
+
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 bg-[#091210] text-white select-none"
+      className="fixed inset-0 z-[9999] h-screen w-screen bg-[#091210] text-white select-none overflow-hidden"
       style={{
         backgroundImage:
           "linear-gradient(to right, rgba(255,255,255,0.03) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.03) 1px, transparent 1px)",
@@ -75,7 +78,7 @@ export function GazeCalibrationModal({
       }}
     >
       {/* Top Pill */}
-      <div className="absolute top-5 left-1/2 -translate-x-1/2 flex items-center gap-3 rounded-full border border-white/15 bg-[#101c19]/95 px-4 py-1.5 shadow-2xl">
+      <div className="absolute top-5 left-1/2 z-20 -translate-x-1/2 flex items-center gap-3 rounded-full border border-white/15 bg-[#101c19]/95 px-4 py-1.5 shadow-2xl">
         <span className="flex items-center gap-1.5 text-xs font-semibold text-emerald-300">
           <span className="h-2 w-2 rounded-full bg-emerald-400" />
           Look check
@@ -104,8 +107,29 @@ export function GazeCalibrationModal({
       </div>
 
       {!started ? (
-        <div className="h-full w-full flex items-center justify-center p-4">
-          <div className="w-full max-w-sm rounded-2xl border border-white/10 bg-[#121e1b] p-6 text-center shadow-2xl space-y-5">
+        <div className="relative h-full w-full flex items-center justify-center p-4">
+          <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="pointer-events-none absolute inset-0 h-full w-full">
+            <rect
+              x="7"
+              y="8"
+              width="86"
+              height="78"
+              fill="none"
+              stroke="rgba(52, 211, 153, 0.14)"
+              strokeWidth="0.15"
+              strokeDasharray="0.8 0.8"
+            />
+            <line
+              x1="50"
+              y1="50"
+              x2="7"
+              y2="8"
+              stroke="rgba(52, 211, 153, 0.18)"
+              strokeWidth="0.15"
+              strokeDasharray="0.8 0.8"
+            />
+          </svg>
+          <div className="relative z-10 w-full max-w-sm rounded-2xl border border-white/10 bg-[#121e1b] p-6 text-center shadow-2xl space-y-5">
             <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-400">
               👁
             </div>
@@ -166,45 +190,78 @@ export function GazeCalibrationModal({
       ) : (
         <>
           {error && (
-            <div className="absolute top-16 left-1/2 -translate-x-1/2 rounded-xl border border-rose-500/40 bg-rose-950/90 px-4 py-2 text-xs text-rose-200">
+            <div className="absolute top-16 left-1/2 z-20 -translate-x-1/2 rounded-xl border border-rose-500/40 bg-rose-950/90 px-4 py-2 text-xs text-rose-200">
               {error}
             </div>
           )}
 
-          {/* Path lines */}
-          <svg className="absolute inset-0 w-full h-full pointer-events-none">
-            <rect
-              x="52"
-              y="72"
-              width="calc(100% - 104px)"
-              height="calc(100% - 160px)"
-              fill="none"
-              stroke="rgba(52, 211, 153, 0.25)"
-              strokeWidth="1"
-              strokeDasharray="4 4"
-            />
+          {/* Path lines connecting calibration dots */}
+          <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="absolute inset-0 w-full h-full pointer-events-none">
+            {CALIBRATION_PATH.slice(0, -1).map((from, idx) => {
+              const to = CALIBRATION_PATH[idx + 1]!;
+              const isDoneOrActive = idx < activeIdx;
+              return (
+                <line
+                  key={`${from.key}-${to.key}`}
+                  x1={from.x}
+                  y1={from.y}
+                  x2={to.x}
+                  y2={to.y}
+                  stroke={isDoneOrActive ? "rgba(52, 211, 153, 0.75)" : "rgba(52, 211, 153, 0.22)"}
+                  strokeWidth={isDoneOrActive ? "0.18" : "0.14"}
+                  strokeDasharray={isDoneOrActive ? undefined : "0.6 0.6"}
+                />
+              );
+            })}
           </svg>
 
-          <button
-            type="button"
-            disabled={sampling}
-            onClick={onCaptureDot}
-            className={`absolute ${TARGET_POSITIONS[target]} group flex flex-col items-center gap-2 focus:outline-none disabled:cursor-wait`}
-          >
-            <span
-              className={`relative flex h-12 w-12 items-center justify-center rounded-full border-2 border-emerald-400 transition-transform ${
-                sampling ? "bg-emerald-500/30 scale-110 animate-pulse" : "bg-emerald-500/15 group-hover:scale-110"
-              }`}
-            >
-              <span className="h-3.5 w-3.5 rounded-full bg-emerald-400" />
-            </span>
-            <span className="rounded-full bg-emerald-400 px-3 py-0.5 text-[11px] font-bold text-slate-950 shadow">
-              {sampling ? `${remainingSec}s (${progress}%)` : "Click"}
-            </span>
-          </button>
+          {/* Completed, Active, and Upcoming Dots */}
+          {CALIBRATION_PATH.map((pt, idx) => {
+            if (idx < activeIdx) {
+              return (
+                <span
+                  key={pt.key}
+                  style={{ left: `${pt.x}%`, top: `${pt.y}%` }}
+                  className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 flex h-5 w-5 items-center justify-center rounded-full bg-emerald-400 text-[10px] font-bold text-slate-950 shadow"
+                >
+                  ✓
+                </span>
+              );
+            }
+            if (idx > activeIdx) {
+              return (
+                <span
+                  key={pt.key}
+                  style={{ left: `${pt.x}%`, top: `${pt.y}%` }}
+                  className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 h-3 w-3 rounded-full border border-white/30 bg-transparent"
+                />
+              );
+            }
+            return (
+              <button
+                key={pt.key}
+                type="button"
+                disabled={sampling}
+                onClick={onCaptureDot}
+                style={{ left: `${pt.x}%`, top: `${pt.y}%` }}
+                className="absolute z-10 -translate-x-1/2 -translate-y-1/2 group flex flex-col items-center gap-2 focus:outline-none disabled:cursor-wait"
+              >
+                <span
+                  className={`relative flex h-12 w-12 items-center justify-center rounded-full border-2 border-emerald-400 transition-transform ${
+                    sampling ? "bg-emerald-500/30 scale-110 animate-pulse" : "bg-emerald-500/15 group-hover:scale-110"
+                  }`}
+                >
+                  <span className="h-3.5 w-3.5 rounded-full bg-emerald-400" />
+                </span>
+                <span className="rounded-full bg-[#1b332c] border border-emerald-500/40 px-3 py-0.5 text-[11px] font-semibold text-emerald-200 shadow whitespace-nowrap">
+                  {sampling ? `Keep looking... ${remainingSec}s` : "Click"}
+                </span>
+              </button>
+            );
+          })}
 
           {/* Bottom-center Live Camera Preview */}
-          <div className="absolute bottom-5 left-1/2 -translate-x-1/2 flex flex-col items-center gap-1.5">
+          <div className="absolute bottom-5 left-1/2 z-20 -translate-x-1/2 flex flex-col items-center gap-1.5">
             <div className="overflow-hidden rounded-xl border border-white/20 bg-black shadow-2xl w-36 aspect-video relative">
               <video ref={videoRef} autoPlay muted playsInline className="h-full w-full object-cover scale-x-[-1]" />
               <span className="absolute top-1.5 left-1.5 rounded bg-black/70 px-1.5 py-0.5 text-[9px] font-bold text-rose-400">
@@ -215,7 +272,8 @@ export function GazeCalibrationModal({
           </div>
         </>
       )}
-    </div>
+    </div>,
+    document.body,
   );
 }
 

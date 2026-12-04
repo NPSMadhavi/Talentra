@@ -26,12 +26,10 @@ npm ci --include=dev
 npm run db:generate
 npm run build --workspace=@verity/proctoring-contracts --workspace=@verity/shared
 npm run build --workspace=@verity/candidate-portal
-npm run build --workspace=@verity/admin-portal
 npm run build --workspace=@verity/backend
 
 for required_file in \
   "apps/candidate-portal/dist/index.html" \
-  "apps/candidate-portal/dist/admin/index.html" \
   "apps/backend/dist/index.js"
 do
   if [[ ! -f "$required_file" ]]; then
@@ -39,10 +37,5 @@ do
     exit 1
   fi
 done
-
-if [[ ! -d "apps/candidate-portal/dist/admin/assets" ]]; then
-  echo "Expected admin assets directory missing: apps/candidate-portal/dist/admin/assets" >&2
-  exit 1
-fi
 
 npm run db:deploy

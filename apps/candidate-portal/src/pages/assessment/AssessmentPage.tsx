@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/Button";
 import { CheckRow, Fact, Pill } from "@/components/ui/Card";
 import { InlineError, Notice, PageLoader } from "@/components/ui/feedback";
 import { Checkbox } from "@/components/ui/form";
-import { Alert, Check, ChevronLeft, Globe, Monitor, Video, Wifi } from "@/components/ui/icons";
+import { Alert, Check, ChevronLeft, Clipboard, Clock, Globe, Monitor, Shield, Video, Wifi } from "@/components/ui/icons";
 import { proctoringSupported, useProctoring, type CheckState } from "@/hooks/useProctoring";
 import { useProctoringLab } from "@/hooks/useProctoringLab";
 import { GazeCalibrationModal } from "@/components/proctoring/ProctoringLabPanel";
@@ -938,33 +938,38 @@ export function AssessmentPage() {
   };
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6">
+    <div className="w-full space-y-4">
       {/* Header */}
-      <div className="flex flex-wrap items-start justify-between gap-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="space-y-2">
           {back}
           <h1 className="text-2xl sm:text-[28px] font-bold tracking-tight text-ink">{inv.title}</h1>
           <div className="flex flex-wrap items-center gap-2 text-xs text-ink-muted">
-            <span className="rounded-lg border border-line bg-white px-2.5 py-1 font-medium text-ink">
-              📄 {inv.questionCount} questions
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-3 py-1 font-medium text-ink">
+              <Clipboard size={13} className="text-ink-muted" />
+              {inv.questionCount} questions
             </span>
-            <span className="rounded-lg border border-line bg-white px-2.5 py-1 font-medium text-ink">
-              ⏱ {inv.durationMinutes} min
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-3 py-1 font-medium text-ink">
+              <Clock size={13} className="text-ink-muted" />
+              {inv.durationMinutes} min
             </span>
-            <span className="rounded-lg border border-line bg-white px-2.5 py-1 font-medium text-ink">
-              🛡 {inv.proctored ? "Proctored" : "Standard"}
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-3 py-1 font-medium text-ink">
+              <Shield size={13} className="text-ink-muted" />
+              {inv.proctored ? "Proctored" : "Standard"}
             </span>
           </div>
         </div>
 
-        <Pill tone={open ? "amber" : "gray"} dot className="px-3 py-1.5 text-xs">
-          {open ? t("assessment.closes", { date: f.dateTime(inv.dueAt) }) : t(`assessment.status.${inv.status}`)}
-        </Pill>
+        {!open && (
+          <Pill tone="gray" dot className="px-3 py-1.5 text-xs">
+            {t(`assessment.status.${inv.status}`)}
+          </Pill>
+        )}
       </div>
 
       {/* 4-Step Horizontal Stepper */}
       {open && (
-        <div className="flex items-center justify-between max-w-2xl mx-auto py-2 px-2">
+        <div className="flex items-center justify-between max-w-2xl mx-auto py-1 px-2">
           {[
             { num: 1, label: "Camera", done: cameraOn },
             { num: 2, label: "Screen", done: screenShared },
@@ -1011,11 +1016,11 @@ export function AssessmentPage() {
       )}
 
       {open && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
           {/* Left Main Step Card */}
-          <section className="lg:col-span-8 card bg-white border border-line rounded-2xl p-5 sm:p-6 space-y-5">
+          <section className="lg:col-span-8 card bg-white border border-line rounded-2xl p-4 sm:p-5 space-y-3.5">
             {inv.proctored && (
-              <div className="relative aspect-video w-full overflow-hidden rounded-xl bg-[#0F1714] border border-line flex items-center justify-center">
+              <div className="relative aspect-video max-h-[440px] w-full overflow-hidden rounded-xl bg-[#0F1714] border border-line flex items-center justify-center">
                 {cameraOn ? (
                   <>
                     <video
@@ -1215,29 +1220,6 @@ export function AssessmentPage() {
                     </span>
                   </div>
                 ))}
-              </div>
-            </section>
-
-            <section className="card bg-white border border-line rounded-2xl p-5 space-y-3.5">
-              <h2 className="text-sm font-bold text-ink">What it covers</h2>
-              {inv.topics.length > 0 && (
-                <div className="flex flex-wrap gap-1.5">
-                  {inv.topics.map((x) => (
-                    <span key={x} className="rounded-full border border-line px-2.5 py-0.5 text-[11px] font-medium text-ink">
-                      {x}
-                    </span>
-                  ))}
-                </div>
-              )}
-              <div className="border-t border-line pt-3 space-y-2 text-xs text-ink-muted">
-                <div className="flex items-start gap-2">
-                  <Check size={14} className="text-[#0F5C46] shrink-0 mt-0.5" />
-                  <span>Answers save as you go. If you drop off, reopen this page.</span>
-                </div>
-                <div className="flex items-start gap-2">
-                  <Check size={14} className="text-[#0F5C46] shrink-0 mt-0.5" />
-                  <span>Need extra time or no camera? Ask the hiring team before you start.</span>
-                </div>
               </div>
             </section>
           </aside>

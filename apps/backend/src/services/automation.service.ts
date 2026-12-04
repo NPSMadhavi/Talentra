@@ -282,11 +282,11 @@ Respond ONLY with valid JSON:
     return { evaluation: { ...evaluation, decision: "ON_HOLD" } };
   }
 
-  // SHORTLISTED -> Automatically create Round 1 AssessmentInvite & generate 30 AI questions via gateway (no HR involvement)
+  // SHORTLISTED -> Automatically advance to ASSESSMENT, create Round 1 AssessmentInvite (3-day expiry) & generate 30 AI questions (no HR involvement)
   await prisma.application.update({
     where: { id: app.id },
     data: {
-      stage: "SHORTLISTED",
+      stage: "ASSESSMENT",
       holdReason: null,
       screeningResult: { ...evaluation, answers, evaluatedAt: new Date().toISOString() } as unknown as Prisma.InputJsonValue,
     },
@@ -324,7 +324,7 @@ Respond ONLY with valid JSON:
     logger.warn({ err, inviteId: invite.id }, "Background Round 1 30-question AI generation failed"),
   );
 
-  const assessmentPath = `/${app.tenant.slug}/applications/${app.id}/assessments/${invite.id}`;
+  const assessmentPath = `/applications/${app.id}/assessments/${invite.id}`;
   void sendTrackedTemplate({
     tenantId: app.tenantId,
     applicationId: app.id,
@@ -648,8 +648,8 @@ export async function ensureRound1QuestionsGenerated(inviteId: string, count = 3
 }
 
 /**
- * Generates Round 1 questions using Ubuntu Ollama LLM (qwen3.5:9b) and dispatches the assessment link email
- * if the scheduled slot is within 1 hour (60 minutes) from now.
+ * Generates Round 1/2 questions using AI and dispatches the assessment link email
+ * if the scheduled slot is within 24 hours from now. Link expires in 3 days.
  */
 export async function dispatchRound1IfWithinWindow(inviteId: string): Promise<boolean> {
   const invite = await prisma.assessmentInvite.findUnique({
@@ -662,19 +662,19 @@ export async function dispatchRound1IfWithinWindow(inviteId: string): Promise<bo
     },
   });
 
-  if (!invite || invite.roundNumber !== 1 || invite.emailSentAt || !invite.scheduledSlotStart || invite.status !== "INVITED") {
+  if (!invite || invite.emailSentAt || !invite.scheduledSlotStart || invite.status !== "INVITED") {
     return false;
   }
 
   const msUntilSlot = invite.scheduledSlotStart.getTime() - Date.now();
-  const ONE_HOUR_MS = 60 * 60 * 1000;
-  if (msUntilSlot > ONE_HOUR_MS) {
-    return false; // Not within 1-hour window yet
+  const TWENTY_FOUR_HOURS_MS = 24 * 60 * 60 * 1000;
+  if (msUntilSlot > TWENTY_FOUR_HOURS_MS) {
+    return false; // Not within 24-hour window yet
   }
 
   const app = invite.application;
 
-  // Ensure 20 questions are generated before sending/starting exam
+  // Ensure questions are generated before sending/starting exam
   await ensureRound1QuestionsGenerated(invite.id, 20);
 
   await prisma.application.update({
@@ -682,7 +682,7 @@ export async function dispatchRound1IfWithinWindow(inviteId: string): Promise<bo
     data: { stage: "ASSESSMENT" },
   });
 
-  const assessPath = `/${app.tenant.slug}/applications/${app.id}/assessments/${invite.id}`;
+  const assessPath = `/applications/${app.id}/assessments/${invite.id}`;
   await sendTrackedTemplate({
     tenantId: app.tenantId,
     applicationId: app.id,
@@ -696,7 +696,7 @@ export async function dispatchRound1IfWithinWindow(inviteId: string): Promise<bo
       durationMinutes: invite.template.durationMinutes,
     },
     path: assessPath,
-    dedupKey: `r1-1hr-dispatch-${invite.id}`,
+    dedupKey: `r${invite.roundNumber}-24hr-dispatch-${invite.id}`,
   });
 
   await internalEvent(
@@ -710,18 +710,140 @@ export async function dispatchRound1IfWithinWindow(inviteId: string): Promise<bo
     app.userId,
   );
 
-  logger.info({ applicationId: app.id, inviteId: invite.id }, "Auto-generated Round 1 questions & sent 1-hour pre-slot email");
+  logger.info({ applicationId: app.id, inviteId: invite.id, round: invite.roundNumber }, "Auto-dispatched 24-hour pre-slot assessment link");
   return true;
 }
 
 /**
- * Background scheduler sweep: finds all booked Round 1 invites within 1 hour of start and auto-dispatches them.
+ * Automatically evaluates Round 1 submission by AI score; if passed, sets up Round 2 AI task + 3-day slot booking email.
+ */
+export async function onRound1SubmittedAuto(attemptId: string) {
+  const attempt = await prisma.assessmentAttempt.findUnique({
+    where: { id: attemptId },
+    include: {
+      invite: {
+        include: {
+          application: { include: { user: true, job: true, tenant: true } },
+        },
+      },
+    },
+  });
+  if (!attempt || attempt.invite.roundNumber !== 1) return;
+
+  const app = attempt.invite.application;
+  const threshold = app.tenant.eligibilityThreshold ?? 60;
+  const passed = attempt.autoScore === null || attempt.autoScore >= threshold;
+
+  if (!passed) {
+    const holdReason = `Round 1 technical assessment score (${attempt.autoScore}%) was below the ${threshold}% threshold.`;
+    await prisma.application.update({
+      where: { id: app.id },
+      data: { stage: "ON_HOLD", holdReason },
+    });
+    await internalEvent(app.id, "on_hold", { reason: holdReason, score: attempt.autoScore }, app.userId);
+    void sendTrackedTemplate({
+      tenantId: app.tenantId,
+      applicationId: app.id,
+      to: app.user.email,
+      template: "screening_on_hold",
+      tenant: app.tenant,
+      vars: { jobTitle: app.job.title, reason: holdReason },
+      path: `/applications/${app.id}`,
+      dedupKey: `r1-hold-${app.id}-${attempt.id}`,
+    }).catch((err) => logger.warn({ err, applicationId: app.id }, "Round 1 hold email failed"));
+    return;
+  }
+
+  // Passed Round 1 -> Advance to Round 2 slot booking (3-day expiry) + AI task
+  const threeDaysFromNow = new Date(Date.now() + 72 * 3600 * 1000);
+  await prisma.application.update({
+    where: { id: app.id },
+    data: { stage: "INTERVIEW", holdReason: null },
+  });
+
+  let round2 = await prisma.interviewRound.findFirst({
+    where: { applicationId: app.id, sequence: 2 },
+  });
+  if (!round2) {
+    round2 = await prisma.interviewRound.create({
+      data: {
+        applicationId: app.id,
+        sequence: 2,
+        title: "Round 2: Live Task & Technical Assessment",
+        description: "Select a time slot within 3 days. Your assessment link will be sent 24 hours before your booked slot and opens at the slot start time.",
+        durationMinutes: 60,
+        status: "AWAITING_BOOKING",
+        bookByAt: threeDaysFromNow,
+        roomName: `bh-r2-${app.id.slice(-8)}-${crypto.randomBytes(3).toString("hex")}`,
+      },
+    });
+  }
+
+  // Create default bookable slots for the next 3 days on Round 2
+  const existingSlotsCount = await prisma.interviewSlot.count({ where: { roundId: round2.id } });
+  if (existingSlotsCount === 0) {
+    const now = new Date();
+    const slotHours = [10, 12, 15, 17];
+    const slotRows: Array<{ roundId: string; startsAt: Date; endsAt: Date }> = [];
+    for (let dayOffset = 1; dayOffset <= 3; dayOffset++) {
+      for (const hour of slotHours) {
+        const startsAt = new Date(now.getFullYear(), now.getMonth(), now.getDate() + dayOffset, hour, 0, 0, 0);
+        const endsAt = new Date(startsAt.getTime() + 60 * 60_000);
+        slotRows.push({ roundId: round2.id, startsAt, endsAt });
+      }
+    }
+    await prisma.interviewSlot.createMany({ data: slotRows, skipDuplicates: true });
+  }
+
+  // Ensure Round 2 TechnicalProjectAssessment (AI task) exists
+  const existingTask = await prisma.technicalProjectAssessment.findUnique({
+    where: { applicationId: app.id },
+  });
+  if (!existingTask) {
+    await prisma.technicalProjectAssessment.create({
+      data: {
+        applicationId: app.id,
+        tenantId: app.tenantId,
+        jobId: app.jobId,
+        status: "GENERATED",
+        taskSpec: {
+          title: `Round 2 Task: ${app.job.title}`,
+          problemStatement: `Complete the AI-evaluated practical engineering task for ${app.job.title}. Your workspace opens at your booked slot start time.`,
+          requirements: ["Clean architecture", "Edge-case handling", "Clear documentation"],
+        },
+        durationMinutes: 60,
+        dueAt: threeDaysFromNow,
+      },
+    });
+  }
+
+  await internalEvent(app.id, "round1_passed", { score: attempt.autoScore }, app.userId);
+
+  const slotBookingPath = `/applications/${app.id}/interviews`;
+  await sendTrackedTemplate({
+    tenantId: app.tenantId,
+    applicationId: app.id,
+    to: app.user.email,
+    template: "interview_invited",
+    tenant: app.tenant,
+    vars: {
+      jobTitle: app.job.title,
+      roundTitle: round2.title,
+      bookByAt: threeDaysFromNow.toLocaleString(),
+    },
+    path: slotBookingPath,
+    dedupKey: `r1-passed-book-r2-${app.id}`,
+  });
+}
+
+/**
+ * Background scheduler sweep: finds all booked Round 1/2 invites within 24 hours of start and auto-dispatches them.
  */
 export async function processScheduledRound1Assessments() {
-  const cutoff = new Date(Date.now() + 60 * 60 * 1000);
+  const cutoff = new Date(Date.now() + 24 * 60 * 60 * 1000);
   const dueInvites = await prisma.assessmentInvite.findMany({
     where: {
-      roundNumber: 1,
+      roundNumber: { in: [1, 2] },
       status: "INVITED",
       emailSentAt: null,
       scheduledSlotStart: { lte: cutoff },
@@ -733,7 +855,7 @@ export async function processScheduledRound1Assessments() {
     try {
       await dispatchRound1IfWithinWindow(inv.id);
     } catch (err) {
-      logger.error({ err, inviteId: inv.id }, "Failed auto-dispatching 1-hour Round 1 assessment");
+      logger.error({ err, inviteId: inv.id }, "Failed auto-dispatching 24-hour pre-slot assessment");
     }
   }
 }

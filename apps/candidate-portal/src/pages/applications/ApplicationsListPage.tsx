@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import { Link, Navigate } from "react-router-dom";
+import { Link, Navigate, useLocation } from "react-router-dom";
 import { useApplications } from "@/api/hooks";
 import { useTenantCtx } from "@/components/layout/TenantContext";
 import { Pill } from "@/components/ui/Card";
@@ -12,16 +12,23 @@ export function ApplicationsListPage() {
   const tenant = useTenantCtx();
   const { t } = useTranslation();
   const f = useFormat();
+  const location = useLocation();
+  const basePrefix = location.pathname.startsWith(`/${tenant.slug}/`) ? `/${tenant.slug}` : "";
   const apps = useApplications(tenant.slug);
   const items = apps.data ?? [];
 
   if (apps.isPending) return <PageLoader />;
   if (apps.isError) return <ErrorState error={apps.error} onRetry={() => void apps.refetch()} />;
 
-  // Only auto-redirect to an in-progress draft application, never trap candidate on a rejected screen
-  if (items.length === 1 && items[0]?.stage === "DRAFT") {
+  // Auto-redirect to single application (details for draft, progress overview for submitted)
+  if (items.length === 1) {
     const a = items[0]!;
-    return <Navigate to={`/${tenant.slug}/applications/${a.id}/apply/details`} replace />;
+    return (
+      <Navigate
+        to={a.stage === "DRAFT" ? `${basePrefix}/applications/${a.id}/apply/details` : `${basePrefix}/applications/${a.id}`}
+        replace
+      />
+    );
   }
   if (items.length === 0) {
     return (
@@ -54,7 +61,7 @@ export function ApplicationsListPage() {
           {items.map((a) => (
             <li key={a.id}>
               <Link
-                to={a.stage === "DRAFT" ? `/${tenant.slug}/applications/${a.id}/apply/details` : `/${tenant.slug}/applications/${a.id}`}
+                to={a.stage === "DRAFT" ? `${basePrefix}/applications/${a.id}/apply/details` : `${basePrefix}/applications/${a.id}`}
                 className="card flex items-center gap-4 text-ink no-underline transition-shadow hover:shadow-lift"
               >
                 <div className="flex min-w-0 flex-1 flex-col gap-1.5">

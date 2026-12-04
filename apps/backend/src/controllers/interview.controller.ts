@@ -3,6 +3,7 @@ import { bookSlotSchema, rescheduleRequestSchema, type JoinTokenDto } from "@ver
 import { type Request } from "express";
 import { env } from "../config/env.js";
 import { interviewDto } from "../serializers/candidate.serializer.js";
+import { dispatchRound1IfWithinWindow } from "../services/automation.service.js";
 import { interviewToken } from "../services/livekit.service.js";
 import { emailRecruiters, internalEvent, publishMilestone } from "../services/notification.service.js";
 import { ah, conflict, HttpError, notFound, parse } from "../utils/errors.js";
@@ -114,6 +115,48 @@ export const bookSlot = ah(async (req, res) => {
 
   const updated = await ownedRound(req, round.id);
   const tenant = tenantOf(req);
+  const slotEnd = addMs(slot.startsAt, minutes(round.durationMinutes));
+  const threeDaysDue = addMs(slot.startsAt, 72 * 60 * 60_000);
+
+  let invite = await prisma.assessmentInvite.findFirst({
+    where: { applicationId: round.applicationId, roundNumber: round.sequence },
+    orderBy: { createdAt: "desc" },
+  });
+  if (!invite) {
+    const tmpl = await prisma.assessmentTemplate.create({
+      data: {
+        tenantId: tenant.id,
+        title: round.title,
+        description: round.description || "AI-evaluated assessment for your scheduled slot.",
+        durationMinutes: round.durationMinutes,
+        proctored: true,
+        topics: [updated.application.job.title],
+      },
+    });
+    invite = await prisma.assessmentInvite.create({
+      data: {
+        applicationId: round.applicationId,
+        templateId: tmpl.id,
+        roundNumber: round.sequence,
+        scheduledSlotStart: slot.startsAt,
+        scheduledSlotEnd: slotEnd,
+        dueAt: threeDaysDue,
+        status: "INVITED",
+      },
+    });
+  } else {
+    invite = await prisma.assessmentInvite.update({
+      where: { id: invite.id },
+      data: {
+        scheduledSlotStart: slot.startsAt,
+        scheduledSlotEnd: slotEnd,
+        dueAt: threeDaysDue,
+        emailSentAt: null,
+      },
+    });
+  }
+  void dispatchRound1IfWithinWindow(invite.id).catch(() => {});
+
   await publishMilestone({
     applicationId: round.applicationId,
     type: rescheduling ? "interview_rescheduled" : "interview_booked",
@@ -122,7 +165,7 @@ export const bookSlot = ah(async (req, res) => {
       vars: { roundTitle: round.title, startsAt: formatInTimeZone(updated.scheduledStart!, tenant.timezone) },
       attachments: [{ filename: "interview.ics", content: icsFor(updated, tenant.name, tenant.slug), contentType: "text/calendar" }],
     },
-    path: `/${tenant.slug}/applications/${round.applicationId}/interviews/${round.id}`,
+    path: `/applications/${round.applicationId}/interviews/${round.id}`,
   });
   res.json(interviewDto(updated, await total(round.applicationId)));
 });

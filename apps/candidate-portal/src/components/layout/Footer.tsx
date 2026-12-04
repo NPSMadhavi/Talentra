@@ -10,7 +10,6 @@ export function Footer() {
     <footer className="mt-auto border-t border-line">
       <div className="page flex flex-wrap items-center justify-between gap-4 py-6 text-[13px] text-ink-muted">
         <span className="flex flex-wrap items-center gap-3">
-          {t("common.copyright", { year: new Date().getFullYear(), tenant: tenant.name })}
           <PoweredBy />
         </span>
         <nav className="flex items-center gap-5" aria-label={t("common.help")}>
