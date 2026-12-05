@@ -109,7 +109,7 @@ interface AdminApplicationRecord {
   submittedAt: string | null;
   createdAt: string;
   screeningResult: any;
-  invites?: Array<{
+  assessmentInvites?: Array<{
     id: string;
     status: string;
     attempt?: { id: string; startedAt?: string | null; submittedAt?: string | null; autoScore?: number | null } | null;
@@ -189,7 +189,7 @@ function mapAdminApplication(application: AdminApplicationRecord): ApplicationIt
   const score = application.scores[0]?.total ?? 0;
   const candidateName = application.user.displayName || [profile?.firstName, profile?.lastName].filter(Boolean).join(" ");
   const sr = application.screeningResult && typeof application.screeningResult === "object" ? application.screeningResult : null;
-  const latestInvite = application.invites?.[0];
+  const latestInvite = application.assessmentInvites?.[0];
   const isInProgress =
     application.stage === "ASSESSMENT" &&
     (latestInvite?.status === "IN_PROGRESS" || Boolean(latestInvite?.attempt && !latestInvite.attempt.submittedAt));

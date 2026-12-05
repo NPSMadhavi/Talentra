@@ -310,11 +310,19 @@ export async function startAiWorkerSession(
     timer: null,
   };
 
-  // TRUE PROCESS ISOLATION: Spawn dedicated OS child process by default or if requested
-  if (effectiveProcessMode === "child_process") {
-    const workerScript = path.resolve(__dirname, "ai-worker-process.js");
-    const scriptPath = fs.existsSync(workerScript) ? workerScript : path.resolve(__dirname, "ai-worker-process.ts");
+  // TRUE PROCESS ISOLATION: Spawn dedicated OS child process when compiled worker script exists
+  const builtNestedWorker = path.resolve(__dirname, "services/proctoring/ai-worker-process.js");
+  const builtSiblingWorker = path.resolve(__dirname, "ai-worker-process.js");
+  const tsWorker = path.resolve(__dirname, "ai-worker-process.ts");
+  const scriptPath = fs.existsSync(builtNestedWorker)
+    ? builtNestedWorker
+    : fs.existsSync(builtSiblingWorker)
+    ? builtSiblingWorker
+    : fs.existsSync(tsWorker)
+    ? tsWorker
+    : null;
 
+  if (effectiveProcessMode === "child_process" && scriptPath) {
     const child = fork(scriptPath, [], {
       execArgv: scriptPath.endsWith(".ts") ? ["--import", "tsx"] : [],
       env: { ...process.env, ATTEMPT_ID: attemptId, TENANT_ID: tenantId },

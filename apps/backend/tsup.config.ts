@@ -1,7 +1,7 @@
 import { defineConfig } from "tsup";
 
 export default defineConfig({
-  entry: ["src/index.ts", "src/scripts/create-tenant.ts"],
+  entry: ["src/index.ts", "src/scripts/create-tenant.ts", "src/services/proctoring/ai-worker-process.ts"],
   format: ["esm"],
   target: "node20",
   platform: "node",

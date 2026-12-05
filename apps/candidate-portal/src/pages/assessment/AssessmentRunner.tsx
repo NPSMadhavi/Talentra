@@ -792,6 +792,84 @@ export function AssessmentRunner({
               <span>Screen Share: {proctor.checks.screen === "ok" ? "Active" : "Checking"}</span>
             </div>
           </section>
+
+          {/* Live Proctoring Audit & Logs Panel */}
+          <section className="card flex flex-col gap-2.5 p-4">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-bold text-xs text-ink">Proctoring Audit &amp; Logs</span>
+              <span
+                className={clsx(
+                  "rounded-full px-2 py-0.5 text-[10px] font-bold",
+                  clientVision.engineStatus === "mediapipe_active"
+                    ? "bg-emerald-100 text-emerald-800"
+                    : clientVision.engineStatus === "fallback_active"
+                    ? "bg-amber-100 text-amber-800"
+                    : "bg-slate-100 text-ink-muted",
+                )}
+              >
+                {clientVision.engineStatus === "mediapipe_active"
+                  ? "Vision AI Active"
+                  : clientVision.engineStatus === "fallback_active"
+                  ? "Fallback Active"
+                  : "Initializing..."}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-3 gap-1.5 text-center text-[11px]">
+              <div className="rounded-lg bg-canvas px-2 py-1.5">
+                <span className="text-[10px] text-ink-muted block">Faces</span>
+                <strong className={clientVision.faceCount === 1 ? "text-emerald-700" : "text-rose-700"}>
+                  {clientVision.faceCount}
+                </strong>
+              </div>
+              <div className="rounded-lg bg-canvas px-2 py-1.5">
+                <span className="text-[10px] text-ink-muted block">People</span>
+                <strong className={clientVision.personCount <= 1 ? "text-ink" : "text-rose-700"}>
+                  {clientVision.personCount}
+                </strong>
+              </div>
+              <div className="rounded-lg bg-canvas px-2 py-1.5">
+                <span className="text-[10px] text-ink-muted block">Alerts</span>
+                <strong className={violationReports.length === 0 ? "text-ink" : "text-rose-700"}>
+                  {violationReports.length}/5
+                </strong>
+              </div>
+            </div>
+
+            {clientVision.detectedObjects.length > 0 && (
+              <div className="text-[10px] text-ink-muted truncate">
+                Objects: <span className="font-mono text-ink">{clientVision.detectedObjects.slice(0, 4).join(", ")}</span>
+              </div>
+            )}
+
+            <div className="max-h-40 overflow-y-auto rounded-xl border border-line bg-slate-950 p-2.5 font-mono text-[10px] space-y-1">
+              {clientVision.logs.length === 0 && violationReports.length === 0 ? (
+                <div className="text-slate-400">Waiting for proctoring telemetry events...</div>
+              ) : (
+                <>
+                  {violationReports.map((rep) => (
+                    <div key={rep.id} className="text-rose-300">
+                      [{rep.timestamp}] ALERT #{rep.incidentNumber}: {rep.description}
+                    </div>
+                  ))}
+                  {clientVision.logs.map((log) => (
+                    <div
+                      key={log.id}
+                      className={
+                        log.level === "error"
+                          ? "text-rose-300"
+                          : log.level === "warn"
+                          ? "text-amber-300"
+                          : "text-emerald-300"
+                      }
+                    >
+                      [{log.time}] {log.message}
+                    </div>
+                  ))}
+                </>
+              )}
+            </div>
+          </section>
         </aside>
       </div>
       <GazeCalibrationModal

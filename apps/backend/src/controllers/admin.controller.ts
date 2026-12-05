@@ -348,7 +348,7 @@ export const listApplications = ah(async (req, res) => {
         },
       },
       scores: { orderBy: { createdAt: "desc" }, take: 1 },
-      invites: {
+      assessmentInvites: {
         orderBy: { createdAt: "desc" },
         take: 1,
         include: {
