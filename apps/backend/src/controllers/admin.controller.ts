@@ -463,13 +463,37 @@ export const deleteCandidate = ah(async (req, res) => {
   if (!candidate) throw notFound("candidate");
 
   await prisma.$transaction(async (tx) => {
-    await tx.application.deleteMany({ where: { userId: candidate.userId, tenantId } });
+    const apps = await tx.application.findMany({
+      where: { userId: candidate.userId, tenantId },
+      select: { id: true },
+    });
+    const appIds = apps.map((a) => a.id);
+    if (appIds.length > 0) {
+      await tx.notification.deleteMany({ where: { applicationId: { in: appIds } } });
+      await tx.proctoringChunk.deleteMany({ where: { attempt: { invite: { applicationId: { in: appIds } } } } });
+      await tx.proctoringEvent.deleteMany({ where: { attempt: { invite: { applicationId: { in: appIds } } } } });
+      await tx.assessmentAttempt.deleteMany({ where: { invite: { applicationId: { in: appIds } } } });
+      await tx.assessmentInvite.deleteMany({ where: { applicationId: { in: appIds } } });
+      await tx.technicalProjectAssessment.deleteMany({ where: { applicationId: { in: appIds } } });
+      await tx.interviewBooking.deleteMany({ where: { applicationId: { in: appIds } } });
+      await tx.interviewRound.deleteMany({ where: { applicationId: { in: appIds } } });
+      await tx.offer.deleteMany({ where: { applicationId: { in: appIds } } });
+      await tx.onboardingTask.deleteMany({ where: { applicationId: { in: appIds } } });
+      await tx.joiningDetails.deleteMany({ where: { applicationId: { in: appIds } } });
+      await tx.applicationScore.deleteMany({ where: { applicationId: { in: appIds } } });
+      await tx.applicationAnswer.deleteMany({ where: { applicationId: { in: appIds } } });
+      await tx.eligibilityOverride.deleteMany({ where: { applicationId: { in: appIds } } });
+      await tx.applicationEvent.deleteMany({ where: { applicationId: { in: appIds } } });
+      await tx.application.deleteMany({ where: { id: { in: appIds } } });
+    }
     await tx.candidate.delete({ where: { id: candidate.id } });
     const [otherApps, adminCount] = await Promise.all([
       tx.application.count({ where: { userId: candidate.userId } }),
       tx.admin.count({ where: { userId: candidate.userId } }),
     ]);
     if (otherApps === 0 && adminCount === 0) {
+      await tx.session.deleteMany({ where: { userId: candidate.userId } });
+      await tx.notification.deleteMany({ where: { userId: candidate.userId } });
       await tx.user.deleteMany({ where: { id: candidate.userId } });
     }
   });
@@ -508,6 +532,21 @@ export const listInterviews = ah(async (req, res) => {
 export const deleteApplication = ah(async (req, res) => {
   const application = await tenantApp(req, req.params.id!);
   await prisma.$transaction(async (tx) => {
+    await tx.notification.deleteMany({ where: { applicationId: application.id } });
+    await tx.proctoringChunk.deleteMany({ where: { attempt: { invite: { applicationId: application.id } } } });
+    await tx.proctoringEvent.deleteMany({ where: { attempt: { invite: { applicationId: application.id } } } });
+    await tx.assessmentAttempt.deleteMany({ where: { invite: { applicationId: application.id } } });
+    await tx.assessmentInvite.deleteMany({ where: { applicationId: application.id } });
+    await tx.technicalProjectAssessment.deleteMany({ where: { applicationId: application.id } });
+    await tx.interviewBooking.deleteMany({ where: { applicationId: application.id } });
+    await tx.interviewRound.deleteMany({ where: { applicationId: application.id } });
+    await tx.offer.deleteMany({ where: { applicationId: application.id } });
+    await tx.onboardingTask.deleteMany({ where: { applicationId: application.id } });
+    await tx.joiningDetails.deleteMany({ where: { applicationId: application.id } });
+    await tx.applicationScore.deleteMany({ where: { applicationId: application.id } });
+    await tx.applicationAnswer.deleteMany({ where: { applicationId: application.id } });
+    await tx.eligibilityOverride.deleteMany({ where: { applicationId: application.id } });
+    await tx.applicationEvent.deleteMany({ where: { applicationId: application.id } });
     await tx.application.delete({ where: { id: application.id } });
     const remainingTenantApps = await tx.application.count({
       where: { userId: application.userId, tenantId: application.tenantId },
@@ -522,6 +561,8 @@ export const deleteApplication = ah(async (req, res) => {
       tx.admin.count({ where: { userId: application.userId } }),
     ]);
     if (otherApps === 0 && adminCount === 0) {
+      await tx.session.deleteMany({ where: { userId: application.userId } });
+      await tx.notification.deleteMany({ where: { userId: application.userId } });
       await tx.user.deleteMany({ where: { id: application.userId } });
     }
   });

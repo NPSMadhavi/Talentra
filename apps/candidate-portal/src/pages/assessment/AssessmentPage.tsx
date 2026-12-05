@@ -759,23 +759,24 @@ export function AssessmentPage() {
       return;
     }
 
-    // 1. Prioritize DB-backed Round 1 invite questions, then HR-configured Studio questions
+    // 1. Prioritize HR-configured Studio questions (matching configured mcqQuestionCount), then DB-backed Round 1 invite questions
     let assessmentQuestions: any[] = [];
-    if (!isRound2 && round1DbInvite?.template?.questions?.length > 0) {
+    if (!isRound2 && configuredRound?.mcqQuestions && configuredRound.mcqQuestions.length > 0) {
+      const targetCount = Math.max(1, Number(configuredRound.mcqQuestionCount) || configuredRound.mcqQuestions.length);
+      assessmentQuestions = configuredRound.mcqQuestions.slice(0, targetCount).map((q, idx) => ({
+        id: q.id || `q-${idx + 1}`,
+        order: idx + 1,
+        type: "SINGLE_CHOICE" as const,
+        prompt: q.prompt.replace(/^\[.*?\]\s*/, ""),
+        options: q.options,
+      }));
+    } else if (!isRound2 && round1DbInvite?.template?.questions?.length > 0) {
       assessmentQuestions = round1DbInvite.template.questions.map((q: any, idx: number) => ({
         id: q.id || `q-${idx + 1}`,
         order: q.order || idx + 1,
         type: q.type || ("SINGLE_CHOICE" as const),
         prompt: String(q.prompt || "").replace(/^\[.*?\]\s*/, ""),
         options: Array.isArray(q.options) ? q.options : [],
-      }));
-    } else if (configuredRound?.mcqQuestions && configuredRound.mcqQuestions.length > 0) {
-      assessmentQuestions = configuredRound.mcqQuestions.map((q, idx) => ({
-        id: q.id || `q-${idx + 1}`,
-        order: idx + 1,
-        type: "SINGLE_CHOICE" as const,
-        prompt: q.prompt.replace(/^\[.*?\]\s*/, ""),
-        options: q.options,
       }));
     }
 

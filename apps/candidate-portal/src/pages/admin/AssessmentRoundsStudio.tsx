@@ -950,10 +950,19 @@ export function AssessmentRoundsStudio({ jobs, applications, tenant }: Assessmen
 
   // Helper: Save all rounds
   const handleSaveAllRounds = () => {
+    const syncedRounds = normalizeRoundOrder(
+      rounds.map((r) => {
+        if (r.type !== "TECHNICAL_MCQ") return r;
+        const count = Math.max(5, Math.min(50, Number(r.mcqQuestionCount) || r.mcqQuestions?.length || 20));
+        const qs = synthesizeQuestionsForRole(selectedJob.title, count, r.mcqQuestions);
+        return { ...r, mcqQuestionCount: count, mcqQuestions: qs };
+      }),
+    );
     const storageKey = `bh_assessment_rounds_${selectedJobId}`;
-    localStorage.setItem(storageKey, JSON.stringify(rounds));
+    localStorage.setItem(storageKey, JSON.stringify(syncedRounds));
+    setRounds(syncedRounds);
     const scope = selectedJobId === "default" ? "all new jobs" : selectedJob.title;
-    setSaveConfirmation(`Saved ${rounds.length} hiring rounds for ${scope}.`);
+    setSaveConfirmation(`Saved ${syncedRounds.length} hiring rounds for ${scope}.`);
   };
 
   const persistRounds = (updated: AssessmentRoundItem[]) => {

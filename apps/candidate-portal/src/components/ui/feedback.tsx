@@ -1,5 +1,6 @@
 import { clsx } from "clsx";
 import type { ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { useErrorText } from "@/lib/useErrorText";
 import { Alert as AlertIcon, X } from "./icons";
@@ -91,12 +92,12 @@ export function Modal({
   maxWidth?: string;
 }) {
   if (!open) return null;
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-sm">
+  return createPortal(
+    <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-950/45 p-4">
       <div
         role="dialog"
         aria-modal="true"
-        className={clsx("relative w-full rounded-2xl border border-line bg-white p-6 shadow-lift", maxWidth)}
+        className={clsx("relative w-full rounded-2xl border border-line bg-white p-6 shadow-2xl", maxWidth)}
       >
         <div className="flex items-start justify-between gap-4 border-b border-line pb-4">
           <div>
@@ -114,6 +115,7 @@ export function Modal({
         </div>
         <div className="mt-4 max-h-[80vh] overflow-y-auto">{children}</div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

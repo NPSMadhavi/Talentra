@@ -46,6 +46,7 @@ import { Avatar, ScoreBadge, StagePill } from "@/components/ui/misc";
 import { ResumeDocViewer } from "@/components/common/ResumeDocViewer";
 import { applyBrand } from "@/lib/brand";
 import { api, ApiError, tp } from "@/lib/api";
+import { pushSharedAdminState } from "@/lib/sharedStateSync";
 import { useLogout, useMe } from "@/api/hooks";
 import { initials } from "@/lib/format";
 import { generateJobDescription, generateJobDescriptionHtml } from "@/lib/jobGenerator";
@@ -2602,26 +2603,70 @@ export function AdminDashboard() {
         }
 
         try {
-          // 1. Remove candidate from rejected list if present
-          const rawRejected = localStorage.getItem("bh_rejected_applications");
-          if (rawRejected) {
-            const rejectedList = JSON.parse(rawRejected);
-            if (Array.isArray(rejectedList)) {
-              const cleaned = rejectedList.filter(
-                (r: any) => r.id !== app.id && (!app.email || r.email?.toLowerCase() !== app.email.toLowerCase())
-              );
-              localStorage.setItem("bh_rejected_applications", JSON.stringify(cleaned));
+          const matchesCandidate = (entry: any) => {
+            if (!entry || typeof entry !== "object") return false;
+            if (entry.id === app.id || entry.appId === app.id || entry.applicationId === app.id) return true;
+            if (app.email) {
+              const targetEmail = app.email.toLowerCase();
+              if (
+                entry.email?.toLowerCase() === targetEmail ||
+                entry.candidateEmail?.toLowerCase() === targetEmail
+              ) {
+                return true;
+              }
             }
-          }
-        } catch { }
+            return false;
+          };
 
-        try {
-          // 2. Remove draft and draft pointers for this candidate
-          localStorage.removeItem(`bh_draft_${app.id}`);
+          // 1. Remove candidate from all list-based localStorage stores
+          const listKeys = [
+            "bh_rejected_applications",
+            "bh_admin_applications",
+            "bh_screening_invites",
+            "bh_assessment_sessions",
+            "bh_application_events",
+            "bh_assignment_submissions",
+          ];
+          for (const storageKey of listKeys) {
+            const raw = localStorage.getItem(storageKey);
+            if (!raw) continue;
+            try {
+              const parsed = JSON.parse(raw);
+              if (Array.isArray(parsed)) {
+                const cleaned = parsed.filter((item: any) => !matchesCandidate(item));
+                localStorage.setItem(storageKey, JSON.stringify(cleaned));
+              }
+            } catch { }
+          }
+
+          // 2. Remove per-application assessment, proctoring, draft, and resume keys
+          const directKeys = [
+            `bh_draft_${app.id}`,
+            `bh_assessment_entered_${app.id}`,
+            `bh_assessment_disqualified_${app.id}`,
+            `bh_proctoring_reports_${app.id}`,
+            `bh_r2_draft_${app.id}`,
+            `bh_r2_gaze_warns_${app.id}`,
+          ];
+          directKeys.forEach((k) => localStorage.removeItem(k));
+
           const keysToRemove: string[] = [];
           for (let i = 0; i < localStorage.length; i++) {
             const key = localStorage.key(i);
-            if (key && (key.startsWith("bh_draft_") || key.startsWith("bh_resume_"))) {
+            if (
+              key &&
+              (key.startsWith("bh_draft_") ||
+                key.startsWith("bh_resume_") ||
+                key.startsWith("bh_assessment_entered_") ||
+                key.startsWith("bh_assessment_disqualified_") ||
+                key.startsWith("bh_proctoring_reports_") ||
+                key.startsWith("bh_r2_draft_") ||
+                key.startsWith("bh_r2_gaze_warns_"))
+            ) {
+              if (key.includes(app.id)) {
+                keysToRemove.push(key);
+                continue;
+              }
               const val = localStorage.getItem(key);
               if (val && (val.includes(app.id) || (app.email && val.toLowerCase().includes(app.email.toLowerCase())))) {
                 keysToRemove.push(key);
@@ -2631,21 +2676,9 @@ export function AdminDashboard() {
           keysToRemove.forEach((k) => localStorage.removeItem(k));
         } catch { }
 
-        try {
-          // 3. Remove application events and notifications for this candidate
-          const rawEv = localStorage.getItem("bh_application_events");
-          if (rawEv) {
-            const evList = JSON.parse(rawEv);
-            if (Array.isArray(evList)) {
-              const cleanedEv = evList.filter(
-                (e: any) => e.appId !== app.id && (!app.email || e.email?.toLowerCase() !== app.email.toLowerCase())
-              );
-              localStorage.setItem("bh_application_events", JSON.stringify(cleanedEv));
-            }
-          }
-        } catch { }
-
-        setApplications((current) => current.filter((candidate) => candidate.id !== app.id));
+        const remainingApps = applications.filter((candidate) => candidate.id !== app.id);
+        setApplications(remainingApps);
+        void pushSharedAdminState(tenant.slug, { bh_admin_applications: remainingApps });
         window.dispatchEvent(new Event("storage"));
         window.dispatchEvent(new CustomEvent("bh_application_updated", { detail: { action: "DELETED", appId: app.id } }));
         if (activeReviewApp?.id === app.id) {
@@ -4237,7 +4270,7 @@ export function AdminDashboard() {
                             Round 1: Technical & Architecture Practical Assessment
                           </h4>
                           <span className="text-xs text-ink-muted">
-                            15 Questions Evaluated • 45 Mins Timed
+                            {r1?.mcqQuestionCount || r1Questions.length || 15} Questions Evaluated • {r1?.durationMinutes || 45} Mins Timed
                           </span>
                         </div>
                       </div>
@@ -4330,16 +4363,16 @@ export function AdminDashboard() {
                       >
                         <span>
                           {reviewRound1Open
-                            ? "▲ Hide All 15 Exam Questions & Candidate Responses"
-                            : "▼ View Complete 15 Questions & Candidate Answers Breakdown"}
+                            ? `▲ Hide All ${r1?.mcqQuestionCount || r1Questions.length || 15} Exam Questions & Candidate Responses`
+                            : `▼ View Complete ${r1?.mcqQuestionCount || r1Questions.length || 15} Questions & Candidate Answers Breakdown`}
                         </span>
                       </button>
                     </div>
 
-                    {/* Detailed 15 Questions Breakdown Drawer */}
+                    {/* Detailed Questions Breakdown Drawer */}
                     {reviewRound1Open && (
                       <div className="space-y-2.5 pt-2 border-t border-line">
-                        {r1Questions.slice(0, 15).map((q, idx) => {
+                        {r1Questions.slice(0, r1?.mcqQuestionCount || r1Questions.length || 15).map((q, idx) => {
                           const isCorrect = idx !== 8;
                           const selectedOption = isCorrect ? q.correctOptionIndex : (q.correctOptionIndex + 1) % q.options.length;
 
