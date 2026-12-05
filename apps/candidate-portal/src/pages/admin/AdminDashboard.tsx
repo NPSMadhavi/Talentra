@@ -1278,62 +1278,81 @@ export function AdminDashboard() {
 
   const [staff, setStaff] = useState<StaffItem[]>([]);
 
-  const reloadDatabaseData = useCallback(async () => {
-    setDatabaseLoading(true);
+  const reloadDatabaseData = useCallback(async (silent = false) => {
+    if (!silent) setDatabaseLoading(true);
     setDatabaseError(null);
     try {
       const base = tp(tenant.slug, "/admin");
-      const [jobResponse, applicationResponse, staffResponse, interviewResponse, candidateResponse] = await Promise.all([
+      const [jobRes, appRes, staffRes, interviewRes, candRes] = await Promise.allSettled([
         api<{ items: AdminJobRecord[] }>(`${base}/jobs`),
         api<{ items: AdminApplicationRecord[] }>(`${base}/applications`),
         api<{ items: AdminStaffRecord[] }>(`${base}/staff`),
         api<{ items: InterviewItem[] }>(`${base}/interviews`),
         api<{ items: Array<{ id: string; email: string; firstName: string | null; lastName: string | null; displayName: string | null; phone: string | null; city: string | null; experience: string | null; createdAt: string }> }>(`${base}/candidates`),
       ]);
-      setJobs(jobResponse.items.map(mapAdminJob));
-      const mappedApps = applicationResponse.items.map(mapAdminApplication);
+
+      if (jobRes.status === "rejected" && appRes.status === "rejected") {
+        throw appRes.reason || jobRes.reason;
+      }
+
+      if (jobRes.status === "fulfilled") {
+        setJobs(jobRes.value.items.map(mapAdminJob));
+      }
+
+      const mappedApps = appRes.status === "fulfilled" ? appRes.value.items.map(mapAdminApplication) : [];
       const appEmails = new Set(mappedApps.map((a) => a.email.toLowerCase()));
-      const extraCandidates: ApplicationItem[] = candidateResponse.items
-        .filter((c) => !appEmails.has(c.email.toLowerCase()))
-        .map((c) => ({
-          id: `cand_only_${c.id}`,
-          reference: `CAND-${c.id.slice(-6).toUpperCase()}`,
-          candidateName: c.displayName || [c.firstName, c.lastName].filter(Boolean).join(" ") || c.email.split("@")[0] || c.email,
-          email: c.email,
-          jobId: "",
-          jobTitle: "Profile Registered (No Application Yet)",
-          department: "General",
-          stage: "DRAFT",
-          submittedAt: c.createdAt,
-          score: 0,
-          hardScore: 0,
-          preferredScore: 0,
-          matchScore: 0,
-          eligible: true,
-          phone: c.phone || undefined,
-          city: c.city || undefined,
-          experience: c.experience || undefined,
-        }));
-      setApplications([...mappedApps, ...extraCandidates]);
-      setInterviews(interviewResponse.items);
-      setStaff(staffResponse.items.map((member) => ({
-        id: member.id,
-        name: member.user.displayName || member.user.email.split("@")[0] || member.user.email,
-        email: member.user.email,
-        role: member.role,
-        title: member.title || "",
-      })));
+      const extraCandidates: ApplicationItem[] =
+        candRes.status === "fulfilled"
+          ? candRes.value.items
+              .filter((c) => !appEmails.has(c.email.toLowerCase()))
+              .map((c) => ({
+                id: `cand_only_${c.id}`,
+                reference: `CAND-${c.id.slice(-6).toUpperCase()}`,
+                candidateName: c.displayName || [c.firstName, c.lastName].filter(Boolean).join(" ") || c.email.split("@")[0] || c.email,
+                email: c.email,
+                jobId: "",
+                jobTitle: "Profile Registered (No Application Yet)",
+                department: "General",
+                stage: "DRAFT",
+                submittedAt: c.createdAt,
+                score: 0,
+                hardScore: 0,
+                preferredScore: 0,
+                matchScore: 0,
+                eligible: true,
+                phone: c.phone || undefined,
+                city: c.city || undefined,
+                experience: c.experience || undefined,
+              }))
+          : [];
+      if (appRes.status === "fulfilled") {
+        setApplications([...mappedApps, ...extraCandidates]);
+      }
+      if (interviewRes.status === "fulfilled") {
+        setInterviews(interviewRes.value.items);
+      }
+      if (staffRes.status === "fulfilled") {
+        setStaff(
+          staffRes.value.items.map((member) => ({
+            id: member.id,
+            name: member.user.displayName || member.user.email.split("@")[0] || member.user.email,
+            email: member.user.email,
+            role: member.role,
+            title: member.title || "",
+          })),
+        );
+      }
     } catch (error) {
-      setDatabaseError(error);
+      if (!silent) setDatabaseError(error);
     } finally {
-      setDatabaseLoading(false);
+      if (!silent) setDatabaseLoading(false);
     }
   }, [tenant.slug, staffMembership?.role]);
 
   useEffect(() => {
     if (!hasStaffAccess) return;
-    void reloadDatabaseData();
-    const onFocus = () => void reloadDatabaseData();
+    void reloadDatabaseData(false);
+    const onFocus = () => void reloadDatabaseData(true);
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
   }, [hasStaffAccess, reloadDatabaseData]);

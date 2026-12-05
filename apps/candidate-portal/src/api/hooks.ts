@@ -65,7 +65,10 @@ export function useAdminPasswordLogin() {
   return useMutation({
     mutationFn: (v: { email: string; password: string; tenantSlug: string }) =>
       api<{ ok: true }>("/auth/password/login", { json: v }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: qk.me }),
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: qk.me });
+      await qc.refetchQueries({ queryKey: qk.me });
+    },
   });
 }
 
@@ -86,7 +89,10 @@ export function useVerifyCode() {
   return useMutation({
     mutationFn: (v: { email: string; code: string; intentId?: string }) =>
       api<{ ok: true; returnTo: string | null }>("/auth/email/verify", { json: v }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: qk.me }),
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: qk.me });
+      await qc.refetchQueries({ queryKey: qk.me });
+    },
   });
 }
 

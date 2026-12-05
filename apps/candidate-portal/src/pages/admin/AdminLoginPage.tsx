@@ -38,17 +38,16 @@ export function AdminLoginPage() {
   return (
     <div className="relative isolate flex min-h-screen flex-col overflow-hidden bg-white text-ink">
       <div
-        className="pointer-events-none absolute left-1/2 top-1/2 h-[560px] w-[min(700px,100vw)] -translate-x-1/2 -translate-y-1/2 bg-[radial-gradient(ellipse_at_center,rgba(188,235,220,0.72)_0%,rgba(188,235,220,0.32)_50%,transparent_72%)]"
+        className="pointer-events-none absolute left-1/2 top-1/2 h-[560px] w-[min(700px,100vw)] -translate-x-1/2 -translate-y-1/2 bg-[radial-gradient(ellipse_at_center,rgba(0,153,198,0.18)_0%,rgba(11,27,72,0.08)_50%,transparent_72%)]"
         aria-hidden="true"
       />
       <main className="relative z-10 flex flex-1 items-center justify-center px-4 py-10 sm:px-6">
-        <section className="w-full max-w-[405px] rounded-[22px] border border-white/80 bg-white/85 px-6 py-8 shadow-[0_24px_70px_rgba(16,87,68,0.12)] backdrop-blur-xl sm:px-8 sm:py-9">
-          <span
-            className="mx-auto flex h-[46px] w-[46px] items-center justify-center rounded-[13px] bg-[#007EA7] font-display text-sm font-bold text-white shadow-[0_8px_16px_rgba(0,126,167,0.28)]"
-            aria-hidden="true"
-          >
-            {initials(tenant.name)}
-          </span>
+        <section className="w-full max-w-[405px] rounded-[22px] border border-white/80 bg-white/85 px-6 py-8 shadow-[0_24px_70px_rgba(11,27,72,0.12)] backdrop-blur-xl sm:px-8 sm:py-9">
+          <img
+            src="/talentra-logo.png"
+            alt={tenant.name || "Talentra AI"}
+            className="mx-auto h-11 w-auto object-contain"
+          />
           <h1 className="mt-5 text-center font-display text-[23px] font-bold tracking-tight text-[#172a25]">
             {forgotPassword ? "Reset your password" : "Admin Sign In"}
           </h1>
