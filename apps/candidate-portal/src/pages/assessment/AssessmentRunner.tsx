@@ -97,6 +97,18 @@ export function AssessmentRunner({
   const gazeWarnCountRef = useRef<number>(0);
   const headWarnCountRef = useRef<number>(0);
   const [softWarningBanner, setSoftWarningBanner] = useState<string | null>(null);
+  const [activeWarningToast, setActiveWarningToast] = useState<{
+    id: string;
+    title: string;
+    message: string;
+    severity: string;
+  } | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+  const showWarningToast = useCallback((title: string, message: string, severity = "HIGH") => {
+    setActiveWarningToast({ id: `${Date.now()}`, title, message, severity });
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => setActiveWarningToast(null), 6000);
+  }, []);
 
   // Core Violation Recorder & 5-Major-Alert Termination Rule
   const recordViolation = useCallback(
@@ -118,7 +130,9 @@ export function AssessmentRunner({
       if (normType.includes("GAZE")) {
         gazeWarnCountRef.current += 1;
         if (gazeWarnCountRef.current <= 5) {
-          setSoftWarningBanner(`Eye Gaze Warning ${gazeWarnCountRef.current}/5: Keep your eyes on the exam screen.`);
+          const msg = `Eye Gaze Warning ${gazeWarnCountRef.current}/5: Keep your eyes on the exam screen.`;
+          setSoftWarningBanner(msg);
+          showWarningToast("Gaze Warning", msg, "MEDIUM");
           window.setTimeout(() => setSoftWarningBanner(null), 4000);
           return;
         }
@@ -130,7 +144,9 @@ export function AssessmentRunner({
       if (normType.includes("HEAD")) {
         headWarnCountRef.current += 1;
         if (headWarnCountRef.current <= 5) {
-          setSoftWarningBanner(`Head Movement Warning ${headWarnCountRef.current}/5: Keep your head centered.`);
+          const msg = `Head Movement Warning ${headWarnCountRef.current}/5: Keep your head centered.`;
+          setSoftWarningBanner(msg);
+          showWarningToast("Head Movement Warning", msg, "MEDIUM");
           window.setTimeout(() => setSoftWarningBanner(null), 4000);
           return;
         }
@@ -141,6 +157,11 @@ export function AssessmentRunner({
       setViolationReports((prev) => {
         if (prev.length >= 5) return prev;
         const newIncidentNum = prev.length + 1;
+        showWarningToast(
+          `Proctoring Alert ${newIncidentNum}/5 (${eventType.replaceAll("_", " ")})`,
+          description,
+          newIncidentNum >= 5 ? "CRITICAL" : severity,
+        );
         const newReport: ProctoringViolationReport = {
           id: `rep-${newIncidentNum}-${Date.now()}`,
           incidentNumber: newIncidentNum,
@@ -318,8 +339,16 @@ export function AssessmentRunner({
       } catch { }
       void proctoringLab.stop();
       void proctor.stop();
+      void fetch(`/api/t/${tenant.slug}/workflow/applications/${candidateId}/round1/hold`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-verity-csrf": "1" },
+        body: JSON.stringify({
+          holdReason: `Assessment automatically placed ON HOLD after 5 proctoring alerts: ${violationReports.map((v) => v.description).join(" | ")}`,
+          proctoringReports: violationReports,
+        }),
+      }).catch(() => undefined);
     }
-  }, [isDisqualified, violationReports.length, candidateId]);
+  }, [isDisqualified, violationReports, candidateId, tenant.slug]);
 
   // Poll Python Port Monitor on Port 4899
   const lastHwAlertAtRef = useRef<number>(0);
@@ -453,20 +482,23 @@ export function AssessmentRunner({
     onDone({ autoScore, disqualified: isDisqualified });
   }, [answers, attempt.questions, candidateId, flushAnswers, isDisqualified, onDone, proctor, violationReports, submit, tenant.slug]);
 
+  const finishRef = useRef(finish);
+  finishRef.current = finish;
+
   useEffect(() => {
     if (isDisqualified) return;
     const id = window.setInterval(() => {
       setLeft((prev) => {
         if (prev <= 1) {
           window.clearInterval(id);
-          void finish();
+          void finishRef.current();
           return 0;
         }
         return prev - 1;
       });
     }, 1000);
     return () => window.clearInterval(id);
-  }, [finish, isDisqualified]);
+  }, [isDisqualified]);
 
   const set = (qid: string, v: number[] | string) => {
     if (isDisqualified) return;
@@ -772,6 +804,30 @@ export function AssessmentRunner({
         onCaptureDot={() => proctor.camera && void proctoringLab.submitCalibrationDot(proctor.camera)}
         onCancel={proctoringLab.cancelCalibration}
       />
+
+      {activeWarningToast && (
+        <div
+          role="alert"
+          className="fixed bottom-5 right-5 z-[9998] w-full max-w-sm rounded-2xl border border-rose-300 bg-white p-4 shadow-2xl animate-in fade-in slide-in-from-bottom-4"
+        >
+          <div className="flex items-start gap-3">
+            <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-rose-100 text-rose-700">
+              <Alert size={15} />
+            </span>
+            <div className="min-w-0 flex-1">
+              <p className="text-xs font-bold uppercase tracking-wide text-rose-800">{activeWarningToast.title}</p>
+              <p className="mt-0.5 text-xs text-ink-2 leading-relaxed">{activeWarningToast.message}</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setActiveWarningToast(null)}
+              className="text-xs font-semibold text-ink-muted hover:text-ink"
+            >
+              ✕
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

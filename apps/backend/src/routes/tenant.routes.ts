@@ -42,6 +42,9 @@ tenantRoutes.post("/workflow/applications/:appId/round1/book-slot", wf.bookRound
 tenantRoutes.post("/workflow/applications/:appId/round1/configure", wf.configureRound1);
 tenantRoutes.get("/workflow/applications/:appId/round1", wf.getRound1State);
 tenantRoutes.post("/workflow/applications/:appId/round1/submit", wf.submitRound1);
+tenantRoutes.post("/workflow/applications/:appId/round1/hold", wf.holdRound1Assessment);
+tenantRoutes.post("/workflow/applications/:appId/round1/resume", wf.resumeRound1Assessment);
+tenantRoutes.post("/workflow/applications/:appId/round1/terminate", wf.terminateRound1Application);
 tenantRoutes.post("/workflow/applications/:appId/round1/review", wf.reviewRound1);
 tenantRoutes.post("/workflow/applications/:appId/round2/generate", wf.generateRound2Project);
 tenantRoutes.put("/workflow/applications/:appId/round2/task", wf.updateAndApproveRound2Task);

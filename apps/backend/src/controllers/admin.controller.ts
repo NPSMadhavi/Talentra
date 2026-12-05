@@ -348,6 +348,13 @@ export const listApplications = ah(async (req, res) => {
         },
       },
       scores: { orderBy: { createdAt: "desc" }, take: 1 },
+      invites: {
+        orderBy: { createdAt: "desc" },
+        take: 1,
+        include: {
+          attempt: { select: { id: true, startedAt: true, submittedAt: true, autoScore: true } },
+        },
+      },
     },
     orderBy: { submittedAt: "desc" },
   });

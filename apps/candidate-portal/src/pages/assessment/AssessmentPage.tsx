@@ -624,7 +624,9 @@ export function AssessmentPage() {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed) && parsed.length >= 5) return true;
       }
-      if (candidateApp?.assessmentTerminated || candidateApp?.stage === "REJECTED") return true;
+      if (candidateApp?.assessmentTerminated || candidateApp?.stage === "REJECTED" || candidateApp?.stage === "ON_HOLD") return true;
+      if (localStorage.getItem(`bh_assessment_entered_${cid}`) === "1" && !candidateApp?.resumedByAdmin) return true;
+      if (!isRound2 && inv.status === "IN_PROGRESS" && !candidateApp?.resumedByAdmin) return true;
     } catch {}
     return false;
   })();
@@ -635,9 +637,13 @@ export function AssessmentPage() {
         <span className="flex h-16 w-16 items-center justify-center rounded-full bg-amber-100 text-amber-700">
           <Alert size={34} />
         </span>
-        <h1 className="text-2xl font-bold text-ink">Assessment On Hold</h1>
+        <h1 className="text-2xl font-bold text-ink">
+          {candidateApp?.stage === "REJECTED" ? "Application Terminated" : "Assessment Session Locked"}
+        </h1>
         <p className="text-sm text-ink-muted">
-          This assessment is currently on hold for review. Our team will contact you with next steps.
+          {candidateApp?.stage === "REJECTED"
+            ? "This assessment session has been terminated by the hiring team."
+            : "This assessment is a one-time session. Your session has already been entered or placed on hold for HR review."}
         </p>
         <Link
           to={`/${tenant.slug}/applications/${appId}`}
@@ -699,6 +705,10 @@ export function AssessmentPage() {
 
   const begin = async () => {
     if (inv.proctored) await document.documentElement.requestFullscreen().catch(() => undefined);
+    try {
+      const cid = candidateApp?.id || appId;
+      localStorage.setItem(`bh_assessment_entered_${cid}`, "1");
+    } catch {}
 
     // Sync "In Progress / Taking Assessment" status to Admin Panel immediately
     try {

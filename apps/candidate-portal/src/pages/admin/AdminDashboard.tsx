@@ -105,9 +105,15 @@ interface AdminJobRecord {
 interface AdminApplicationRecord {
   id: string;
   stage: string;
+  holdReason?: string | null;
   submittedAt: string | null;
   createdAt: string;
-  screeningResult: unknown;
+  screeningResult: any;
+  invites?: Array<{
+    id: string;
+    status: string;
+    attempt?: { id: string; startedAt?: string | null; submittedAt?: string | null; autoScore?: number | null } | null;
+  }>;
   user: {
     email: string;
     displayName: string | null;
@@ -182,6 +188,12 @@ function mapAdminApplication(application: AdminApplicationRecord): ApplicationIt
   const profile = application.user.candidates?.[0];
   const score = application.scores[0]?.total ?? 0;
   const candidateName = application.user.displayName || [profile?.firstName, profile?.lastName].filter(Boolean).join(" ");
+  const sr = application.screeningResult && typeof application.screeningResult === "object" ? application.screeningResult : null;
+  const latestInvite = application.invites?.[0];
+  const isInProgress =
+    application.stage === "ASSESSMENT" &&
+    (latestInvite?.status === "IN_PROGRESS" || Boolean(latestInvite?.attempt && !latestInvite.attempt.submittedAt));
+
   return {
     id: application.id,
     candidateName: candidateName || application.user.email,
@@ -192,11 +204,19 @@ function mapAdminApplication(application: AdminApplicationRecord): ApplicationIt
     jobTitle: application.job.title,
     department: application.job.department || undefined,
     stage: application.stage,
+    holdReason: application.holdReason || undefined,
+    screeningTestSubmitted: Boolean(sr),
+    screeningScore: typeof sr?.score === "number" ? sr.score : undefined,
+    screeningAiReason: typeof sr?.reason === "string" ? sr.reason : undefined,
+    screeningAnswers: Array.isArray(sr?.answers) ? sr.answers : undefined,
+    round1InProgress: isInProgress,
+    assessmentStatus: latestInvite?.status || (application.stage === "ASSESSMENT" ? "INVITED" : undefined),
+    proctoringReports: Array.isArray(sr?.proctoringReports) ? sr.proctoringReports : undefined,
     score,
     submittedAt: application.submittedAt || application.createdAt,
     hardScore: score,
     preferredScore: score,
-  };
+  } as ApplicationItem;
 }
 
 interface ApplicationItem {
@@ -3962,19 +3982,136 @@ export function AdminDashboard() {
                   </p>
                 ) : null}
 
-                {((activeReviewApp as any).holdReason || (activeReviewApp as any).screeningAiReason) && (
+                {((activeReviewApp as any).round1InProgress || (activeReviewApp as any).assessmentStatus === "IN_PROGRESS") &&
+                  activeReviewApp.stage !== "ON_HOLD" &&
+                  activeReviewApp.stage !== "REJECTED" && (
+                    <div className="rounded-xl border border-sky-200 bg-sky-50 px-3.5 py-2.5 text-xs text-sky-950 flex items-center justify-between gap-2">
+                      <span className="flex items-center gap-2 font-bold">
+                        <span className="h-2.5 w-2.5 rounded-full bg-sky-600 animate-pulse" />
+                        Candidate is currently taking the Round 1 Assessment
+                      </span>
+                      <span className="rounded-full bg-sky-100 px-2.5 py-0.5 text-[10px] font-bold text-sky-800">
+                        IN PROGRESS
+                      </span>
+                    </div>
+                  )}
+
+                {(activeReviewApp.stage === "ON_HOLD" || (activeReviewApp as any).holdReason || (activeReviewApp as any).screeningAiReason) && (
                   <div
-                    className={`rounded-xl border p-3.5 text-xs ${activeReviewApp.stage === "ON_HOLD"
+                    className={`rounded-xl border p-4 text-xs space-y-3 ${activeReviewApp.stage === "ON_HOLD"
                       ? "border-amber-300 bg-amber-50 text-amber-950"
                       : "border-emerald-200 bg-emerald-50 text-emerald-950"
                       }`}
                   >
-                    <strong className="block mb-1">
-                      {activeReviewApp.stage === "ON_HOLD"
-                        ? "AI Automated Evaluation: Placed ON HOLD (Reason)"
-                        : "AI Automated Evaluation: Shortlisted"}
-                    </strong>
-                    <p>{(activeReviewApp as any).holdReason || (activeReviewApp as any).screeningAiReason}</p>
+                    <div>
+                      <strong className="block mb-1">
+                        {activeReviewApp.stage === "ON_HOLD"
+                          ? "Application ON HOLD — Detailed Reason & Proctoring Audit"
+                          : "AI Automated Evaluation: Shortlisted"}
+                      </strong>
+                      <p className="leading-relaxed">
+                        {(activeReviewApp as any).holdReason ||
+                          (activeReviewApp as any).screeningAiReason ||
+                          "Placed on hold for HR review."}
+                      </p>
+                    </div>
+
+                    {(() => {
+                      let reports: any[] = Array.isArray((activeReviewApp as any).proctoringReports)
+                        ? (activeReviewApp as any).proctoringReports
+                        : [];
+                      if (reports.length === 0) {
+                        try {
+                          const saved = localStorage.getItem(`bh_proctoring_reports_${activeReviewApp.id}`);
+                          if (saved) {
+                            const parsed = JSON.parse(saved);
+                            if (Array.isArray(parsed)) reports = parsed;
+                          }
+                        } catch {}
+                      }
+                      if (reports.length === 0) return null;
+                      return (
+                        <div className="rounded-lg border border-amber-200 bg-white/80 p-2.5 space-y-1.5">
+                          <span className="font-bold text-[11px] uppercase tracking-wider text-amber-900 block">
+                            Recorded Proctoring Incidents ({reports.length})
+                          </span>
+                          {reports.map((rep: any, idx: number) => (
+                            <div key={rep.id || idx} className="flex items-start justify-between gap-2 text-[11px] border-t border-amber-100 pt-1">
+                              <span>
+                                <strong>#{rep.incidentNumber || idx + 1}:</strong> {rep.description || rep.eventType}
+                              </span>
+                              <span className="font-mono text-amber-800 shrink-0">{rep.timestamp || ""}</span>
+                            </div>
+                          ))}
+                        </div>
+                      );
+                    })()}
+
+                    {activeReviewApp.stage === "ON_HOLD" && (
+                      <div className="flex flex-wrap items-center gap-2 pt-1">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="primary"
+                          onClick={async () => {
+                            try {
+                              await api(tp(tenant.slug, `/workflow/applications/${activeReviewApp.id}/round1/resume`), {
+                                method: "POST",
+                              });
+                            } catch {}
+                            try {
+                              localStorage.removeItem(`bh_assessment_entered_${activeReviewApp.id}`);
+                              localStorage.removeItem(`bh_assessment_disqualified_${activeReviewApp.id}`);
+                              localStorage.removeItem(`bh_proctoring_reports_${activeReviewApp.id}`);
+                            } catch {}
+                            const updated = applications.map((a) =>
+                              a.id === activeReviewApp.id
+                                ? { ...a, stage: "ASSESSMENT", holdReason: undefined, resumedByAdmin: true, assessmentTerminated: false }
+                                : a,
+                            );
+                            setApplications(updated);
+                            localStorage.setItem("bh_admin_applications", JSON.stringify(updated));
+                            setActiveReviewApp((prev) =>
+                              prev ? { ...prev, stage: "ASSESSMENT", holdReason: undefined, resumedByAdmin: true, assessmentTerminated: false } as any : null,
+                            );
+                            showFeedback("✓ Assessment resumed. Candidate can now re-enter Round 1.");
+                          }}
+                          className="text-xs font-bold"
+                        >
+                          Resume Assessment
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="danger"
+                          onClick={async () => {
+                            const reason =
+                              (activeReviewApp as any).holdReason ||
+                              "Application terminated by HR following proctoring / assessment review.";
+                            try {
+                              await api(tp(tenant.slug, `/workflow/applications/${activeReviewApp.id}/round1/terminate`), {
+                                method: "POST",
+                                body: JSON.stringify({ reason }),
+                              });
+                            } catch {}
+                            const updated = applications.map((a) =>
+                              a.id === activeReviewApp.id
+                                ? { ...a, stage: "REJECTED", assessmentTerminated: true, holdReason: reason }
+                                : a,
+                            );
+                            setApplications(updated);
+                            localStorage.setItem("bh_admin_applications", JSON.stringify(updated));
+                            setActiveReviewApp((prev) =>
+                              prev ? { ...prev, stage: "REJECTED", assessmentTerminated: true, holdReason: reason } as any : null,
+                            );
+                            showFeedback("Application terminated.");
+                          }}
+                          className="text-xs font-bold"
+                        >
+                          Terminate Application
+                        </Button>
+                      </div>
+                    )}
                   </div>
                 )}
 

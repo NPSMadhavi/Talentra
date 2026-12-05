@@ -91,6 +91,10 @@ export const getAssessment = ah(async (req, res) => {
 
 export const startAttempt = ah(async (req, res) => {
   const invite = await ownedInvite(req, req.params.id!, true);
+  const appRecord = await prisma.application.findUnique({ where: { id: invite.applicationId }, select: { stage: true } });
+  if (appRecord?.stage === "ON_HOLD" || appRecord?.stage === "REJECTED") {
+    throw new HttpError(403, "assessment_on_hold");
+  }
   if (invite.status === "IN_PROGRESS" && invite.attempt && !invite.attempt.submittedAt) {
     return res.json(attemptDto(await ownedAttempt(req, invite.attempt.id)));
   }

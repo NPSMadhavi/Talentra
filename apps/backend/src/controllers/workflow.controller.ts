@@ -1453,3 +1453,74 @@ export const bookRound1Slot = ah(async (req, res) => {
   const booking = await bookRound1SlotAndSchedule(app.id, req.body || {});
   res.json({ ok: true, ...booking });
 });
+
+/**
+ * POST /api/t/:tenantSlug/workflow/applications/:appId/round1/hold
+ * Places an assessment ON_HOLD with detailed proctoring/exit audit reasons.
+ */
+export const holdRound1Assessment = ah(async (req, res) => {
+  const tenant = tenantOf(req);
+  const { appId } = req.params;
+  const { holdReason = "Assessment placed on hold for HR review.", proctoringReports = [] } = req.body || {};
+
+  const app = await prisma.application.findFirst({ where: { id: appId, tenantId: tenant.id } });
+  if (!app) throw notFound("application");
+
+  const existingResult = (app.screeningResult && typeof app.screeningResult === "object" ? app.screeningResult : {}) as Record<string, unknown>;
+  const updated = await prisma.application.update({
+    where: { id: app.id },
+    data: {
+      stage: "ON_HOLD",
+      holdReason: String(holdReason),
+      screeningResult: {
+        ...existingResult,
+        proctoringReports: Array.isArray(proctoringReports) ? proctoringReports : [],
+        heldAt: new Date().toISOString(),
+      } as Prisma.InputJsonValue,
+    },
+  });
+
+  await internalEvent(app.id, "on_hold", { reason: String(holdReason), proctoringReports }, app.userId);
+  res.json({ ok: true, application: updated });
+});
+
+/**
+ * POST /api/t/:tenantSlug/workflow/applications/:appId/round1/resume
+ * Admin resumes an ON_HOLD assessment so the candidate can re-enter.
+ */
+export const resumeRound1Assessment = ah(async (req, res) => {
+  const tenant = tenantOf(req);
+  const { appId } = req.params;
+
+  const app = await prisma.application.findFirst({ where: { id: appId, tenantId: tenant.id } });
+  if (!app) throw notFound("application");
+
+  const updated = await prisma.application.update({
+    where: { id: app.id },
+    data: { stage: "ASSESSMENT", holdReason: null },
+  });
+
+  await internalEvent(app.id, "assessment_resumed", { resumedBy: req.user?.email || "Admin" }, app.userId);
+  res.json({ ok: true, application: updated });
+});
+
+/**
+ * POST /api/t/:tenantSlug/workflow/applications/:appId/round1/terminate
+ * Admin permanently terminates an ON_HOLD application.
+ */
+export const terminateRound1Application = ah(async (req, res) => {
+  const tenant = tenantOf(req);
+  const { appId } = req.params;
+  const { reason = "Application terminated by HR following proctoring / assessment hold review." } = req.body || {};
+
+  const app = await prisma.application.findFirst({ where: { id: appId, tenantId: tenant.id } });
+  if (!app) throw notFound("application");
+
+  const updated = await prisma.application.update({
+    where: { id: app.id },
+    data: { stage: "REJECTED", holdReason: String(reason) },
+  });
+
+  await internalEvent(app.id, "application_terminated", { reason: String(reason) }, app.userId);
+  res.json({ ok: true, application: updated });
+});
