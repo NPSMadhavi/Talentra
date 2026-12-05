@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from "react";
-import { FaceDetector, FilesetResolver, ObjectDetector } from "@mediapipe/tasks-vision";
 
 export interface ClientVisionStatus {
   ready: boolean;
@@ -10,6 +9,8 @@ export interface ClientVisionStatus {
 }
 
 const PROHIBITED_LABELS = new Set(["cell phone", "mobile phone", "telephone", "laptop", "book", "remote", "tablet"]);
+const MEDIAPIPE_CDN_ESM = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/+esm";
+const MEDIAPIPE_WASM_ROOT = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm";
 
 export function useClientVisionProctor({
   enabled,
@@ -41,8 +42,8 @@ export function useClientVisionProctor({
 
     let cancelled = false;
     let timer: number | undefined;
-    let faceDetector: FaceDetector | null = null;
-    let objectDetector: ObjectDetector | null = null;
+    let faceDetector: any = null;
+    let objectDetector: any = null;
 
     const video = document.createElement("video");
     video.muted = true;
@@ -60,9 +61,9 @@ export function useClientVisionProctor({
     async function init() {
       try {
         await video.play().catch(() => undefined);
-        const vision = await FilesetResolver.forVisionTasks(
-          "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@latest/wasm",
-        );
+        const mp: any = await import(/* @vite-ignore */ MEDIAPIPE_CDN_ESM);
+        const { FaceDetector, FilesetResolver, ObjectDetector } = mp;
+        const vision = await FilesetResolver.forVisionTasks(MEDIAPIPE_WASM_ROOT);
         if (cancelled) return;
 
         const [fd, od] = await Promise.all([
