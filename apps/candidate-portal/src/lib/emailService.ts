@@ -182,7 +182,7 @@ export async function sendEmailNotification({
         template: templateKey,
         vars: {
           jobTitle,
-          assessmentTitle: "Senior Full-Stack & Architecture Challenge",
+          assessmentTitle: roundTitle || `${jobTitle} Assessment`,
           roundTitle: roundTitle || "System Architecture & Technical Round",
           roundNumber,
           dueAt: "in 3 days",

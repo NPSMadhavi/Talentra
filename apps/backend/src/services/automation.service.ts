@@ -97,8 +97,8 @@ export async function evaluateScreeningAndAutomate(
     include: { user: true, job: true, tenant: true },
   });
 
-  // 1. Deterministic validation rules (catches negative CTC, invalid numbers, wrong MCQs)
-  const deterministicFlags: string[] = [];
+  // 1. Deterministic validation rules (hardFlags catch invalid/negative/over-budget inputs; MCQs score points toward cutoff)
+  const hardFlags: string[] = [];
   let totalPts = 0;
   let earnedPts = 0;
 
@@ -109,7 +109,7 @@ export async function evaluateScreeningAndAutomate(
     const promptLower = (a.prompt || "").toLowerCase();
 
     if (!ans || ans === "—") {
-      deterministicFlags.push(`Missing answer for "${a.prompt}"`);
+      hardFlags.push(`Missing answer for "${a.prompt}"`);
       continue;
     }
 
@@ -117,39 +117,41 @@ export async function evaluateScreeningAndAutomate(
     if (promptLower.includes("ctc") || promptLower.includes("salary") || promptLower.includes("compensation")) {
       const numMatch = ans.match(/-?\d+(?:\.\d+)?/);
       if (!numMatch) {
-        deterministicFlags.push(`Invalid numeric format for "${a.prompt}": "${ans}"`);
+        hardFlags.push(`Invalid numeric format for "${a.prompt}": "${ans}"`);
         continue;
       }
       const val = parseFloat(numMatch[0]);
       if (val < 0) {
-        deterministicFlags.push(`Invalid negative compensation value (${val}) entered for "${a.prompt}".`);
+        hardFlags.push(`Invalid negative compensation value (${val}) entered for "${a.prompt}".`);
         continue;
       }
       if (val === 0 && promptLower.includes("expected")) {
-        deterministicFlags.push(`Expected CTC cannot be 0.`);
+        hardFlags.push(`Expected compensation cannot be 0.`);
         continue;
       }
       if (typeof (a as any).maxExpectedValue === "number" && (a as any).maxExpectedValue > 0 && val > (a as any).maxExpectedValue) {
-        deterministicFlags.push(
-          `Direct Rejection: Expected value (${val} LPA) exceeds the configured maximum limit (${(a as any).maxExpectedValue} LPA).`,
+        hardFlags.push(
+          `Expected compensation (${val}) exceeds the configured maximum budget (${(a as any).maxExpectedValue}).`,
         );
         continue;
       }
     }
 
-    // MCQ / YES_NO check
+    // MCQ / YES_NO check — award points if matched; do not hard-flag unless negative location feasibility
     if ((a.type === "MCQ" || a.type === "YES_NO") && typeof a.correctOptionIndex === "number") {
       const opts = a.type === "YES_NO" && (!a.options || a.options.length === 0) ? ["Yes", "No"] : (a.options || []);
       const idx = opts.findIndex((o) => o === ans);
-      if (idx !== a.correctOptionIndex) {
-        deterministicFlags.push(`Incorrect or unsuitable response for "${a.prompt}": "${ans}"`);
-        continue;
+      if (idx === a.correctOptionIndex) {
+        earnedPts += pts;
+      } else if (promptLower.includes("comfortable") && ans.toLowerCase().startsWith("no")) {
+        hardFlags.push(`Candidate is not comfortable with job location/schedule requirements.`);
       }
+      continue;
     }
 
     // Negative location/availability response check
     if (promptLower.includes("comfortable") && ans.toLowerCase().startsWith("no")) {
-      deterministicFlags.push(`Candidate is not comfortable with job location/schedule requirements.`);
+      hardFlags.push(`Candidate is not comfortable with job location/schedule requirements.`);
       continue;
     }
 
@@ -158,12 +160,13 @@ export async function evaluateScreeningAndAutomate(
 
   const deterministicScore = totalPts > 0 ? Math.round((earnedPts / totalPts) * 100) : 100;
   const belowThreshold = deterministicScore < screeningThreshold;
+  const deterministicFlags = [...hardFlags];
   if (belowThreshold && deterministicFlags.length === 0) {
     deterministicFlags.push(`Screening score (${deterministicScore}/100) did not meet the required threshold (${screeningThreshold}/100).`);
   }
 
-  // 2. Call Ubuntu Ollama LLM (qwen3.5:9b) to validate & explain suitability
-  let aiDecision: "SHORTLISTED" | "ON_HOLD" = deterministicFlags.length > 0 || belowThreshold ? "ON_HOLD" : "SHORTLISTED";
+  // 2. Call LLM only for open-ended answers if needed
+  let aiDecision: "SHORTLISTED" | "ON_HOLD" = hardFlags.length > 0 || belowThreshold ? "ON_HOLD" : "SHORTLISTED";
   let aiScore = deterministicScore;
   let aiReason =
     deterministicFlags.length > 0

@@ -84,7 +84,7 @@ export function getStandardGlobalScreeningQuestions(): ScreeningQuestion[] {
       prompt: "Current Annual Compensation (SGD S$)",
       type: "NUMBER",
       options: [],
-      placeholder: "e.g. 96000",
+      placeholder: "Enter current annual compensation",
       expectedAnswer: "Current annualized compensation in Singapore Dollars (SGD)",
       points: 20,
       category: "Compensation",
@@ -95,7 +95,7 @@ export function getStandardGlobalScreeningQuestions(): ScreeningQuestion[] {
       prompt: "Expected Annual Compensation (SGD S$)",
       type: "NUMBER",
       options: [],
-      placeholder: "e.g. 120000",
+      placeholder: "Enter expected annual compensation",
       expectedAnswer: "Expected annualized compensation in Singapore Dollars (SGD)",
       points: 20,
       category: "Compensation",
@@ -200,7 +200,7 @@ export function buildRoleScreeningQuestions(job: {
     if (q.id === "q-expected-ctc" && roleLpa && Number.isFinite(roleLpa)) {
       return {
         ...q,
-        placeholder: `e.g. ${roleLpa}`,
+        placeholder: "Enter expected annual compensation",
         maxExpectedValue: roleLpa,
         expectedAnswer: `Up to S$${roleLpa} SGD (matching role budget)`,
       };
@@ -216,20 +216,7 @@ export function buildRoleScreeningQuestions(job: {
     return q;
   });
 
-  const skillText = job.keywords || job.title;
-  const roleQuestion: ScreeningQuestion = {
-    id: `q-role-${job.id}`,
-    prompt: `Describe your hands-on production experience with ${skillText} for the ${job.title} role.`,
-    type: "SHORT_ANSWER",
-    options: [],
-    placeholder: "Summarize key projects, scale, and ownership...",
-    expectedAnswer: `Relevant hands-on experience in ${skillText} matching ${job.experience || "role"} requirements.`,
-    points: 20,
-    category: "Role Fit",
-    required: true,
-  };
-
-  return [...synced, roleQuestion];
+  return synced;
 }
 
 // Helper to read current screening deadline (configurable, default 3 days = 72 hours)
@@ -239,6 +226,18 @@ export function getScreeningDeadlineDays(): number {
     return Number(saved);
   }
   return 3;
+}
+
+export function getDefaultPassPercentByExperience(experience?: string): number {
+  const raw = String(experience || "").toLowerCase();
+  const nums = raw.match(/\d+(?:\.\d+)?/g)?.map(Number).filter((n) => !Number.isNaN(n)) || [];
+  if (raw.includes("0-1") || raw.includes("fresher") || raw.includes("intern") || (nums.length > 0 && Math.max(...nums) <= 1)) {
+    return 73;
+  }
+  if (raw.includes("5+") || (nums.length > 0 && Math.max(...nums) >= 5)) {
+    return 93;
+  }
+  return 83;
 }
 
 export function getScreeningCutoffThreshold(jobId?: string): number {
@@ -285,6 +284,9 @@ export function BrutallyScoreModule({ jobs, tenant, applications = [] }: Brutall
 
   const [resumeThreshold, setResumeThreshold] = useState<number>(75);
   const [screeningThreshold, setScreeningThreshold] = useState<number>(70);
+  const [roundPassThreshold, setRoundPassThreshold] = useState<number>(() => getDefaultPassPercentByExperience(selectedJob.experience));
+  const [customRoundPass, setCustomRoundPass] = useState<boolean>(false);
+  const [roleExperienceLabel, setRoleExperienceLabel] = useState<string>(() => selectedJob.experience || "1-5 years");
   const [screeningDeadlineDays, setScreeningDeadlineDays] = useState<number>(() => getScreeningDeadlineDays());
   const [autoShortlist, setAutoShortlist] = useState<boolean>(true);
   const [strictProctoring, setStrictProctoring] = useState<boolean>(true);
@@ -296,9 +298,16 @@ export function BrutallyScoreModule({ jobs, tenant, applications = [] }: Brutall
     const savedThreshold = localStorage.getItem(thresholdKey);
     if (savedThreshold) {
       try {
-        const parsed: RoleThresholdPolicy = JSON.parse(savedThreshold);
+        const parsed: RoleThresholdPolicy & {
+          roundPassThreshold?: number;
+          customRoundPass?: boolean;
+          roleExperienceLabel?: string;
+        } = JSON.parse(savedThreshold);
         setResumeThreshold(parsed.resumeScoreThreshold ?? 75);
         setScreeningThreshold(parsed.screeningScoreThreshold ?? 70);
+        setRoleExperienceLabel(parsed.roleExperienceLabel || selectedJob.experience || "1-5 years");
+        setRoundPassThreshold(parsed.roundPassThreshold ?? getDefaultPassPercentByExperience(selectedJob.experience));
+        setCustomRoundPass(Boolean(parsed.customRoundPass));
         setScreeningDeadlineDays(parsed.screeningDeadlineDays ?? 3);
         setAutoShortlist(parsed.autoShortlistOnPass ?? true);
         setStrictProctoring(parsed.strictProctoring ?? true);
@@ -308,6 +317,9 @@ export function BrutallyScoreModule({ jobs, tenant, applications = [] }: Brutall
     } else {
       setResumeThreshold(75);
       setScreeningThreshold(70);
+      setRoleExperienceLabel(selectedJob.experience || "1-5 years");
+      setRoundPassThreshold(getDefaultPassPercentByExperience(selectedJob.experience));
+      setCustomRoundPass(false);
       setScreeningDeadlineDays(getScreeningDeadlineDays());
       setAutoShortlist(true);
       setStrictProctoring(true);
@@ -319,11 +331,14 @@ export function BrutallyScoreModule({ jobs, tenant, applications = [] }: Brutall
   };
 
   const handleSaveRoleThresholds = () => {
-    const policy: RoleThresholdPolicy = {
+    const policy = {
       jobId: selectedJob.id,
       jobTitle: selectedJob.title,
       resumeScoreThreshold: resumeThreshold,
       screeningScoreThreshold: screeningThreshold,
+      roundPassThreshold,
+      customRoundPass,
+      roleExperienceLabel,
       screeningDeadlineDays,
       autoShortlistOnPass: autoShortlist,
       strictProctoring,
@@ -331,6 +346,7 @@ export function BrutallyScoreModule({ jobs, tenant, applications = [] }: Brutall
     };
     localStorage.setItem(`bh_role_threshold_${selectedJob.id}`, JSON.stringify(policy));
     localStorage.setItem("bh_screening_cutoff_threshold", String(screeningThreshold));
+    localStorage.setItem("bh_round_pass_cutoff", String(roundPassThreshold));
     localStorage.setItem("bh_screening_expiry_days", String(screeningDeadlineDays));
     window.dispatchEvent(new Event("storage"));
     const msg = `Scoring policy saved for ${selectedJob.title} (${screeningThreshold}/100 cutoff).`;
@@ -538,7 +554,7 @@ export function BrutallyScoreModule({ jobs, tenant, applications = [] }: Brutall
           </div>
         </div>
 
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
           <div className="space-y-3 rounded-2xl border border-[#E6EEE9] bg-[#F7FAF8] p-5">
             <div className="flex items-center justify-between">
               <span className="text-sm font-semibold text-ink">Resume review</span>
@@ -573,6 +589,57 @@ export function BrutallyScoreModule({ jobs, tenant, applications = [] }: Brutall
               onChange={(e) => setScreeningThreshold(Number(e.target.value))}
               className="w-full accent-teal-600 cursor-pointer"
             />
+          </div>
+
+          <div className="space-y-3 rounded-2xl border border-[#DCEEEA] bg-[#F5FAF9] p-5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-sm font-semibold text-ink">Assessment pass</span>
+              <span className="rounded-lg border border-emerald-200 bg-white px-2.5 py-1 text-sm font-bold text-emerald-800">
+                {roundPassThreshold}%
+              </span>
+            </div>
+            <input
+              type="range"
+              min="50"
+              max="98"
+              step="1"
+              value={roundPassThreshold}
+              onChange={(e) => {
+                setRoundPassThreshold(Number(e.target.value));
+                setCustomRoundPass(true);
+              }}
+              className="w-full accent-emerald-600 cursor-pointer"
+            />
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-ink-muted">
+              <label className="inline-flex items-center gap-1.5">
+                <span>Role exp:</span>
+                <input
+                  type="text"
+                  aria-label="Role experience years"
+                  value={roleExperienceLabel}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setRoleExperienceLabel(val);
+                    if (!customRoundPass) {
+                      setRoundPassThreshold(getDefaultPassPercentByExperience(val));
+                    }
+                  }}
+                  className="w-24 rounded-md border border-teal-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-ink focus:border-brand focus:outline-none"
+                />
+              </label>
+              {customRoundPass && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRoundPassThreshold(getDefaultPassPercentByExperience(roleExperienceLabel));
+                    setCustomRoundPass(false);
+                  }}
+                  className="font-semibold text-brand hover:underline cursor-pointer"
+                >
+                  Reset ({getDefaultPassPercentByExperience(roleExperienceLabel)}%)
+                </button>
+              )}
+            </div>
           </div>
         </div>
 

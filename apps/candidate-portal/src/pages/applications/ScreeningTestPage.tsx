@@ -331,6 +331,7 @@ export function ScreeningTestPage() {
 
     window.dispatchEvent(new Event("storage"));
     window.dispatchEvent(new CustomEvent("bh_application_updated", { detail: { appId, stage: finalDecision === "SHORTLISTED" ? "ASSESSMENT" : finalDecision, screeningTestSubmitted: true } }));
+    await overview.refetch().catch(() => undefined);
     setEvaluating(false);
     setSubmitted(true);
   };
@@ -431,16 +432,13 @@ export function ScreeningTestPage() {
                   {idx + 1}. {q.prompt}
                   {q.required && <span className="text-rose-600 ml-1">*</span>}
                 </label>
-                <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
-                  {q.category && (
+                {q.category && (
+                  <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
                     <span className="rounded-md bg-canvas border border-line px-2 py-0.5 text-[11px] font-medium text-ink-muted">
                       {q.category}
                     </span>
-                  )}
-                  <span className="rounded-md bg-teal-50 border border-teal-200 px-2 py-0.5 text-[11px] font-bold text-teal-800">
-                    {q.points} pts
-                  </span>
-                </div>
+                  </div>
+                )}
               </div>
 
               {q.type === "MCQ" || q.type === "YES_NO" ? (
@@ -465,8 +463,8 @@ export function ScreeningTestPage() {
                 </div>
               ) : q.type === "NUMBER" ? (
                 <input
-                  type="number"
-                  step="any"
+                  type="text"
+                  inputMode="decimal"
                   value={answers[q.id] || ""}
                   onChange={(e) => setAnswers((prev) => ({ ...prev, [q.id]: e.target.value }))}
                   placeholder={q.placeholder || "Enter a number..."}

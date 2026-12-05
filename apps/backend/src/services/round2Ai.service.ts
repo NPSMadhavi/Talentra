@@ -4,6 +4,16 @@ import ts from "typescript";
 import { aiEnabled, env } from "../config/env.js";
 import { logger } from "../utils/logger.js";
 import { callAiJson } from "./ai.service.js";
+import {
+  DEFAULT_CHEMICAL_ASSERTIONS,
+  DEFAULT_CHEMICAL_BATCH_SAMPLES,
+  DEFAULT_CHEMICAL_CONTROLS,
+  simulateChemicalPlantState,
+  type ChemicalBatchSample,
+  type ChemicalControlInputs,
+  type ChemicalStateAssertion,
+} from "./chemicalPhysics.service.js";
+import { runItSandbox, type ItSandboxRuntime } from "./itSandboxRunner.service.js";
 
 export interface Round2Criterion {
   id: string;
@@ -25,7 +35,28 @@ export interface Round2StarterFile {
   content: string;
 }
 
+export interface Round2OrchestratorProfile {
+  domain: "IT" | "CHEMICAL";
+  sandboxEngine: "IT_SANDBOX" | "CHEMICAL_SANDBOX";
+  seniority: "JUNIOR" | "MID" | "SENIOR" | "PRINCIPAL";
+  stackOrUnitOps: string[];
+  runtime?: ItSandboxRuntime;
+}
+
 export interface Round2TaskSpec {
+  domain?: "IT" | "CHEMICAL";
+  orchestratorProfile?: Round2OrchestratorProfile;
+  itSandbox?: {
+    runtime: ItSandboxRuntime;
+    runnerMode: "DOCKER_ISOLATED" | "VM_SANDBOX";
+    entryFile: string;
+  };
+  chemicalSandbox?: {
+    scenarioType: "CSTR_REACTOR" | "DISTILLATION_COLUMN" | "QC_BATCH_LAB";
+    initialControls: ChemicalControlInputs;
+    batchSamples: ChemicalBatchSample[];
+    targetAssertions: ChemicalStateAssertion[];
+  };
   title: string;
   description: string;
   problemStatement: string;
@@ -120,6 +151,96 @@ Rules:
 - evaluationCriteria maxMarks MUST sum to exactly 100.
 - Output ONLY valid JSON matching the exact schema requested. No markdown fences or extra commentary.`;
 
+export function detectOrchestratorProfile(input: {
+  jobTitle: string;
+  jobDescription?: string | null;
+  requiredSkills?: string[];
+  preferredSkills?: string[];
+  responsibilities?: string | null;
+  resumeText?: string | null;
+  resumeSummary?: ResumeSummary | null;
+}): Round2OrchestratorProfile {
+  const combined = [
+    input.jobTitle,
+    input.jobDescription,
+    input.responsibilities,
+    ...(input.requiredSkills || []),
+    ...(input.preferredSkills || []),
+    ...(input.resumeSummary?.skills || []),
+    input.resumeText,
+  ]
+    .filter(Boolean)
+    .join(" ")
+    .toLowerCase();
+
+  const chemicalKeywords = [
+    "chemical",
+    "process engineer",
+    "reactor",
+    "cstr",
+    "distillation",
+    "p&id",
+    "valve",
+    "piping",
+    "hplc",
+    "gc-ms",
+    "titration",
+    "qc ",
+    "quality control",
+    "gmp",
+    "formulation",
+    "polymer",
+    "petrochemical",
+    "catalysis",
+    "thermodynamics",
+    "mass balance",
+    "heat exchanger",
+    "pharma",
+    "chemist",
+    "batch",
+    "plant operation",
+  ];
+  const chemMatches = chemicalKeywords.filter((kw) => combined.includes(kw));
+  const isChemical = chemMatches.length >= 2 || /\b(chemical|chemist|process\s+engineer|petrochemical|pharma)\b/i.test(input.jobTitle);
+
+  const expStr = `${input.jobTitle} ${input.resumeSummary?.totalExperience || ""}`.toLowerCase();
+  const seniority: "JUNIOR" | "MID" | "SENIOR" | "PRINCIPAL" =
+    expStr.includes("principal") || expStr.includes("staff") || expStr.includes("lead")
+      ? "PRINCIPAL"
+      : expStr.includes("senior") || expStr.includes("sr.") || /\b([5-9]|1\d)\s*\+?\s*yrs?/i.test(expStr)
+      ? "SENIOR"
+      : expStr.includes("junior") || expStr.includes("intern") || expStr.includes("fresher")
+      ? "JUNIOR"
+      : "MID";
+
+  if (isChemical) {
+    return {
+      domain: "CHEMICAL",
+      sandboxEngine: "CHEMICAL_SANDBOX",
+      seniority,
+      stackOrUnitOps: ["CSTR Reactor", "Distillation Column", "Control Valves", "QC Batch Data"],
+    };
+  }
+
+  let runtime: ItSandboxRuntime = "node";
+  if (/\b(python|django|fastapi|flask|pandas|pytorch|ml|machine learning|data engineer)\b/.test(combined)) {
+    runtime = "python";
+  } else if (/\b(java|spring|springboot|maven|gradle)\b/.test(combined)) {
+    runtime = "java";
+  } else if (/\b(react|next\.js|nextjs|frontend|tsx|jsx)\b/.test(combined)) {
+    runtime = "react";
+  }
+
+  const stack = (input.requiredSkills?.length ? input.requiredSkills : input.resumeSummary?.skills || []).slice(0, 5);
+  return {
+    domain: "IT",
+    sandboxEngine: "IT_SANDBOX",
+    seniority,
+    stackOrUnitOps: stack.length ? stack : [runtime.toUpperCase(), "TypeScript", "REST API"],
+    runtime,
+  };
+}
+
 export async function generateRound2TechnicalProject(input: {
   jobTitle: string;
   jobDescription?: string | null;
@@ -140,6 +261,74 @@ export async function generateRound2TechnicalProject(input: {
   const candSkills = input.resumeSummary?.skills || [];
   const candExp = input.resumeSummary?.totalExperience || "1-3 years";
   const candRole = input.resumeSummary?.currentRole || role;
+  const orchestratorProfile = detectOrchestratorProfile(input);
+
+  if (orchestratorProfile.domain === "CHEMICAL") {
+    return {
+      domain: "CHEMICAL",
+      orchestratorProfile,
+      chemicalSandbox: {
+        scenarioType: "CSTR_REACTOR",
+        initialControls: DEFAULT_CHEMICAL_CONTROLS,
+        batchSamples: DEFAULT_CHEMICAL_BATCH_SAMPLES,
+        targetAssertions: DEFAULT_CHEMICAL_ASSERTIONS,
+      },
+      title: `${role} — Process Control & QC Batch Simulation`,
+      description: `Stabilize an exothermic CSTR Reactor + Distillation Column P&ID train and classify QC laboratory batch samples for ${role}.`,
+      problemStatement: `You are operating a coupled jacketed CSTR Reactor feeding a continuous Distillation Column for ${role}. Tune feed flow, coolant jacket valve, agitator RPM, catalyst dosing, reflux ratio, reboiler duty, and pressure relief to bring the unit to safe steady-state (78–92°C, ≤ 3.6 bar, ≥ 98.5% overhead purity, ≥ 84% yield, zero alarms) and disposition the 3 QC analytical batch samples.`,
+      objectives: [
+        "Stabilize reactor jacket temperature (78°C–92°C) and vessel pressure (≤ 3.6 bar) without runaway alarms",
+        "Optimize distillation reflux ratio and reboiler duty to achieve ≥ 98.5% overhead purity without column flooding (≤ 78%)",
+        "Correctly classify HPLC/moisture/impurity QC batch data into RELEASE, REWORK, or QUARANTINE",
+      ],
+      functionalRequirements: [
+        "FR1: Tune CSTR coolant valve, catalyst feed, and agitation to balance exothermic heat removal.",
+        "FR2: Adjust distillation reflux ratio and reboiler duty to hit ≥ 98.5% overhead purity and ≥ 84% overall yield.",
+        "FR3: Maintain column hydraulic flooding ≤ 78% and clear all safety alarms.",
+        "FR4: Evaluate all QC analytical batch records against assay, moisture, and impurity specifications.",
+      ],
+      technicalRequirements: [
+        "Apply mass/energy balance principles across coupled reactor-column unit operations.",
+        "Prevent thermal runaway (> 102°C) and over-pressure (> 4.0 bar) excursions.",
+        "Document root-cause process tuning decisions in the engineering rationale.",
+      ],
+      requiredTechnologies: orchestratorProfile.stackOrUnitOps,
+      expectedDeliverables: [
+        "Validated steady-state P&ID operating parameters (all 7 assertions passing)",
+        "Completed QC batch disposition decisions",
+        "Process engineering rationale & safety notes",
+      ],
+      implementationInstructions: [
+        "Inspect the live P&ID schematic and initial alarms.",
+        "Tune control valves, agitator, reflux ratio, and reboiler duty, then click 'Simulate Physics & Check Assertions'.",
+        "Review the QC Batch Lab Data table and assign RELEASE / REWORK / QUARANTINE for each batch.",
+      ],
+      evaluationCriteria: [
+        { id: "c1", name: "Reactor Thermal & Pressure Stability", description: "Steady-state jacket control within safe limits", maxMarks: 30 },
+        { id: "c2", name: "Separation Purity & Process Yield", description: "Distillate ≥ 98.5%, yield ≥ 84%, flooding ≤ 78%", maxMarks: 30 },
+        { id: "c3", name: "QC Batch Data Disposition", description: "Accurate assay/moisture/impurity classification", maxMarks: 20 },
+        { id: "c4", name: "Process Safety & Engineering Rationale", description: "Zero alarms and clear engineering explanation", maxMarks: 20 },
+      ],
+      testCases: DEFAULT_CHEMICAL_ASSERTIONS.map((a) => ({
+        id: a.id,
+        title: a.title,
+        input: `Metric: ${a.metric}`,
+        expectedBehavior: a.op === "between" ? `${a.target}–${a.targetMax}${a.unit || ""}` : `${a.op === "gte" ? "≥ " : a.op === "lte" ? "≤ " : ""}${a.target}${a.unit || ""}`,
+      })),
+      starterFiles: [],
+      durationMinutes,
+      totalMarks: 100,
+      difficulty: diff,
+      scoringRubric: {
+        "90-100": "All steady-state physics & QC assertions pass with zero safety alarms",
+        "70-89": "Safe operation with minor purity/yield optimization remaining",
+        "50-69": "Partial stabilization or active warning alarms",
+        "0-49": "Runaway/flooding condition or incomplete QC disposition",
+      },
+      generatedAt: new Date().toISOString(),
+      generatedModel: "chemical-orchestrator-v1",
+    };
+  }
 
   const prompt = `Design a personalized Round 2 Technical Project Assessment.
 
@@ -190,7 +379,22 @@ Return ONLY concise valid JSON matching this structure:
 
           const totalMarks = criteria.reduce((sum, c) => sum + c.maxMarks, 0);
 
+          const starterFiles = Array.isArray(parsed.starterFiles) && parsed.starterFiles.length > 0
+            ? parsed.starterFiles.map((f: any) => ({
+                filename: String(f.filename || "src/index.ts"),
+                language: String(f.language || "typescript"),
+                content: String(f.content || ""),
+              }))
+            : buildDefaultStarterFiles(role, reqSkills, orchestratorProfile.runtime);
+
           return {
+            domain: "IT",
+            orchestratorProfile,
+            itSandbox: {
+              runtime: orchestratorProfile.runtime || "node",
+              runnerMode: "DOCKER_ISOLATED",
+              entryFile: starterFiles[0]?.filename || "src/index.ts",
+            },
             title: String(parsed.title).trim(),
             description: String(parsed.description || parsed.problemStatement || "").trim(),
             problemStatement: String(parsed.problemStatement || parsed.description || "").trim(),
@@ -218,13 +422,7 @@ Return ONLY concise valid JSON matching this structure:
                   { id: "tc1", title: "Core Functionality", input: "Valid input", expectedBehavior: "Produces expected output" },
                   { id: "tc2", title: "Validation & Error Handling", input: "Invalid input", expectedBehavior: "Returns structured error" },
                 ],
-            starterFiles: Array.isArray(parsed.starterFiles) && parsed.starterFiles.length > 0
-              ? parsed.starterFiles.map((f: any) => ({
-                  filename: String(f.filename || "src/index.ts"),
-                  language: String(f.language || "typescript"),
-                  content: String(f.content || ""),
-                }))
-              : buildDefaultStarterFiles(role, reqSkills),
+            starterFiles,
             durationMinutes,
             totalMarks,
             difficulty: diff,
@@ -247,7 +445,15 @@ Return ONLY concise valid JSON matching this structure:
 
   // Deterministic role-aware fallback if LLM is temporarily unreachable
   const stack = reqSkills.length > 0 ? reqSkills.slice(0, 5) : [role, "TypeScript", "REST API", "Testing"];
+  const starterFiles = buildDefaultStarterFiles(role, reqSkills, orchestratorProfile.runtime);
   return {
+    domain: "IT",
+    orchestratorProfile,
+    itSandbox: {
+      runtime: orchestratorProfile.runtime || "node",
+      runnerMode: "DOCKER_ISOLATED",
+      entryFile: starterFiles[0]?.filename || "src/index.ts",
+    },
     title: `${role} — Practical Engineering Challenge`,
     description: `Design and implement a production-grade module tailored for the ${role} position using ${stack.join(", ")}.`,
     problemStatement: `Build a reliable, well-structured service/component for ${role} that validates inputs, handles edge cases gracefully, and includes automated verification.`,
@@ -289,7 +495,7 @@ Return ONLY concise valid JSON matching this structure:
       { id: "tc2", title: "Validation Failure", input: "Missing or invalid fields", expectedBehavior: "Throws or returns structured validation error" },
       { id: "tc3", title: "Idempotency / Edge Case", input: "Duplicate or boundary input", expectedBehavior: "Handles safely without corrupting state" },
     ],
-    starterFiles: buildDefaultStarterFiles(role, reqSkills),
+    starterFiles,
     durationMinutes,
     totalMarks: 100,
     difficulty: diff,
@@ -304,9 +510,18 @@ Return ONLY concise valid JSON matching this structure:
   };
 }
 
-function buildDefaultStarterFiles(role: string, skills: string[]): Round2StarterFile[] {
+function buildDefaultStarterFiles(role: string, skills: string[], runtime?: ItSandboxRuntime): Round2StarterFile[] {
   const lower = `${role} ${skills.join(" ")}`.toLowerCase();
-  if (lower.includes("python") || lower.includes("ai") || lower.includes("ml") || lower.includes("django") || lower.includes("fastapi")) {
+  if (runtime === "java" || lower.includes("java") || lower.includes("spring")) {
+    return [
+      {
+        filename: "Solution.java",
+        language: "java",
+        content: `// ${role} - Round 2 Java Sandbox Solution\nimport java.util.*;\n\npublic class Solution {\n    public static Map<String, Object> processRequest(Map<String, Object> payload) {\n        if (payload == null || payload.isEmpty()) {\n            throw new IllegalArgumentException("Invalid payload");\n        }\n        Map<String, Object> result = new HashMap<>(payload);\n        result.put("status", "ok");\n        return result;\n    }\n\n    public static void main(String[] args) {\n        System.out.println(processRequest(Map.of("id", 101)));\n    }\n}\n`,
+      },
+    ];
+  }
+  if (runtime === "python" || lower.includes("python") || lower.includes("ai") || lower.includes("ml") || lower.includes("django") || lower.includes("fastapi")) {
     return [
       {
         filename: "main.py",
@@ -571,13 +786,125 @@ export async function evaluateRound2TechnicalProject(input: {
   architectureNotes: string;
   repoUrl?: string | null;
   candidateSkills?: string[];
+  chemicalState?: Partial<ChemicalControlInputs> | null;
 }): Promise<Round2AiReport> {
+  // Chemical Sandbox Unified Assertion & Physics Grading
+  if (input.taskSpec.domain === "CHEMICAL" || input.taskSpec.chemicalSandbox) {
+    const chemCfg = input.taskSpec.chemicalSandbox;
+    const { state, assertionResults } = simulateChemicalPlantState(
+      input.chemicalState || chemCfg?.initialControls,
+      chemCfg?.batchSamples || DEFAULT_CHEMICAL_BATCH_SAMPLES,
+      chemCfg?.targetAssertions || DEFAULT_CHEMICAL_ASSERTIONS,
+    );
+
+    const findAssert = (id: string) => assertionResults.find((a) => a.id === id)?.passed ?? false;
+    const c1Score = Math.round(((findAssert("chem-temp") ? 0.5 : 0.1) + (findAssert("chem-pressure") ? 0.5 : 0.1)) * 30);
+    const c2Score = Math.round(
+      ((findAssert("chem-purity") ? 0.45 : 0.1) + (findAssert("chem-yield") ? 0.35 : 0.1) + (findAssert("chem-flood") ? 0.2 : 0)) * 30,
+    );
+    const c3Score = Math.round((state.batchQcScore / 100) * 20);
+    const hasNotes = (input.architectureNotes || "").trim().length >= 30;
+    const c4Score = Math.round(((state.safetyStatus === "SAFE" ? 0.65 : state.safetyStatus === "WARNING" ? 0.25 : 0) + (hasNotes ? 0.35 : 0.1)) * 20);
+
+    const criteriaScores = [
+      {
+        criterion: input.taskSpec.evaluationCriteria[0]?.name || "Reactor Thermal & Pressure Stability",
+        score: Math.max(0, Math.min(30, c1Score)),
+        maxScore: 30,
+        feedback: `Reactor Temp: ${state.reactorTempC}°C, Pressure: ${state.reactorPressureBar} bar.`,
+      },
+      {
+        criterion: input.taskSpec.evaluationCriteria[1]?.name || "Separation Purity & Process Yield",
+        score: Math.max(0, Math.min(30, c2Score)),
+        maxScore: 30,
+        feedback: `Overhead Purity: ${state.overheadPurityPct}%, Yield: ${state.yieldPct}%, Flooding: ${state.floodingPct}%.`,
+      },
+      {
+        criterion: input.taskSpec.evaluationCriteria[2]?.name || "QC Batch Data Disposition",
+        score: Math.max(0, Math.min(20, c3Score)),
+        maxScore: 20,
+        feedback: `QC Batch accuracy: ${state.batchCorrectCount}/${state.batchTotalCount} (${state.batchQcScore}%).`,
+      },
+      {
+        criterion: input.taskSpec.evaluationCriteria[3]?.name || "Process Safety & Engineering Rationale",
+        score: Math.max(0, Math.min(20, c4Score)),
+        maxScore: 20,
+        feedback: `Safety status: ${state.safetyStatus} (${state.alarms.length} alarm(s)); rationale: ${(input.architectureNotes || "").trim().length} chars.`,
+      },
+    ];
+
+    const overallScore = criteriaScores.reduce((s, c) => s + c.score, 0);
+    const percentage = Math.round((overallScore / 100) * 100);
+    const passedCount = assertionResults.filter((a) => a.passed).length;
+    const testExecutionResults = assertionResults.map((a) => ({
+      testCase: a.title,
+      passed: a.passed,
+      details: `Actual: ${a.actual} | Expected: ${a.expected}`,
+    }));
+
+    return {
+      overallScore,
+      maxScore: 100,
+      percentage,
+      criteriaScores,
+      skillsDemonstrated: assertionResults.filter((a) => a.passed).map((a) => a.title).slice(0, 4),
+      skillsMissing: assertionResults.filter((a) => !a.passed).map((a) => a.title),
+      functionalRequirementsCompleted: assertionResults.filter((a) => a.passed).map((a) => a.title),
+      functionalRequirementsMissing: assertionResults.filter((a) => !a.passed).map((a) => a.title),
+      codeQualityAnalysis: `Chemical State-Machine Physics Engine verified ${passedCount}/${assertionResults.length} process assertions. Safety state: ${state.safetyStatus}.`,
+      technicalStrengths: [
+        ...(state.safetyStatus === "SAFE" ? ["Maintained zero thermal runaway or over-pressure alarms"] : []),
+        ...(state.overheadPurityPct >= 98.5 ? [`Achieved ${state.overheadPurityPct}% distillate purity`] : []),
+        ...(state.batchQcScore === 100 ? ["100% accurate QC batch disposition"] : []),
+      ],
+      weaknessesAndImprovements: [
+        ...state.alarms,
+        ...assertionResults.filter((a) => !a.passed).map((a) => `Unmet target: ${a.title} (actual ${a.actual}, expected ${a.expected})`),
+      ],
+      testExecutionResults,
+      automatedValidation: {
+        syntaxValid: state.safetyStatus !== "RUNAWAY_RISK",
+        diagnostics: state.alarms,
+        metrics: {
+          fileCount: 1,
+          totalLines: 1,
+          codeLines: 1,
+          functionsDetected: assertionResults.length,
+          hasErrorHandling: state.safetyStatus === "SAFE",
+          hasValidation: state.batchQcScore >= 66,
+          hasTests: passedCount > 0,
+          securityWarnings: state.safetyStatus === "RUNAWAY_RISK" ? state.alarms : [],
+        },
+        testExecutionResults,
+      },
+      summary: `Chemical Sandbox Engine evaluated ${passedCount}/${assertionResults.length} state assertions with overall score ${overallScore}/100 (${percentage}%). Safety status: ${state.safetyStatus}.`,
+      recommendation: percentage >= 70 ? "PASS" : percentage >= 50 ? "MANUAL_REVIEW" : "FAIL",
+      confidence: 0.94,
+      evaluationLimitations: "Deterministic coupled CSTR-Distillation steady-state physics model + QC batch assertion engine.",
+      evaluatedAt: new Date().toISOString(),
+      evaluatedModel: "chemical-physics-assertion-engine",
+    };
+  }
+
   const automatedValidation = runStaticAndAutomatedValidation(
     input.taskSpec,
     input.submissionFiles,
     input.architectureNotes,
     input.repoUrl,
   );
+  // Augment IT static checks with live sandbox execution
+  const sandboxExec = await runItSandbox({
+    runtime: input.taskSpec.itSandbox?.runtime,
+    files: input.submissionFiles,
+    taskSpec: input.taskSpec,
+  }).catch(() => null);
+  if (sandboxExec && sandboxExec.testResults.length > 0) {
+    automatedValidation.testExecutionResults = sandboxExec.testResults.map((tr) => ({
+      testCase: tr.title,
+      passed: tr.passed,
+      details: `[${sandboxExec.runnerMode}] ${tr.details}`,
+    }));
+  }
 
   const combinedFilesText = input.submissionFiles
     .map((f) => `--- FILE: ${f.filename} ---\n${f.content.slice(0, 3500)}`)

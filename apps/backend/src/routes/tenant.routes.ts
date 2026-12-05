@@ -48,6 +48,7 @@ tenantRoutes.put("/workflow/applications/:appId/round2/task", wf.updateAndApprov
 tenantRoutes.post("/workflow/applications/:appId/round2/schedule", wf.scheduleRound2);
 tenantRoutes.get("/workflow/applications/:appId/round2", wf.getRound2State);
 tenantRoutes.post("/workflow/applications/:appId/round2/start", wf.startRound2);
+tenantRoutes.post("/workflow/applications/:appId/round2/run-sandbox", wf.runRound2Sandbox);
 tenantRoutes.post("/workflow/applications/:appId/round2/submit", wf.submitRound2);
 tenantRoutes.post("/workflow/applications/:appId/round2/decision", wf.decideRound2);
 tenantRoutes.post("/workflow/applications/:appId/round3/schedule", wf.scheduleRound3);

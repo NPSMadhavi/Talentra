@@ -93,6 +93,9 @@ export interface AssessmentRoundItem {
   roundNumber: number;
   name: string; // Directly editable
   type: AssessmentRoundType;
+  enabled?: boolean; // Round 1 MCQ can be disabled if not applicable for a job
+  isFinalRound?: boolean; // Pinned last round (HR Live Interview)
+  passPercentage?: number; // Experience-based default (73/83/93%) or admin override
   description: string;
   durationMinutes: number;
   // Specific to Round 1 (Technical MCQ)
@@ -717,17 +720,44 @@ ${500 + streamLen}
   URL.revokeObjectURL(url);
 }
 
+export function resolveExperienceTier(experience?: string): {
+  tier: "0-1" | "1-5" | "5+";
+  difficulty: "EASY" | "MEDIUM" | "HARD";
+  passPercent: number;
+  label: string;
+} {
+  const raw = String(experience || "").toLowerCase();
+  const nums = raw.match(/\d+(?:\.\d+)?/g)?.map(Number).filter((n) => !Number.isNaN(n)) || [];
+  if (raw.includes("0-1") || raw.includes("fresher") || raw.includes("intern") || (nums.length > 0 && Math.max(...nums) <= 1)) {
+    return { tier: "0-1", difficulty: "EASY", passPercent: 73, label: "0–1 yr (Easy · 73%)" };
+  }
+  if (raw.includes("5+") || (nums.length > 0 && Math.max(...nums) >= 5)) {
+    return { tier: "5+", difficulty: "HARD", passPercent: 93, label: "5+ yrs (Hard · 93%)" };
+  }
+  return { tier: "1-5", difficulty: "MEDIUM", passPercent: 83, label: "1–5 yrs (Medium · 83%)" };
+}
+
+function normalizeRoundOrder(list: AssessmentRoundItem[]): AssessmentRoundItem[] {
+  const nonFinal = list.filter((r) => !r.isFinalRound);
+  const finals = list.filter((r) => r.isFinalRound);
+  return [...nonFinal, ...finals].map((r, i) => ({ ...r, roundNumber: i + 1 }));
+}
+
 // Generate default 3 assessment rounds
-function getDefaultRounds(jobTitle: string): AssessmentRoundItem[] {
+function getDefaultRounds(jobTitle: string, experience?: string): AssessmentRoundItem[] {
+  const tier = resolveExperienceTier(experience);
   const initialTwenty = synthesizeQuestionsForRole(jobTitle, 20);
-  const initialTask = synthesizePracticalTask(jobTitle, "MEDIUM");
+  const initialTask = synthesizePracticalTask(jobTitle, tier.difficulty);
 
   return [
     {
       id: "round-1",
       roundNumber: 1,
-      name: "Assessment",
+      name: "Assessment (MCQ)",
       type: "TECHNICAL_MCQ",
+      enabled: true,
+      selectedDifficulty: tier.difficulty,
+      passPercentage: tier.passPercent,
       description: "Multiple-choice questions on the core concepts for the role. Answer on your own; your camera and screen are on while you work.",
       durationMinutes: 45,
       mcqQuestionCount: 20,
@@ -742,12 +772,14 @@ function getDefaultRounds(jobTitle: string): AssessmentRoundItem[] {
       roundNumber: 2,
       name: "Live Task",
       type: "LIVE_CODING",
-      description: "Solve a small, real problem live with one of our engineers. Work in your own setup and think out loud — how you reason matters more than finishing.",
+      enabled: true,
+      description: "Solve a small, real problem live. Work in your sandbox and think out loud — how you reason matters more than finishing.",
       durationMinutes: 60,
       mcqQuestionCount: 0,
       mcqQuestions: [],
       proctored: true,
-      selectedDifficulty: "MEDIUM",
+      selectedDifficulty: tier.difficulty,
+      passPercentage: tier.passPercent,
       practicalTask: initialTask,
       hrReviewStatus: "DRAFT",
       scheduledSlotTime: getDefaultSlotDateTimeString(1, 14),
@@ -756,13 +788,15 @@ function getDefaultRounds(jobTitle: string): AssessmentRoundItem[] {
     {
       id: "round-3",
       roundNumber: 3,
-      name: "Interview",
+      name: "Final Round",
       type: "MANAGERIAL",
-      description: "A conversation with the hiring manager about your experience, the role and your questions.",
+      enabled: true,
+      isFinalRound: true,
+      description: "HR live interview — final conversation with the hiring manager and HR about your experience, the role, and your questions.",
       durationMinutes: 45,
       mcqQuestionCount: 0,
       mcqQuestions: [],
-      managerQuestions: [], // Questions are not generated for manager round
+      managerQuestions: [],
       livekitRoom: {
         roomName: `bh-manager-${jobTitle.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 15)}-r3`,
         roomUrl: `https://meet.livekit.io/bh-manager-${jobTitle.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 15)}-${Math.random().toString(36).slice(2, 7)}`,
@@ -923,13 +957,16 @@ export function AssessmentRoundsStudio({ jobs, applications, tenant }: Assessmen
   };
 
   const persistRounds = (updated: AssessmentRoundItem[]) => {
-    localStorage.setItem(`bh_assessment_rounds_${selectedJobId}`, JSON.stringify(updated));
-    setRounds(updated);
+    const normalized = normalizeRoundOrder(updated);
+    localStorage.setItem(`bh_assessment_rounds_${selectedJobId}`, JSON.stringify(normalized));
+    setRounds(normalized);
   };
 
-  // Helper: Add a round using the type selected from the round menu.
+  // Helper: Add a round before the Final Round (HR Live Interview).
   const handleAddRound = (type: AssessmentRoundType) => {
-    const nextNum = Math.max(0, ...rounds.map((round) => round.roundNumber)) + 1;
+    const expTier = resolveExperienceTier(selectedCandidate?.experience || selectedJob?.experience);
+    const nonFinalCount = rounds.filter((r) => !r.isFinalRound).length;
+    const nextNum = nonFinalCount + 1;
     const newRoundId = `round-${Date.now()}`;
     const roundName =
       type === "TECHNICAL_MCQ" ? "Assessment" :
@@ -940,11 +977,14 @@ export function AssessmentRoundsStudio({ jobs, applications, tenant }: Assessmen
       roundNumber: nextNum,
       name: roundName,
       type,
+      enabled: true,
+      selectedDifficulty: expTier.difficulty,
+      passPercentage: expTier.passPercent,
       description:
         type === "TECHNICAL_MCQ"
           ? "Multiple-choice questions on the core concepts for the role. Answer on your own; your camera and screen are on while you work."
           : type === "LIVE_CODING"
-            ? "Solve a small, real problem live with one of our engineers. Work in your own setup and think out loud — how you reason matters more than finishing."
+            ? "Solve a small, real problem live. Work in your sandbox and think out loud — how you reason matters more than finishing."
             : type === "MANAGERIAL"
               ? "A conversation with the hiring manager about your experience, the role and your questions."
               : "Additional assessment round.",
@@ -952,8 +992,7 @@ export function AssessmentRoundsStudio({ jobs, applications, tenant }: Assessmen
       mcqQuestionCount: type === "TECHNICAL_MCQ" ? 20 : 0,
       mcqQuestions: type === "TECHNICAL_MCQ" ? synthesizeQuestionsForRole(selectedJob.title, 20) : [],
       proctored: type !== "MANAGERIAL",
-      selectedDifficulty: type === "LIVE_CODING" ? "MEDIUM" : undefined,
-      practicalTask: type === "LIVE_CODING" ? synthesizePracticalTask(selectedJob.title, "MEDIUM") : undefined,
+      practicalTask: type === "LIVE_CODING" ? synthesizePracticalTask(selectedJob.title, expTier.difficulty) : undefined,
       managerQuestions: type === "MANAGERIAL" ? [] : undefined,
       livekitRoom: type === "MANAGERIAL" ? {
         roomName: `bh-manager-round-${nextNum}-${Date.now().toString(36)}`,
@@ -970,7 +1009,9 @@ export function AssessmentRoundsStudio({ jobs, applications, tenant }: Assessmen
       scheduledSlotTime: getDefaultSlotDateTimeString(type === "MANAGERIAL" ? 2 : 1, type === "MANAGERIAL" ? 11 : 10),
       autoDispatch30MinBefore: true,
     };
-    const updated = [...rounds, newRound];
+    const nonFinalRounds = rounds.filter((r) => !r.isFinalRound);
+    const finalRounds = rounds.filter((r) => r.isFinalRound);
+    const updated = [...nonFinalRounds, newRound, ...finalRounds];
     persistRounds(updated);
     setActiveRoundTab(newRoundId);
     setCurrentPage(1);
@@ -978,13 +1019,18 @@ export function AssessmentRoundsStudio({ jobs, applications, tenant }: Assessmen
     setProctoringInfoOpen(false);
   };
 
-  // Helper: Delete round
+  // Helper: Delete round (Final Round HR Live Interview cannot be deleted)
   const handleDeleteRound = (roundId: string) => {
+    const target = rounds.find((r) => r.id === roundId);
+    if (target?.isFinalRound) {
+      alert("Final Round (HR Live Interview) is required as the closing round.");
+      return;
+    }
     if (rounds.length <= 1) {
       alert("At least one assessment round is required in the pipeline.");
       return;
     }
-    const updated = rounds.filter((r) => r.id !== roundId).map((r, i) => ({ ...r, roundNumber: i + 1 }));
+    const updated = rounds.filter((r) => r.id !== roundId);
     persistRounds(updated);
     setActiveRoundTab(updated[0]?.id || "round-1");
     setCurrentPage(1);
@@ -994,13 +1040,13 @@ export function AssessmentRoundsStudio({ jobs, applications, tenant }: Assessmen
     const sourceIndex = rounds.findIndex((round) => round.id === roundId);
     const targetIndex = sourceIndex + direction;
     if (sourceIndex < 0 || targetIndex < 0 || targetIndex >= rounds.length) return;
+    const sourceRound = rounds[sourceIndex];
+    const targetRound = rounds[targetIndex];
+    if (!sourceRound || !targetRound || sourceRound.isFinalRound || targetRound.isFinalRound) return;
     const updated = [...rounds];
-    const sourceRound = updated[sourceIndex];
-    const targetRound = updated[targetIndex];
-    if (!sourceRound || !targetRound) return;
     updated[sourceIndex] = targetRound;
     updated[targetIndex] = sourceRound;
-    persistRounds(updated.map((round, index) => ({ ...round, roundNumber: index + 1 })));
+    persistRounds(updated);
   };
 
   // Helper: Update round properties
@@ -1018,8 +1064,9 @@ export function AssessmentRoundsStudio({ jobs, applications, tenant }: Assessmen
     }
 
     setIsGeneratingAi(true);
+    const expTier = resolveExperienceTier(selectedCandidate.experience || selectedJob.experience);
     const targetCount = round.type === "TECHNICAL_MCQ" ? Math.max(1, Number(round.mcqQuestionCount) || 20) : 5;
-    const taskDifficulty = round.selectedDifficulty || "MEDIUM";
+    const taskDifficulty = round.selectedDifficulty || expTier.difficulty;
 
     setStatusNotice(
       round.type === "LIVE_CODING"
@@ -1564,8 +1611,10 @@ SESSION DETAILS:
               <div
                 key={round.id}
                 className={`relative z-10 flex min-h-[70px] w-full items-center gap-2 rounded-2xl border bg-white px-3 py-3 text-left transition-colors ${
+                  round.enabled === false ? "opacity-60 " : ""
+                }${
                   isActive
-                    ? "border-[#0F624D] ring-2 ring-[#0F624D]/15 shadow-sm"
+                    ? "border-[#007EA7] ring-2 ring-[#007EA7]/15 shadow-sm"
                     : "border-[#E0E9E5] hover:border-brand/40"
                 }`}
               >
@@ -1584,8 +1633,16 @@ SESSION DETAILS:
                 }`}>
                   {round.roundNumber}
                 </span>
-                <span className="min-w-0">
-                  <span className="block truncate text-sm font-semibold text-ink">{getRoundDisplayName(round)}</span>
+                <span className="min-w-0 flex-1">
+                  <span className="flex items-center gap-1.5">
+                    <span className="truncate text-sm font-semibold text-ink">{getRoundDisplayName(round)}</span>
+                    {round.enabled === false && (
+                      <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-ink-muted">Disabled</span>
+                    )}
+                    {round.isFinalRound && (
+                      <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">Final</span>
+                    )}
+                  </span>
                   <span className="flex items-center gap-1.5 truncate text-xs text-ink-muted">
                     <span className={`inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-sm ${
                       round.type === "TECHNICAL_MCQ" ? "bg-indigo-50 text-indigo-600" :
@@ -1598,7 +1655,7 @@ SESSION DETAILS:
                   </span>
                 </span>
                 </button>
-                {isActive && (
+                {isActive && !round.isFinalRound && (
                   <span className="flex shrink-0 flex-col">
                     <button
                       type="button"
@@ -1616,7 +1673,7 @@ SESSION DETAILS:
                       type="button"
                       aria-label="Move round down"
                       title="Move down"
-                      disabled={round.roundNumber === rounds.length}
+                      disabled={round.roundNumber >= rounds.filter((r) => !r.isFinalRound).length}
                       onClick={() => handleMoveRound(round.id, 1)}
                       className="flex h-4 w-5 items-center justify-center text-slate-400 hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
                     >
@@ -1690,7 +1747,26 @@ SESSION DETAILS:
 
         <section className="overflow-hidden rounded-xl border border-line bg-white shadow-sm">
           <header className="assessment-divider border-b border-line px-6 pb-8 pt-6">
-            <span className="text-[11px] font-bold uppercase tracking-[0.12em] text-brand">Round {currentRound.roundNumber}</span>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <span className="text-[11px] font-bold uppercase tracking-[0.12em] text-brand">
+                {currentRound.isFinalRound ? "Final Round · HR Live Interview" : `Round ${currentRound.roundNumber}`}
+              </span>
+              {currentRound.roundNumber === 1 && currentRound.type === "TECHNICAL_MCQ" && (
+                <label className="flex items-center gap-2 text-xs font-semibold text-ink cursor-pointer">
+                  <span>{currentRound.enabled === false ? "Round disabled" : "Round enabled"}</span>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-label="Enable Round 1 MCQ"
+                    aria-checked={currentRound.enabled ?? true}
+                    onClick={() => handleUpdateRound(currentRound.id, { enabled: !(currentRound.enabled ?? true) })}
+                    className={`relative h-5 w-9 rounded-full transition-colors ${currentRound.enabled ?? true ? "bg-brand" : "bg-slate-300"}`}
+                  >
+                    <span className={`absolute left-0.5 top-0.5 h-4 w-4 rounded-full bg-white transition-transform ${currentRound.enabled ?? true ? "translate-x-4" : ""}`} />
+                  </button>
+                </label>
+              )}
+            </div>
             <input
               type="text"
               aria-label="Round title"
@@ -1741,63 +1817,188 @@ SESSION DETAILS:
             </div>
 
             {currentRound.type === "TECHNICAL_MCQ" && (
-              <div className="rounded-2xl border border-[#E8EFEB] bg-[#F6FAF8] p-5">
-                <div className="flex items-center gap-2 text-sm font-semibold text-ink">
-                  <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#E7F0EC] text-brand"><Sparkle size={14} /></span>
-                  Automatic AI question generation
-                </div>
-                <div className="mt-5 flex items-center justify-between gap-3">
-                  <label htmlFor={`round-question-count-${currentRound.id}`} className="text-sm font-medium text-ink-2">Questions</label>
-                  <div className="flex h-10 w-24 items-center rounded-xl border border-[#DDE7E2] bg-white px-2.5">
-                    <input
-                      id={`round-question-count-${currentRound.id}`}
-                      type="text"
-                      inputMode="numeric"
-                      value={questionCount === 0 ? "" : String(questionCount)}
-                      onChange={(event) => {
-                        const digits = event.target.value.replace(/\D/g, "");
-                        handleUpdateRound(currentRound.id, {
-                          mcqQuestionCount: digits === "" ? 0 : Math.min(50, Number(digits)),
-                        });
-                      }}
-                      onBlur={() => {
-                        if (questionCount < 5) {
-                          handleUpdateRound(currentRound.id, { mcqQuestionCount: Math.max(5, questionCount || 20) });
-                        }
-                      }}
-                      className="w-full border-0 bg-transparent text-center text-sm font-semibold text-ink focus:outline-none"
-                    />
+              <div className="space-y-4">
+                <div className="rounded-2xl border border-[#E8EFEB] bg-[#F6FAF8] p-5 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-sm font-semibold text-ink">
+                      <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#E7F0EC] text-brand"><Sparkle size={14} /></span>
+                      MCQ Configuration &amp; Experience Calibration
+                    </div>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      loading={isGeneratingAi}
+                      onClick={() => void handleTriggerAiGeneration(currentRound)}
+                      className="text-xs font-semibold text-brand"
+                    >
+                      Regenerate MCQs
+                    </Button>
                   </div>
-                </div>
-                <div className="assessment-divider mt-4 border-t border-line pt-4">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-1.5 text-sm font-medium text-ink">
-                      Proctored
+
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <span className="text-sm font-medium text-ink-2">
+                      Difficulty ({selectedJob.experience || "Role default"})
+                    </span>
+                    <div className="flex items-center rounded-lg bg-[#EAF0ED] p-0.5">
+                      {(
+                        [
+                          { level: "EASY", label: "Easy (73%)", pct: 73 },
+                          { level: "MEDIUM", label: "Medium (83%)", pct: 83 },
+                          { level: "HARD", label: "Hard (93%)", pct: 93 },
+                        ] as const
+                      ).map((opt) => {
+                        const selected =
+                          (currentRound.selectedDifficulty || resolveExperienceTier(selectedJob.experience).difficulty) === opt.level;
+                        return (
+                          <button
+                            key={opt.level}
+                            type="button"
+                            onClick={() =>
+                              handleUpdateRound(currentRound.id, {
+                                selectedDifficulty: opt.level,
+                                passPercentage: opt.pct,
+                              })
+                            }
+                            className={`rounded-md px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+                              selected ? "bg-white text-ink shadow-sm" : "text-ink-muted hover:text-ink"
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-3">
+                    <label htmlFor={`round-question-count-${currentRound.id}`} className="text-sm font-medium text-ink-2">Questions</label>
+                    <div className="flex h-10 w-24 items-center rounded-xl border border-[#DDE7E2] bg-white px-2.5">
+                      <input
+                        id={`round-question-count-${currentRound.id}`}
+                        type="text"
+                        inputMode="numeric"
+                        value={questionCount === 0 ? "" : String(questionCount)}
+                        onChange={(event) => {
+                          const digits = event.target.value.replace(/\D/g, "");
+                          handleUpdateRound(currentRound.id, {
+                            mcqQuestionCount: digits === "" ? 0 : Math.min(50, Number(digits)),
+                          });
+                        }}
+                        onBlur={() => {
+                          if (questionCount < 5) {
+                            handleUpdateRound(currentRound.id, { mcqQuestionCount: Math.max(5, questionCount || 20) });
+                          }
+                        }}
+                        className="w-full border-0 bg-transparent text-center text-sm font-semibold text-ink focus:outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="assessment-divider border-t border-line pt-4">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-1.5 text-sm font-medium text-ink">
+                        Proctored
+                        <button
+                          type="button"
+                          onClick={() => setProctoringInfoOpen((open) => !open)}
+                          aria-expanded={proctoringInfoOpen}
+                          className="text-xs font-semibold text-brand hover:underline"
+                        >
+                          Settings
+                        </button>
+                      </div>
                       <button
                         type="button"
-                        onClick={() => setProctoringInfoOpen((open) => !open)}
-                        aria-expanded={proctoringInfoOpen}
-                        className="text-xs font-semibold text-brand hover:underline"
+                        role="switch"
+                        aria-label="Proctored assessment"
+                        aria-checked={currentRound.proctored ?? true}
+                        onClick={() => handleUpdateRound(currentRound.id, { proctored: !(currentRound.proctored ?? true) })}
+                        className={`relative h-5 w-9 rounded-full transition-colors ${currentRound.proctored ?? true ? "bg-brand" : "bg-slate-300"}`}
                       >
-                        Settings
+                        <span className={`absolute left-0.5 top-0.5 h-4 w-4 rounded-full bg-white transition-transform ${currentRound.proctored ?? true ? "translate-x-4" : ""}`} />
                       </button>
                     </div>
+                    {proctoringInfoOpen && (
+                      <p className="mt-2 text-xs leading-relaxed text-ink-muted">
+                        Proctored rounds check camera and screen readiness before candidates begin.
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                {/* Editable MCQ Questions List */}
+                <div className="rounded-2xl border border-line bg-white p-4 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold uppercase tracking-wider text-ink-muted">
+                      Editable Questions ({currentRound.mcqQuestions?.length || 0})
+                    </span>
                     <button
                       type="button"
-                      role="switch"
-                      aria-label="Proctored assessment"
-                      aria-checked={currentRound.proctored ?? true}
-                      onClick={() => handleUpdateRound(currentRound.id, { proctored: !(currentRound.proctored ?? true) })}
-                      className={`relative h-5 w-9 rounded-full transition-colors ${currentRound.proctored ?? true ? "bg-brand" : "bg-slate-300"}`}
+                      onClick={() => handleAddMcqQuestion(currentRound.id)}
+                      className="text-xs font-semibold text-brand hover:underline"
                     >
-                      <span className={`absolute left-0.5 top-0.5 h-4 w-4 rounded-full bg-white transition-transform ${currentRound.proctored ?? true ? "translate-x-4" : ""}`} />
+                      + Add question
                     </button>
                   </div>
-                  {proctoringInfoOpen && (
-                    <p className="mt-2 text-xs leading-relaxed text-ink-muted">
-                      Proctored rounds check camera and screen readiness before candidates begin.
-                    </p>
-                  )}
+                  <div className="max-h-[340px] space-y-3 overflow-y-auto pr-1">
+                    {(currentRound.mcqQuestions || []).slice(0, 20).map((q, qIdx) => (
+                      <div key={q.id || qIdx} className="rounded-xl border border-line bg-canvas p-3 space-y-2 text-xs">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-bold text-ink">Q{qIdx + 1}</span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleUpdateRound(currentRound.id, {
+                                mcqQuestions: (currentRound.mcqQuestions || []).filter((_, i) => i !== qIdx),
+                              })
+                            }
+                            className="text-[11px] font-semibold text-rose-600 hover:underline"
+                          >
+                            Remove
+                          </button>
+                        </div>
+                        <input
+                          type="text"
+                          value={q.prompt}
+                          onChange={(e) => {
+                            const next = [...(currentRound.mcqQuestions || [])];
+                            next[qIdx] = { ...q, prompt: e.target.value };
+                            handleUpdateRound(currentRound.id, { mcqQuestions: next });
+                          }}
+                          className="w-full rounded-lg border border-line bg-white px-2.5 py-1.5 text-xs font-medium text-ink focus:border-brand focus:outline-none"
+                        />
+                        <div className="grid gap-1.5 sm:grid-cols-2">
+                          {(q.options || []).map((opt, oIdx) => (
+                            <div key={oIdx} className="flex items-center gap-1.5">
+                              <input
+                                type="radio"
+                                name={`correct-${currentRound.id}-${q.id || qIdx}`}
+                                checked={q.correctOptionIndex === oIdx}
+                                onChange={() => {
+                                  const next = [...(currentRound.mcqQuestions || [])];
+                                  next[qIdx] = { ...q, correctOptionIndex: oIdx };
+                                  handleUpdateRound(currentRound.id, { mcqQuestions: next });
+                                }}
+                                title="Mark as correct answer"
+                              />
+                              <input
+                                type="text"
+                                value={opt}
+                                onChange={(e) => {
+                                  const nextOpts = [...(q.options || [])];
+                                  nextOpts[oIdx] = e.target.value;
+                                  const next = [...(currentRound.mcqQuestions || [])];
+                                  next[qIdx] = { ...q, options: nextOpts };
+                                  handleUpdateRound(currentRound.id, { mcqQuestions: next });
+                                }}
+                                className="w-full rounded-md border border-line bg-white px-2 py-1 text-[11px] text-ink focus:border-brand focus:outline-none"
+                              />
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
                 </div>
               </div>
             )}
@@ -1870,7 +2071,7 @@ SESSION DETAILS:
           </div>
 
           <footer className="flex flex-wrap items-center justify-end gap-4 border-t border-line px-6 py-4">
-            {rounds.length > 1 && (
+            {rounds.length > 1 && !currentRound.isFinalRound && (
               <button
                 type="button"
                 onClick={() => setPendingDeleteRoundId(currentRound.id)}

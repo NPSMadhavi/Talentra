@@ -48,19 +48,6 @@ import { callAiJson } from "../services/ai.service.js";
 
 export const labRoutes = Router();
 
-// Loopback-only enforcement for local proctoring lab endpoints
-labRoutes.use((req: Request, _res: Response, next: NextFunction) => {
-  const ip = req.ip || req.socket.remoteAddress || "";
-  const isLoopback =
-    !isProd ||
-    ip === "127.0.0.1" ||
-    ip === "::1" ||
-    ip === "::ffff:127.0.0.1" ||
-    ip === "localhost";
-  if (!isLoopback) return next(new HttpError(403, "loopback_only"));
-  next();
-});
-
 // Middleware: Strict Candidate Session Isolation
 async function requireCandidateAuth(req: Request, _res: Response, next: NextFunction) {
   const token = req.cookies?.[SESSION_COOKIE_CANDIDATE];

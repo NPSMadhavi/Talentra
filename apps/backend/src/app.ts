@@ -11,6 +11,7 @@ import { errorHandler, notFoundHandler } from "./middlewares/error.middleware.js
 import { apiLimiter } from "./middlewares/rateLimit.middleware.js";
 import { apiRouter } from "./routes/index.js";
 import { authRoutes } from "./routes/auth.routes.js";
+import { labRoutes } from "./routes/lab.routes.js";
 import { logger } from "./utils/logger.js";
 
 export function createApp() {
@@ -25,6 +26,7 @@ export function createApp() {
   app.use("/api", apiLimiter, loadSession, csrfGuard);
 
   app.use("/api", apiRouter);
+  app.use("/proctor-lab", apiLimiter, loadSession, labRoutes);
   // Also mount /auth and /health at root for compatibility with external provider redirects
   app.use("/auth", apiLimiter, loadSession, csrfGuard, authRoutes);
   app.get("/health", (_req, res) => res.json({ ok: true }));
@@ -40,6 +42,7 @@ export function createApp() {
     app.get("*", (req, res, next) => {
       if (
         req.path.startsWith("/api") ||
+        req.path.startsWith("/proctor-lab") ||
         req.path.startsWith("/auth") ||
         req.path.startsWith("/assets/")
       ) {

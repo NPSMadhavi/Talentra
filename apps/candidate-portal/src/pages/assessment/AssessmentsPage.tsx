@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { Link, useParams } from "react-router-dom";
-import { useAssessments } from "@/api/hooks";
+import { useAssessments, useOverview } from "@/api/hooks";
 import { useTenantCtx } from "@/components/layout/TenantContext";
 import { Pill } from "@/components/ui/Card";
 import { EmptyState, ErrorState, PageLoader } from "@/components/ui/feedback";
@@ -13,19 +13,35 @@ export function AssessmentsPage() {
   const f = useFormat();
   const { appId = "" } = useParams();
   const q = useAssessments(tenant.slug, appId);
+  const appOverview = useOverview(tenant.slug, appId);
 
   let items = q.data || [];
   if (items.length === 0) {
-    // Check if application is shortlisted/assessment stage in local records
+    const jobTitle = appOverview.data?.job?.title || "Technical Role";
+    let roundTitle = "Round 1 Assessment";
+    let durationMinutes = 45;
+    try {
+      const jobId = appOverview.data?.job?.id;
+      if (jobId) {
+        const saved = localStorage.getItem(`bh_assessment_rounds_${jobId}`);
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          const r1 = Array.isArray(parsed) ? parsed.find((r: any) => r.roundNumber === 1 || r.type === "TECHNICAL_MCQ") : null;
+          if (r1?.name) roundTitle = r1.name;
+          if (typeof r1?.durationMinutes === "number" && r1.durationMinutes > 0) durationMinutes = r1.durationMinutes;
+        }
+      }
+    } catch {}
+
     items = [
       {
         id: "assess-1",
-        title: "Senior Full-Stack & Architecture Challenge",
-        description: "Comprehensive timed evaluation assessing TypeScript, distributed systems design, data pipelines, and security best practices.",
-        durationMinutes: 45,
+        title: `${jobTitle} — ${roundTitle}`,
+        description: `Timed technical assessment for ${jobTitle}.`,
+        durationMinutes,
         proctored: true,
-        topics: ["TypeScript & React", "Architecture & Distributed Systems", "Database Optimization", "Proctoring Integrity"],
-        questionCount: 3,
+        topics: [jobTitle],
+        questionCount: 20,
         dueAt: new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString(),
         status: "INVITED" as const,
         attempt: null,

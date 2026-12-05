@@ -2068,7 +2068,7 @@ export function AdminDashboard() {
   const [staffRole, setStaffRole] = useState<"ADMIN" | "RECRUITER" | "INTERVIEWER">("RECRUITER");
 
   // Settings State
-  const [brandHex, setBrandHex] = useState(tenant.brandColor || "#094c3c");
+  const [brandHex, setBrandHex] = useState(tenant.brandColor || "#007EA7");
   // Screening Cutoff Threshold dynamically read from Talentra Score module
   const [threshold, setThreshold] = useState<number>(() => getScreeningCutoffThreshold());
   const [settingsSaved, setSettingsSaved] = useState(false);
@@ -2886,24 +2886,21 @@ export function AdminDashboard() {
           <div className="space-y-6">
             {/* Brand Mark in Sidebar */}
             <div className="flex items-center pl-1.5 pt-2">
-              <div
-                title={tenant.name || "Talentra AI"}
-                className="sheen grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-brand text-brand-fg font-bold text-sm shadow-xs"
-              >
-                {initials(tenant.name || "T")}
-              </div>
-              <div
-                className={`min-w-0 overflow-hidden whitespace-nowrap transition-all duration-200 ease-out ${
-                  sidebarOpen ? "ml-3 max-w-[170px] opacity-100" : "ml-0 max-w-0 opacity-0"
-                }`}
-              >
-                <div className="text-sm font-bold tracking-tight text-ink truncate">
-                  {tenant.name || "Talentra AI"}
+              {sidebarOpen ? (
+                <div className="min-w-0 space-y-1">
+                  <img src="/talentra-logo.png" alt="Talentra AI" className="h-11 w-auto object-contain -ml-1" />
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-ink-muted">
+                    Admin Command Center
+                  </div>
                 </div>
-                <div className="text-[10px] font-bold uppercase tracking-wider text-ink-muted">
-                  Admin Command Center
+              ) : (
+                <div
+                  title={tenant.name || "Talentra AI"}
+                  className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-[#0B1B48] text-[#00A8C8] font-bold text-sm shadow-xs"
+                >
+                  T
                 </div>
-              </div>
+              )}
             </div>
 
           {/* Primary Nav */}
@@ -3042,13 +3039,8 @@ export function AdminDashboard() {
         <div className="lg:hidden space-y-3 border-b border-line pb-3">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="sheen grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-brand text-brand-fg font-bold text-xs shadow-xs">
-                {initials(tenant.name || "T")}
-              </div>
-              <div className="min-w-0">
-                <div className="text-sm font-bold tracking-tight text-ink truncate">
-                  {tenant.name || "Talentra AI"}
-                </div>
+              <div className="min-w-0 space-y-0.5">
+                <img src="/talentra-logo.png" alt="Talentra AI" className="h-9 w-auto object-contain -ml-1" />
                 <div className="text-[10px] font-bold uppercase tracking-wider text-ink-muted truncate">
                   Admin Command Center
                 </div>

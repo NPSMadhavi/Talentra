@@ -543,16 +543,16 @@ export function InterviewsModule({
                   setSelectedInterviewId(null);
                 }}
                 className={`relative inline-flex items-center gap-2 pb-3 text-[15px] font-semibold transition-colors ${
-                  active ? "text-[#0F624D]" : "text-[#687771] hover:text-[#14211D]"
+                  active ? "text-[#007EA7]" : "text-[#687771] hover:text-[#14211D]"
                 }`}
               >
                 {tab.label}
                 <span className={`flex h-5 min-w-5 items-center justify-center rounded-full px-1 text-[11px] ${
-                  active ? "bg-[#E8F2EE] text-[#0F624D]" : "bg-[#EEF2F0] text-[#687771]"
+                  active ? "bg-[#E8F2EE] text-[#007EA7]" : "bg-[#EEF2F0] text-[#687771]"
                 }`}>
                   {tab.count}
                 </span>
-                {active && <span className="absolute inset-x-0 bottom-0 z-10 h-0.5 rounded-full bg-[#0F624D]" />}
+                {active && <span className="absolute inset-x-0 bottom-0 z-10 h-0.5 rounded-full bg-[#007EA7]" />}
               </button>
             );
           })}
@@ -634,7 +634,7 @@ export function InterviewsModule({
                         type="button"
                         onClick={() => setSelectedInterviewId(int.id)}
                         aria-label={`View ${int.candidateName} interview details`}
-                        className="flex h-9 w-8 items-center justify-center text-[#65736D] transition-colors hover:text-[#0F624D]"
+                        className="flex h-9 w-8 items-center justify-center text-[#65736D] transition-colors hover:text-[#007EA7]"
                       >
                         <ChevronRight size={19} />
                       </button>
@@ -653,7 +653,7 @@ export function InterviewsModule({
                         title={canJoinNow ? `Join as ${activeInterviewer.name}` : `Join opens 5 minutes before the interview`}
                         className={`inline-flex h-10 items-center gap-2 rounded-xl px-4 text-sm font-semibold transition-colors ${
                           canJoinNow
-                            ? "bg-[#0F624D] text-white shadow-[0_4px_12px_rgba(15,98,77,0.16)] hover:bg-[#0B513F]"
+                            ? "bg-[#007EA7] text-white shadow-[0_4px_12px_rgba(15,98,77,0.16)] hover:bg-[#0B1B48]"
                             : "cursor-not-allowed bg-[#9AB9B0] text-white"
                         }`}
                       >
@@ -733,7 +733,7 @@ export function InterviewsModule({
                   setSelectedInterviewId(null);
                   setCandidateProfileOpen(false);
                 }}
-                className="mb-3 inline-flex items-center gap-1 text-sm font-semibold text-[#718078] transition-colors hover:text-[#0F624D]"
+                className="mb-3 inline-flex items-center gap-1 text-sm font-semibold text-[#718078] transition-colors hover:text-[#007EA7]"
               >
                 <ChevronLeft size={17} />
                 {selectedInterview.status === "COMPLETED" ? "Past interviews" : "Upcoming interviews"}
@@ -791,7 +791,7 @@ export function InterviewsModule({
                         setCtcInput("1800000");
                         setCtcModalInterview(selectedInterview);
                       }}
-                      className="rounded-xl bg-[#0F624D] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#0B513F]"
+                      className="rounded-xl bg-[#007EA7] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#0B1B48]"
                     >
                       Set CTC &amp; create offer
                     </button>
@@ -882,7 +882,7 @@ export function InterviewsModule({
                 <h2 className="text-base font-semibold text-[#14211D]">Outcome</h2>
                 <div className="mt-4 flex items-center gap-3 rounded-2xl bg-[#EEF5F2] px-4 py-3.5">
                   <span className={`flex h-9 w-9 items-center justify-center rounded-full text-white ${
-                    selectedInterview.outcome === "FAILED" ? "bg-rose-600" : "bg-[#0F624D]"
+                    selectedInterview.outcome === "FAILED" ? "bg-rose-600" : "bg-[#007EA7]"
                   }`}>
                     {selectedInterview.outcome === "FAILED" ? <X size={17} /> : <Check size={17} />}
                   </span>

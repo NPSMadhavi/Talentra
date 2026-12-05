@@ -44,7 +44,7 @@ export function AdminLoginPage() {
       <main className="relative z-10 flex flex-1 items-center justify-center px-4 py-10 sm:px-6">
         <section className="w-full max-w-[405px] rounded-[22px] border border-white/80 bg-white/85 px-6 py-8 shadow-[0_24px_70px_rgba(16,87,68,0.12)] backdrop-blur-xl sm:px-8 sm:py-9">
           <span
-            className="mx-auto flex h-[46px] w-[46px] items-center justify-center rounded-[13px] bg-[#0b624d] font-display text-sm font-bold text-white shadow-[0_8px_16px_rgba(11,98,77,0.28)]"
+            className="mx-auto flex h-[46px] w-[46px] items-center justify-center rounded-[13px] bg-[#007EA7] font-display text-sm font-bold text-white shadow-[0_8px_16px_rgba(0,126,167,0.28)]"
             aria-hidden="true"
           >
             {initials(tenant.name)}
@@ -80,7 +80,7 @@ export function AdminLoginPage() {
               )}
               <InlineError error={reset.error} />
               {!resetSent && (
-                <Button type="submit" block size="lg" loading={reset.isPending} className="rounded-[11px] bg-[#0b624d] shadow-[0_8px_16px_rgba(11,98,77,0.22)] hover:bg-[#09553f]">
+                <Button type="submit" block size="lg" loading={reset.isPending} className="rounded-[11px] bg-[#007EA7] shadow-[0_8px_16px_rgba(0,126,167,0.22)] hover:bg-[#0B1B48]">
                   Send reset link
                 </Button>
               )}
@@ -117,7 +117,7 @@ export function AdminLoginPage() {
                     <span>PASSWORD</span>
                     <button
                       type="button"
-                      className="font-semibold text-[#0b624d] hover:underline"
+                      className="font-semibold text-[#007EA7] hover:underline"
                       onClick={() => {
                         setForgotPassword(true);
                         login.reset();
@@ -143,7 +143,7 @@ export function AdminLoginPage() {
                   />
                   <button
                     type="button"
-                    className="absolute inset-y-0 right-3 text-xs font-semibold text-[#687771] hover:text-[#0b624d]"
+                    className="absolute inset-y-0 right-3 text-xs font-semibold text-[#687771] hover:text-[#007EA7]"
                     onClick={() => setShowPassword((visible) => !visible)}
                     aria-label={showPassword ? "Hide password" : "Show password"}
                   >
@@ -157,7 +157,7 @@ export function AdminLoginPage() {
                 block
                 size="lg"
                 loading={login.isPending}
-                className="mt-1 rounded-[11px] bg-[#0b624d] shadow-[0_8px_16px_rgba(11,98,77,0.22)] hover:bg-[#09553f]"
+                className="mt-1 rounded-[11px] bg-[#007EA7] shadow-[0_8px_16px_rgba(0,126,167,0.22)] hover:bg-[#0B1B48]"
               >
                 Sign In as Admin
               </Button>

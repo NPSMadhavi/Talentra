@@ -329,7 +329,7 @@ function CustomInterviewerStage({
               type="button"
               onClick={onCompleteInterview}
               disabled={completedSaved}
-              className="flex-1 flex items-center justify-center gap-1.5 rounded-xl bg-[#0F5C46] hover:opacity-95 disabled:opacity-60 text-white py-2 text-xs font-bold cursor-pointer"
+              className="flex-1 flex items-center justify-center gap-1.5 rounded-xl bg-[#007EA7] hover:opacity-95 disabled:opacity-60 text-white py-2 text-xs font-bold cursor-pointer"
             >
               <Check size={14} />
               <span>{completedSaved ? "Completed ✓" : "Complete Interview"}</span>
@@ -591,7 +591,7 @@ export function AdminInterviewRoomPage() {
       {/* Top Bar matching Image 4 */}
       <header className="shrink-0 flex items-center justify-between gap-3 border-b border-slate-200 bg-white px-5 py-2.5">
         <div className="flex items-center gap-3">
-          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#0F5C46] text-xs font-extrabold text-white">
+          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#007EA7] text-xs font-extrabold text-white">
             T
           </span>
           <div className="leading-tight">
@@ -635,7 +635,7 @@ export function AdminInterviewRoomPage() {
       {!choices || !conn ? (
         <div className="flex-1 flex items-center justify-center p-6">
           <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-xs space-y-4">
-            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[#E2F5EF] text-[#0F5C46]">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[#E2F5EF] text-[#007EA7]">
               <Video size={22} />
             </div>
             {leftCall ? (
@@ -658,7 +658,7 @@ export function AdminInterviewRoomPage() {
                         audioDeviceId: "",
                       })
                     }
-                    className="rounded-xl bg-[#0F5C46] hover:opacity-90 px-4 py-2 text-xs font-bold text-white cursor-pointer"
+                    className="rounded-xl bg-[#007EA7] hover:opacity-90 px-4 py-2 text-xs font-bold text-white cursor-pointer"
                   >
                     Rejoin Call
                   </button>
@@ -688,7 +688,7 @@ export function AdminInterviewRoomPage() {
                       audioDeviceId: "",
                     })
                   }
-                  className="rounded-xl bg-[#0F5C46] hover:opacity-90 px-4 py-2 text-xs font-bold text-white cursor-pointer"
+                  className="rounded-xl bg-[#007EA7] hover:opacity-90 px-4 py-2 text-xs font-bold text-white cursor-pointer"
                 >
                   Retry Connection
                 </button>

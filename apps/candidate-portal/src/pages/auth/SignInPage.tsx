@@ -36,7 +36,7 @@ function ApplyingFor({ jobRef }: { jobRef: string }) {
     <aside className="w-full max-w-[360px] rounded-[22px] border border-white/80 bg-white/80 p-5 shadow-[0_18px_48px_rgba(27,74,60,0.08)] backdrop-blur-xl">
       <span className="label-caps">{t("auth.applyingFor")}</span>
       <div className="mt-3 flex items-start gap-3">
-        <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[15px] bg-[#0b624d] text-white shadow-[0_7px_14px_rgba(11,98,77,0.2)]">
+        <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[15px] bg-[#007EA7] text-white shadow-[0_7px_14px_rgba(0,126,167,0.2)]">
           <Clipboard size={21} />
         </div>
         <div className="flex flex-col">

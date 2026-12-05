@@ -126,14 +126,14 @@ export function JobDescriptionEditor({
               onClick={handleAttemptBack}
               className="flex items-center gap-2 text-ink-muted hover:text-ink transition-colors"
             >
-              <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#0b624d] text-white">
+              <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#007EA7] text-white">
                 <Check size={13} />
               </span>
               <span>Details</span>
             </button>
             <span className="h-px w-8 bg-line" aria-hidden="true" />
             <div className="flex items-center gap-2 font-semibold text-ink">
-              <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#0b624d] text-[11px] font-bold text-white">
+              <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#007EA7] text-[11px] font-bold text-white">
                 2
               </span>
               <span>Review &amp; publish</span>
@@ -195,7 +195,7 @@ export function JobDescriptionEditor({
             {/* Paper Backdrop & Sheet */}
             <div className="bg-[#eef2f6] p-5 sm:p-9">
               <div className="mx-auto max-w-[700px] rounded-md border border-slate-200/80 bg-white px-7 py-8 shadow-sm sm:px-12 sm:py-11">
-                <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#0b624d]">
+                <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#007EA7]">
                   TALENTRA AI
                 </p>
                 <h2 className="mt-1 font-display text-2xl font-bold tracking-tight text-ink sm:text-[28px]">
@@ -249,7 +249,7 @@ export function JobDescriptionEditor({
               <button
                 type="button"
                 onClick={handleAttemptBack}
-                className="mt-3 text-xs font-semibold text-[#0b624d] hover:underline"
+                className="mt-3 text-xs font-semibold text-[#007EA7] hover:underline"
               >
                 Edit details
               </button>
@@ -266,7 +266,7 @@ export function JobDescriptionEditor({
                 type="button"
                 disabled={isPublishing}
                 onClick={() => void handlePublishClick()}
-                className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#0b624d] px-4 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-[#09553f] disabled:opacity-50"
+                className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#007EA7] px-4 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-[#0B1B48] disabled:opacity-50"
               >
                 <span>{isPublishing ? "Publishing..." : "Publish job"}</span>
               </button>
@@ -322,7 +322,7 @@ export function JobDescriptionEditor({
                 setUnsavedPromptOpen(false);
                 onBack();
               }}
-              className="rounded-xl bg-[#0b624d] px-4 py-2 text-xs font-bold text-white hover:bg-[#09553f]"
+              className="rounded-xl bg-[#007EA7] px-4 py-2 text-xs font-bold text-white hover:bg-[#0B1B48]"
             >
               Save Draft &amp; Return
             </button>
@@ -354,7 +354,7 @@ export function JobDescriptionEditor({
               setSaveStatus("UNSAVED");
               setRegenerateConfirmOpen(false);
             }}
-            className="rounded-xl bg-[#0b624d] px-4 py-2 text-xs font-bold text-white hover:bg-[#09553f]"
+            className="rounded-xl bg-[#007EA7] px-4 py-2 text-xs font-bold text-white hover:bg-[#0B1B48]"
           >
             Yes, Regenerate
           </button>

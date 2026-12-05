@@ -8,8 +8,29 @@ import type { useProctoring } from "@/hooks/useProctoring";
 import { useProctoringLab } from "@/hooks/useProctoringLab";
 import { GazeCalibrationModal } from "@/components/proctoring/ProctoringLabPanel";
 import type { ProctoringViolationReport } from "./AssessmentRunner";
+import { ChemicalSandboxWorkspace, type ChemicalBatchSampleDto, type ChemicalControlState } from "./ChemicalSandboxWorkspace";
+import { ItSandboxWorkspace, type ItRuntime } from "./ItSandboxWorkspace";
 
 export interface Round2TaskSpecDto {
+  domain?: "IT" | "CHEMICAL";
+  orchestratorProfile?: {
+    domain: "IT" | "CHEMICAL";
+    sandboxEngine: "IT_SANDBOX" | "CHEMICAL_SANDBOX";
+    seniority: string;
+    stackOrUnitOps: string[];
+    runtime?: ItRuntime;
+  };
+  itSandbox?: {
+    runtime: ItRuntime;
+    runnerMode: string;
+    entryFile: string;
+  };
+  chemicalSandbox?: {
+    scenarioType: string;
+    initialControls: Omit<ChemicalControlState, "batchDecisions"> & { batchDecisions?: Record<string, "RELEASE" | "QUARANTINE" | "REWORK"> };
+    batchSamples: ChemicalBatchSampleDto[];
+    targetAssertions: Array<{ id: string; title: string; metric: string; op: string; target: number | string; targetMax?: number; unit?: string }>;
+  };
   title: string;
   description: string;
   problemStatement: string;
@@ -62,8 +83,12 @@ export function Round2ProjectWorkspace({
 }) {
   const tenant = useTenantCtx();
   const spec = project.taskSpec;
+  const isChemicalDomain =
+    spec.domain === "CHEMICAL" ||
+    Boolean(spec.chemicalSandbox) ||
+    /\b(chemical|chemist|process\s+engineer|reactor|distillation|petrochemical|pharma)\b/i.test(`${jobTitle} ${spec.title}`);
 
-  const [files] = useState<Array<{ filename: string; language: string; content: string }>>(() => {
+  const [files, setFiles] = useState<Array<{ filename: string; language: string; content: string }>>(() => {
     try {
       const draft = localStorage.getItem(`bh_r2_draft_${appId}`);
       if (draft) {
@@ -74,6 +99,28 @@ export function Round2ProjectWorkspace({
     return spec.starterFiles?.length
       ? spec.starterFiles
       : [{ filename: "src/index.ts", language: "typescript", content: "// External IDE implementation\n" }];
+  });
+
+  const [chemicalControls, setChemicalControls] = useState<ChemicalControlState>(() => {
+    try {
+      const draft = localStorage.getItem(`bh_r2_draft_${appId}`);
+      if (draft) {
+        const parsed = JSON.parse(draft);
+        if (parsed.chemicalControls) return parsed.chemicalControls;
+      }
+    } catch {}
+    const init = spec.chemicalSandbox?.initialControls;
+    return {
+      feedFlowLpm: init?.feedFlowLpm ?? 55,
+      feedTempC: init?.feedTempC ?? 45,
+      coolantValvePct: init?.coolantValvePct ?? 40,
+      agitatorRpm: init?.agitatorRpm ?? 220,
+      catalystDoseGpm: init?.catalystDoseGpm ?? 18,
+      refluxRatio: init?.refluxRatio ?? 2.2,
+      reboilerDutyKw: init?.reboilerDutyKw ?? 210,
+      reliefValvePct: init?.reliefValvePct ?? 10,
+      batchDecisions: init?.batchDecisions || {},
+    };
   });
 
   const [architectureNotes, setArchitectureNotes] = useState<string>(() => {
@@ -117,9 +164,9 @@ export function Round2ProjectWorkspace({
   // Autosave draft locally
   useEffect(() => {
     try {
-      localStorage.setItem(`bh_r2_draft_${appId}`, JSON.stringify({ files, architectureNotes, repoUrl }));
+      localStorage.setItem(`bh_r2_draft_${appId}`, JSON.stringify({ files, chemicalControls, architectureNotes, repoUrl }));
     } catch {}
-  }, [appId, files, architectureNotes, repoUrl]);
+  }, [appId, files, chemicalControls, architectureNotes, repoUrl]);
 
   // Countdown timer
   useEffect(() => {
@@ -301,9 +348,12 @@ export function Round2ProjectWorkspace({
   // Tab-switch & window-blur are intentionally disabled in Round 2 so candidates can use external IDEs.
   // Full-screen share ("monitor"), Proctoring-Lab Vision AI, and Port Monitor 4899 remain active.
 
-  // Port Monitor 4899 polling
+  // Port Monitor 4899 polling (localhost only, stops on failure)
   useEffect(() => {
-    const id = window.setInterval(async () => {
+    const host = window.location.hostname;
+    if (host !== "localhost" && host !== "127.0.0.1") return;
+    let id: number | undefined;
+    const poll = async () => {
       try {
         const res = await fetch("http://127.0.0.1:4899/status");
         const data = await res.json();
@@ -321,9 +371,18 @@ export function Round2ProjectWorkspace({
             recordViolation("EXTERNAL_DATA_PORT", "External data-transfer port/device detected by Port Monitor.", "CRITICAL", "PORT_MONITOR");
           }
         }
-      } catch {}
-    }, 3000);
-    return () => window.clearInterval(id);
+      } catch {
+        if (id !== undefined) {
+          window.clearInterval(id);
+          id = undefined;
+        }
+      }
+    };
+    void poll();
+    id = window.setInterval(() => void poll(), 3000);
+    return () => {
+      if (id !== undefined) window.clearInterval(id);
+    };
   }, [recordViolation]);
 
   const handleSubmitProject = async (forcedDisqualified = false) => {
@@ -339,6 +398,7 @@ export function Round2ProjectWorkspace({
           submissionFiles: files,
           architectureNotes,
           repoUrl,
+          chemicalState: isChemicalDomain ? chemicalControls : undefined,
           proctoringReports: violationReports,
           disqualified: forcedDisqualified || isDisqualified,
         }),
@@ -385,125 +445,88 @@ export function Round2ProjectWorkspace({
   const ss = String(Math.floor(leftSeconds % 60)).padStart(2, "0");
 
   return (
-    <div className="flex flex-col gap-5 pb-12">
-      {/* Top Bar */}
-      <header className="card flex flex-wrap items-center justify-between gap-4 px-5 py-3.5">
-        <div>
-          <div className="flex items-center gap-2">
+    <div className="flex flex-col gap-4 pb-10">
+      {/* Compact Top Bar */}
+      <header className="card flex flex-wrap items-center justify-between gap-4 px-5 py-3">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
             <span className="rounded-full bg-brand-soft px-2.5 py-0.5 text-[11px] font-bold text-brand">
-              ROUND 2 TECHNICAL PROJECT
+              Round 2 · {isChemicalDomain ? "Process & QC Lab" : "Coding Task"}
             </span>
-            <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-ink-2">
-              {spec.difficulty || "MEDIUM"} · {spec.totalMarks || 100} Marks
-            </span>
+            <span className="text-xs text-ink-muted">{jobTitle}</span>
           </div>
-          <h1 className="mt-1 text-lg font-bold text-ink">{spec.title}</h1>
+          <h1 className="mt-0.5 truncate text-base font-bold text-ink">{spec.title}</h1>
         </div>
+
         <div className="flex items-center gap-3">
+          <span className="hidden sm:inline-flex items-center gap-1.5 rounded-full border border-line bg-canvas px-2.5 py-1 text-[11px] font-medium text-ink-2">
+            <span className="h-2 w-2 rounded-full bg-emerald-500" />
+            {proctor.camera ? "Camera On" : "Camera Pending"}
+          </span>
           <div
             className={clsx(
-              "rounded-xl border px-3.5 py-1.5 font-mono text-base font-bold",
+              "rounded-xl border px-3 py-1.5 font-mono text-sm font-bold",
               leftSeconds < 300 ? "border-rose-300 bg-rose-50 text-rose-700" : "border-line bg-canvas text-ink",
             )}
           >
             {mm}:{ss}
           </div>
-          <Button disabled={!hrOutputConfirmed} onClick={() => setConfirmSubmit(true)}>
-            Submit Deliverables
-          </Button>
+          <Button onClick={() => setConfirmSubmit(true)}>Submit</Button>
         </div>
       </header>
 
-      {/* Left-aligned HR Gmail Output Submission Confirmation Bar */}
-      <div className="card border-brand/25 bg-blue-50/40 px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
-        <label className="flex items-start gap-2.5 text-xs text-ink cursor-pointer">
-          <input
-            type="checkbox"
-            checked={hrOutputConfirmed}
-            onChange={(e) => setHrOutputConfirmed(e.target.checked)}
-            className="mt-0.5 h-4 w-4 rounded border-line text-brand focus:ring-brand"
-          />
-          <span>
-            Send your output pages, screenshots, and project files to{" "}
-            <strong className="font-mono text-brand">{hrEmail}</strong>. Tick this box to confirm you have sent the outputs to{" "}
-            <strong>{hrEmail}</strong> before submitting.
-          </span>
-        </label>
-        <span className="text-[11px] font-semibold text-ink-muted">
-          {hrOutputConfirmed ? "Ready to submit ✓" : "Tick checkbox to enable Submit"}
-        </span>
-      </div>
-
       {confirmSubmit && (
-        <div className="card border-brand/30 bg-brand-soft/40 p-5 flex flex-wrap items-center justify-between gap-4">
+        <div className="card border-brand/30 bg-brand-soft/40 p-4 flex flex-wrap items-center justify-between gap-4">
           <div>
-            <p className="font-bold text-ink text-sm">Ready to submit your Round 2 technical project for AI & HR evaluation?</p>
+            <p className="font-bold text-ink text-sm">Submit your Round 2 solution?</p>
             <p className="text-xs text-ink-muted mt-0.5">
-              Submitting will run automated code validation + AI scoring and notify HR. You cannot edit after submission.
+              You won&apos;t be able to edit after submitting.
             </p>
           </div>
           <div className="flex items-center gap-2">
             <Button variant="ghost" onClick={() => setConfirmSubmit(false)} disabled={submitting}>
-              Keep Editing
+              Cancel
             </Button>
             <Button loading={submitting} onClick={() => void handleSubmitProject(false)}>
-              Confirm & Submit Project
+              Confirm Submit
             </Button>
           </div>
           {submitError && <p className="w-full text-xs text-rose-700 font-semibold">{submitError}</p>}
         </div>
       )}
 
-      <div className="flex flex-wrap items-start gap-5">
-        {/* Main Column: Project Spec + Code Workspace */}
-        <div className="flex min-w-0 flex-[999_1_640px] flex-col gap-5">
-          {/* Specification Card */}
-          <section className="card p-6 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-base font-bold text-ink flex items-center gap-2">
-                <Sparkle size={16} className="text-brand" /> Project Specification & Requirements
-              </h2>
-              <div className="flex flex-wrap gap-1.5">
-                {spec.requiredTechnologies?.map((tech) => (
-                  <span key={tech} className="rounded-full border border-line bg-canvas px-2.5 py-0.5 text-[11px] font-semibold text-ink-2">
-                    {tech}
-                  </span>
-                ))}
-              </div>
+      {/* Split-Screen Workspace: Left = Task + Notes + Camera | Right = Compiler OR Live Chemical Lab */}
+      <div className="grid gap-5 lg:grid-cols-12 items-start">
+        {/* Left Pane: Task & Notes */}
+        <div className="lg:col-span-4 space-y-4">
+          <section className="card p-5 space-y-3.5">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-sm font-bold text-ink">Task</h2>
+              <span className="text-[11px] font-semibold text-ink-muted">{spec.totalMarks || 100} pts</span>
             </div>
-            <p className="text-sm text-ink-2 leading-relaxed">{spec.problemStatement || spec.description}</p>
+            <p className="text-xs text-ink-2 leading-relaxed">{spec.problemStatement || spec.description}</p>
 
-            <div className="grid gap-4 md:grid-cols-2">
-              <div className="rounded-xl border border-line-soft bg-canvas p-4 space-y-2">
-                <h3 className="text-xs font-bold uppercase tracking-wider text-ink-muted">Functional Requirements</h3>
-                <ul className="space-y-1.5 text-xs text-ink-2 list-disc pl-4">
-                  {spec.functionalRequirements?.map((fr, idx) => (
+            {spec.functionalRequirements?.length > 0 && (
+              <div className="space-y-1.5 pt-1">
+                <h3 className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">Requirements</h3>
+                <ul className="space-y-1 text-xs text-ink-2 list-disc pl-4">
+                  {spec.functionalRequirements.map((fr, idx) => (
                     <li key={idx}>{fr}</li>
                   ))}
                 </ul>
               </div>
-              <div className="rounded-xl border border-line-soft bg-canvas p-4 space-y-2">
-                <h3 className="text-xs font-bold uppercase tracking-wider text-ink-muted">Evaluation Rubric ({spec.totalMarks} Marks)</h3>
-                <ul className="space-y-1.5 text-xs text-ink-2">
-                  {spec.evaluationCriteria?.map((c) => (
-                    <li key={c.id} className="flex items-start justify-between gap-2">
-                      <span>{c.name}</span>
-                      <strong className="shrink-0 text-ink">{c.maxMarks} pts</strong>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            </div>
+            )}
 
             {spec.testCases?.length > 0 && (
-              <div className="rounded-xl border border-line-soft bg-canvas p-4 space-y-2">
-                <h3 className="text-xs font-bold uppercase tracking-wider text-ink-muted">Test Cases & Validation Requirements</h3>
-                <div className="grid gap-2 md:grid-cols-3">
-                  {spec.testCases.map((tc) => (
-                    <div key={tc.id} className="rounded-lg bg-white border border-line p-2.5 text-xs">
+              <div className="space-y-1.5 pt-1">
+                <h3 className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
+                  {isChemicalDomain ? "Target Specs" : "Sample Cases"}
+                </h3>
+                <div className="space-y-1.5">
+                  {spec.testCases.slice(0, 4).map((tc) => (
+                    <div key={tc.id} className="rounded-lg border border-line bg-canvas px-2.5 py-2 text-[11px]">
                       <p className="font-semibold text-ink">{tc.title}</p>
-                      <p className="text-ink-muted mt-0.5">Input: {tc.input}</p>
-                      <p className="text-emerald-700 mt-0.5">Expected: {tc.expectedBehavior}</p>
+                      <p className="text-emerald-700 mt-0.5">{tc.expectedBehavior}</p>
                     </div>
                   ))}
                 </div>
@@ -511,78 +534,77 @@ export function Round2ProjectWorkspace({
             )}
           </section>
 
-          {/* Architecture Notes & External IDE Instructions (No Built-in IDE) */}
-          <section className="card p-6 space-y-4">
-            <h2 className="text-base font-bold text-ink flex items-center gap-2">
-              <File size={16} className="text-brand" /> External IDE &amp; Deliverable Notes
-            </h2>
-            <p className="text-xs text-ink-muted">
-              Work in your preferred local IDE (VS Code, PyCharm, IntelliJ, etc.) while keeping full-screen sharing active. Tab switching is permitted for external IDE work.
-            </p>
-            <div className="grid gap-4 md:grid-cols-2">
-              <div className="space-y-1.5">
-                <label className="text-xs font-bold text-ink">Architecture & Implementation Rationale</label>
-                <textarea
-                  rows={5}
-                  value={architectureNotes}
-                  onChange={(e) => setArchitectureNotes(e.target.value)}
-                  placeholder="Explain your architecture, trade-offs, error handling, and how requirements are satisfied..."
-                  className="w-full rounded-xl border border-line-2 p-3 text-xs leading-relaxed focus:border-brand focus:outline-none"
+          <section className="card p-4 space-y-3">
+            <div className="space-y-1">
+              <label className="text-xs font-bold text-ink">Notes</label>
+              <textarea
+                rows={3}
+                value={architectureNotes}
+                onChange={(e) => setArchitectureNotes(e.target.value)}
+                placeholder={isChemicalDomain ? "Summarize your process adjustments & QC reasoning..." : "Brief approach or edge-case notes..."}
+                className="w-full rounded-xl border border-line-2 p-2.5 text-xs leading-relaxed focus:border-brand focus:outline-none"
+              />
+            </div>
+            {!isChemicalDomain && (
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-ink">Repo / Link (Optional)</label>
+                <input
+                  type="url"
+                  value={repoUrl}
+                  onChange={(e) => setRepoUrl(e.target.value)}
+                  placeholder="https://github.com/..."
+                  className="h-9 w-full rounded-xl border border-line-2 px-3 text-xs focus:border-brand focus:outline-none"
                 />
               </div>
-              <div className="space-y-3">
-                <div className="space-y-1.5">
-                  <label className="text-xs font-bold text-ink">Repository / Demo URL (Optional)</label>
-                  <input
-                    type="url"
-                    value={repoUrl}
-                    onChange={(e) => setRepoUrl(e.target.value)}
-                    placeholder="https://github.com/username/project"
-                    className="h-10 w-full rounded-xl border border-line-2 px-3 text-xs focus:border-brand focus:outline-none"
-                  />
-                </div>
-                <div className="rounded-xl border border-line-soft bg-canvas p-3 text-xs text-ink-muted">
-                  <strong className="text-ink block mb-1">Expected Deliverables:</strong>
-                  <ul className="list-disc pl-4 space-y-0.5">
-                    {spec.expectedDeliverables?.map((d, idx) => (
-                      <li key={idx}>{d}</li>
-                    ))}
-                  </ul>
-                </div>
-              </div>
-            </div>
+            )}
           </section>
-        </div>
 
-        {/* Essential Camera & Screen View Sidebar */}
-        <aside className="flex flex-[1_1_280px] flex-col gap-4">
-          <section className="card flex flex-col gap-3 p-4">
-            <div className="flex items-center justify-between">
-              <span className="flex items-center gap-1.5 font-bold text-xs text-ink">
-                <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
-                <span>Camera & Screen View</span>
-              </span>
-              <span className="rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold px-2 py-0.5">
-                {proctor.checks.screen === "ok" ? "Screen Shared" : "Screen Active"}
+          <section className="card p-3.5 space-y-2.5">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-bold text-ink">Proctoring Feed</span>
+              <span className="text-[11px] font-medium text-emerald-700">
+                {proctor.checks.screen === "ok" ? "Screen Shared" : "Active"}
               </span>
             </div>
-
             <div className="relative aspect-video w-full overflow-hidden rounded-xl bg-slate-950 border border-line">
               <video ref={camPreviewRef} autoPlay muted playsInline className="h-full w-full object-cover" />
               {!proctor.camera && (
                 <div className="absolute inset-0 flex items-center justify-center text-[11px] text-slate-300">
-                  Camera feed initializing...
+                  Camera initializing...
                 </div>
               )}
             </div>
-
-            <div className="flex items-center justify-between text-[11px] text-ink-muted">
-              <span>Camera: {proctor.camera ? "Active" : "Pending"}</span>
-              <span>Screen Share: {proctor.checks.screen === "ok" ? "Active" : "Checking"}</span>
-            </div>
           </section>
-        </aside>
+        </div>
+
+        {/* Right Pane: Compiler Workspace OR Live Chemical Process & QC Lab */}
+        <div className="lg:col-span-8 min-w-0">
+          {isChemicalDomain ? (
+            <ChemicalSandboxWorkspace
+              tenantSlug={tenant.slug}
+              appId={appId}
+              controls={chemicalControls}
+              batchSamples={
+                spec.chemicalSandbox?.batchSamples || [
+                  { batchId: "BATCH-2401", product: "API-Solvent Grade A", assayPct: 99.4, moisturePct: 0.12, impurityPpm: 45, specAssayMin: 99.0, specMoistureMax: 0.25, specImpurityMax: 100 },
+                  { batchId: "BATCH-2402", product: "API-Solvent Grade A", assayPct: 97.6, moisturePct: 0.42, impurityPpm: 135, specAssayMin: 99.0, specMoistureMax: 0.25, specImpurityMax: 100 },
+                  { batchId: "BATCH-2403", product: "API-Solvent Grade A", assayPct: 94.1, moisturePct: 0.95, impurityPpm: 680, specAssayMin: 99.0, specMoistureMax: 0.25, specImpurityMax: 100 },
+                ]
+              }
+              onChangeControls={setChemicalControls}
+            />
+          ) : (
+            <ItSandboxWorkspace
+              tenantSlug={tenant.slug}
+              appId={appId}
+              initialRuntime={spec.itSandbox?.runtime || spec.orchestratorProfile?.runtime || "node"}
+              files={files}
+              onChangeFiles={setFiles}
+            />
+          )}
+        </div>
       </div>
+
       <GazeCalibrationModal
         open={proctoringLab.calibrating}
         stream={proctor.camera}

@@ -6,6 +6,8 @@ import { callAiJson } from "../services/ai.service.js";
 import { bookRound1SlotAndSchedule, evaluateScreeningAndAutomate } from "../services/automation.service.js";
 import { sendTrackedTemplate } from "../services/email.service.js";
 import { internalEvent } from "../services/notification.service.js";
+import { simulateChemicalPlantState } from "../services/chemicalPhysics.service.js";
+import { runItSandbox } from "../services/itSandboxRunner.service.js";
 import {
   evaluateRound2TechnicalProject,
   generateRound2TechnicalProject,
@@ -892,6 +894,43 @@ export const startRound2 = ah(async (req, res) => {
 });
 
 /**
+ * POST /api/t/:tenantSlug/workflow/applications/:appId/round2/run-sandbox
+ * Executes IT code in isolated Docker/VM sandbox OR simulates Chemical P&ID state-machine physics.
+ */
+export const runRound2Sandbox = ah(async (req, res) => {
+  const tenant = tenantOf(req);
+  const { appId } = req.params;
+  const { domain, runtime, submissionFiles = [], chemicalState } = req.body || {};
+
+  const app = await prisma.application.findFirst({
+    where: { id: appId, tenantId: tenant.id },
+    include: { technicalProject: true },
+  });
+  const taskSpec = (app?.technicalProject?.taskSpec as unknown as Round2TaskSpec | undefined) || undefined;
+  const effectiveDomain =
+    domain === "CHEMICAL" || domain === "IT"
+      ? domain
+      : taskSpec?.domain || (taskSpec?.chemicalSandbox ? "CHEMICAL" : "IT");
+
+  if (effectiveDomain === "CHEMICAL") {
+    const sim = simulateChemicalPlantState(
+      chemicalState || taskSpec?.chemicalSandbox?.initialControls,
+      taskSpec?.chemicalSandbox?.batchSamples,
+      taskSpec?.chemicalSandbox?.targetAssertions,
+    );
+    return res.json({ ok: true, domain: "CHEMICAL", ...sim });
+  }
+
+  const files: SubmissionFile[] = Array.isArray(submissionFiles) ? submissionFiles : [];
+  const execResult = await runItSandbox({
+    runtime: runtime || taskSpec?.itSandbox?.runtime,
+    files,
+    taskSpec,
+  });
+  return res.json({ ok: true, domain: "IT", ...execResult });
+});
+
+/**
  * POST /api/t/:tenantSlug/workflow/applications/:appId/round2/submit
  * Candidate submits source files, architecture notes & deliverables.
  * Automatically runs static validation + AI rubric evaluation & sets AI_EVALUATION_COMPLETED.
@@ -903,6 +942,7 @@ export const submitRound2 = ah(async (req, res) => {
     submissionFiles = [],
     architectureNotes = "",
     repoUrl = "",
+    chemicalState = null,
     proctoringReports = [],
     disqualified = false,
   } = req.body || {};
@@ -929,6 +969,7 @@ export const submitRound2 = ah(async (req, res) => {
       architectureNotes: String(architectureNotes),
       repoUrl: repoUrl ? String(repoUrl) : null,
       submissionMeta: {
+        chemicalState,
         proctoringReports,
         disqualified: Boolean(disqualified),
         violationCount: Array.isArray(proctoringReports) ? proctoringReports.length : 0,
@@ -943,6 +984,7 @@ export const submitRound2 = ah(async (req, res) => {
     submissionFiles: files,
     architectureNotes: String(architectureNotes),
     repoUrl,
+    chemicalState,
     candidateSkills: summaryParsed.success ? summaryParsed.data.skills : [],
   });
 

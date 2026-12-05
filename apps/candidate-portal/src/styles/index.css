@@ -3,7 +3,7 @@
 @tailwind utilities;
 
 :root {
-  --brand: 12 94 68;
+  --brand: 0 126 167;
   --brand-fg: 255 255 255;
   --ease: cubic-bezier(.22, 1, .36, 1);
   --spring: cubic-bezier(.34, 1.56, .64, 1);
@@ -72,8 +72,8 @@
 }
 
   .candidate-hero {
-    background: linear-gradient(112deg, #0b5b46 0%, #0c7658 58%, #159c74 100%);
-    box-shadow: 0 20px 36px -24px rgba(11, 79, 60, .65);
+    background: linear-gradient(112deg, #0b1b48 0%, #005b8a 58%, #0099c6 100%);
+    box-shadow: 0 20px 36px -24px rgba(11, 27, 72, .55);
   }
 
   .candidate-hero::after {
@@ -81,7 +81,7 @@
     position: absolute;
     inset: -35% -15%;
     z-index: 0;
-    background: radial-gradient(ellipse at 56% 100%, rgba(108, 230, 173, .34), transparent 42%);
+    background: radial-gradient(ellipse at 56% 100%, rgba(0, 180, 216, .34), transparent 42%);
     animation: candidate-hero-glow 7s ease-in-out infinite alternate;
     pointer-events: none;
   }
@@ -242,7 +242,7 @@
 }
 
 .admin-portal .assessment-subnav > button.border-b-2.border-brand {
-  border-bottom-color: #0f624d;
+  border-bottom-color: #007ea7;
 }
 
 .admin-portal .assessment-rounds-studio .assessment-divider {

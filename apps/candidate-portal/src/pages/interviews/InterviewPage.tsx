@@ -617,7 +617,7 @@ export function InterviewPage() {
           </div>
           <Link
             to={`/${tenant.slug}/applications/${appId}`}
-            className="mt-1 rounded-xl bg-[#0F5C46] hover:opacity-95 text-white text-xs font-bold px-5 py-2.5 transition-opacity no-underline"
+            className="mt-1 rounded-xl bg-[#007EA7] hover:opacity-95 text-white text-xs font-bold px-5 py-2.5 transition-opacity no-underline"
           >
             {t("common.backToOverview")}
           </Link>
@@ -1056,7 +1056,7 @@ export function InterviewPage() {
                           className={clsx(
                             "rounded-xl border p-3.5 text-left transition-all cursor-pointer space-y-1",
                             isSelected
-                              ? "border-[#0F5C46] bg-[#0F5C46]/5 ring-2 ring-[#0F5C46]"
+                              ? "border-[#007EA7] bg-[#007EA7]/5 ring-2 ring-[#007EA7]"
                               : "border-line bg-white hover:border-ink-muted/50 hover:bg-canvas/40"
                           )}
                         >
@@ -1084,7 +1084,7 @@ export function InterviewPage() {
                   size="md"
                   loading={isBookingLocal}
                   onClick={() => void handleConfirmSlot()}
-                  className="bg-[#0F5C46] text-white font-bold text-xs"
+                  className="bg-[#007EA7] text-white font-bold text-xs"
                 >
                   Confirm Slot →
                 </Button>
@@ -1150,7 +1150,7 @@ export function InterviewPage() {
             <div className="space-y-4 w-full">
               <section className="rounded-2xl border border-line bg-white overflow-hidden grid grid-cols-1 md:grid-cols-12 shadow-xs">
                 {/* Left Green Date Panel */}
-                <div className="md:col-span-3 bg-[#0F5C46] text-white p-6 flex flex-col items-center justify-center text-center gap-1.5">
+                <div className="md:col-span-3 bg-[#007EA7] text-white p-6 flex flex-col items-center justify-center text-center gap-1.5">
                   <span className="text-[11px] font-bold uppercase tracking-widest text-emerald-200">
                     {f.weekday(startIso)}
                   </span>
@@ -1216,7 +1216,7 @@ export function InterviewPage() {
                         to={`/${tenant.slug}/applications/${appId}/interviews/${roundId}/join`}
                         size="md"
                         icon={<Video size={15} />}
-                        className="bg-[#0F5C46] hover:opacity-95 text-white font-bold text-xs"
+                        className="bg-[#007EA7] hover:opacity-95 text-white font-bold text-xs"
                       >
                         Join now
                       </ButtonLink>

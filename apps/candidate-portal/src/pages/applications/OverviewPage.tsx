@@ -137,7 +137,7 @@ export function OverviewPage() {
               <div className="relative min-w-[1160px]">
                 <div className="absolute left-[6.25%] right-[6.25%] top-[21px] z-0 h-[3px] bg-line">
                   <div
-                    className="progress-track-fill h-full bg-[#0F9D7A]"
+                    className="progress-track-fill h-full bg-[#0099C6]"
                     style={{ width: `${(currentIdx / (steps.length - 1)) * 100}%` }}
                   />
                 </div>
@@ -154,9 +154,9 @@ export function OverviewPage() {
                         <div
                           className={`relative z-10 flex h-[42px] w-[42px] items-center justify-center rounded-full text-xs font-bold transition-all ${
                             isDone
-                              ? "progress-node-done bg-[#0F9D7A] text-white"
+                              ? "progress-node-done bg-[#0099C6] text-white"
                               : isCurrent
-                                ? "progress-node-current bg-[#0B4F3C] text-white"
+                                ? "progress-node-current bg-[#0B1B48] text-white"
                                 : "border border-line bg-white text-ink-muted"
                           }`}
                         >
@@ -164,7 +164,7 @@ export function OverviewPage() {
                         </div>
                         <span
                           className={`mt-2 flex min-h-8 flex-col items-center text-center text-xs font-semibold ${
-                            isCurrent ? "text-[#0B4F3C] font-bold" : isDone ? "text-ink" : "text-ink-muted"
+                            isCurrent ? "text-[#0B1B48] font-bold" : isDone ? "text-ink" : "text-ink-muted"
                           }`}
                         >
                           <span className={step.detail ? "text-[11px] uppercase tracking-wide" : ""}>{step.label}</span>
@@ -236,11 +236,11 @@ export function OverviewPage() {
           return (
             <div className="relative overflow-hidden rounded-2xl border border-line bg-white p-5 flex flex-wrap items-center justify-between gap-4">
               <div className="flex items-center gap-4 min-w-0">
-                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#EAF3EF] text-[#0B6B57]">
+                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#E6F4F9] text-[#007EA7]">
                   <Clock size={20} />
                 </div>
                 <div className="min-w-0">
-                  <span className="block text-[10px] font-bold uppercase tracking-wider text-[#0B4F3C]">
+                  <span className="block text-[10px] font-bold uppercase tracking-wider text-[#0B1B48]">
                     YOUR NEXT STEP
                   </span>
                   <h3 className="text-base sm:text-lg font-bold text-ink leading-snug">
@@ -301,7 +301,7 @@ export function OverviewPage() {
                     <div className="flex items-center gap-3 min-w-0">
                       <div
                         className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
-                          rc.done ? "bg-[#0B4F3C] text-white" : "bg-canvas text-ink-muted border border-line"
+                          rc.done ? "bg-[#0B1B48] text-white" : "bg-canvas text-ink-muted border border-line"
                         }`}
                       >
                         <Check size={16} />
@@ -314,7 +314,7 @@ export function OverviewPage() {
                     <span
                       className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
                         rc.done
-                          ? "bg-[#E2F5EF] text-[#0B6B57]"
+                          ? "bg-[#E2F5EF] text-[#007EA7]"
                           : rc.status === "Ready" || rc.status === "Scheduled"
                             ? "bg-[#EEF3FF] text-[#2F4FB8]"
                             : "bg-canvas text-ink-muted"

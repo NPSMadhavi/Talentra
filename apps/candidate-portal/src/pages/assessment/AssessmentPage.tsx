@@ -263,7 +263,10 @@ export function AssessmentPage() {
   }, [appId, isRound2, tenant.slug]);
 
   useEffect(() => {
+    const host = window.location.hostname;
+    if (host !== "localhost" && host !== "127.0.0.1") return;
     let active = true;
+    let timer: number | undefined;
     const pollPorts = () => {
       fetch("http://127.0.0.1:4899/status")
         .then((r) => r.json())
@@ -287,13 +290,19 @@ export function AssessmentPage() {
             externalDataPorts: externalPorts,
           });
         })
-        .catch(() => undefined);
+        .catch(() => {
+          // Stop polling if the optional local port-monitor agent is not running
+          if (timer !== undefined) {
+            window.clearInterval(timer);
+            timer = undefined;
+          }
+        });
     };
     pollPorts();
-    const timer = window.setInterval(pollPorts, 2000);
+    timer = window.setInterval(pollPorts, 2000);
     return () => {
       active = false;
-      window.clearInterval(timer);
+      if (timer !== undefined) window.clearInterval(timer);
     };
   }, []);
 
@@ -563,7 +572,7 @@ export function AssessmentPage() {
           </div>
           <Link
             to={`/${tenant.slug}/applications/${appId}`}
-            className="mt-1 rounded-xl bg-[#0F5C46] hover:opacity-95 text-white text-xs font-bold px-5 py-2.5 transition-opacity no-underline"
+            className="mt-1 rounded-xl bg-[#007EA7] hover:opacity-95 text-white text-xs font-bold px-5 py-2.5 transition-opacity no-underline"
           >
             Back to my application
           </Link>
@@ -587,7 +596,7 @@ export function AssessmentPage() {
           </div>
           <Link
             to={`/${tenant.slug}/applications/${appId}`}
-            className="mt-1 rounded-xl bg-[#0F5C46] hover:opacity-95 text-white text-xs font-bold px-5 py-2.5 transition-opacity no-underline"
+            className="mt-1 rounded-xl bg-[#007EA7] hover:opacity-95 text-white text-xs font-bold px-5 py-2.5 transition-opacity no-underline"
           >
             Back to my application
           </Link>
@@ -984,9 +993,9 @@ export function AssessmentPage() {
                     className={clsx(
                       "flex h-8 w-8 items-center justify-center rounded-full text-xs font-bold border transition-all",
                       s.done
-                        ? "bg-[#0F5C46] border-[#0F5C46] text-white"
+                        ? "bg-[#007EA7] border-[#007EA7] text-white"
                         : isCurrent
-                        ? "bg-white border-2 border-[#0F5C46] text-[#0F5C46]"
+                        ? "bg-white border-2 border-[#007EA7] text-[#007EA7]"
                         : "bg-white border-line text-ink-muted"
                     )}
                   >
@@ -1005,7 +1014,7 @@ export function AssessmentPage() {
                   <div
                     className={clsx(
                       "h-[2px] flex-1 mx-2 -mt-5 transition-colors",
-                      s.done ? "bg-[#0F5C46]" : "bg-line"
+                      s.done ? "bg-[#007EA7]" : "bg-line"
                     )}
                   />
                 )}
@@ -1063,7 +1072,7 @@ export function AssessmentPage() {
                 <button
                   type="button"
                   onClick={() => void handleTurnOnCamera()}
-                  className="w-full rounded-xl bg-[#0F5C46] hover:opacity-95 text-white font-bold py-3 text-xs flex items-center justify-center gap-2 transition-opacity cursor-pointer"
+                  className="w-full rounded-xl bg-[#007EA7] hover:opacity-95 text-white font-bold py-3 text-xs flex items-center justify-center gap-2 transition-opacity cursor-pointer"
                 >
                   <Video size={15} />
                   <span>Turn on camera</span>
@@ -1085,7 +1094,7 @@ export function AssessmentPage() {
                 <button
                   type="button"
                   onClick={() => void handleShareEntireScreen()}
-                  className="w-full rounded-xl bg-[#0F5C46] hover:opacity-95 text-white font-bold py-3 text-xs flex items-center justify-center gap-2 transition-opacity cursor-pointer"
+                  className="w-full rounded-xl bg-[#007EA7] hover:opacity-95 text-white font-bold py-3 text-xs flex items-center justify-center gap-2 transition-opacity cursor-pointer"
                 >
                   <Monitor size={15} />
                   <span>Share entire screen</span>
@@ -1103,10 +1112,13 @@ export function AssessmentPage() {
                     Five dots appear one at a time. Look at each, then click it.
                   </p>
                 </div>
+                {precheckLab.calibrationError && (
+                  <p className="text-xs font-medium text-rose-600">{precheckLab.calibrationError}</p>
+                )}
                 <button
                   type="button"
                   onClick={() => void precheckLab.startCalibration()}
-                  className="w-full rounded-xl bg-[#0F5C46] hover:opacity-95 text-white font-bold py-3 text-xs flex items-center justify-center gap-2 transition-opacity cursor-pointer"
+                  className="w-full rounded-xl bg-[#007EA7] hover:opacity-95 text-white font-bold py-3 text-xs flex items-center justify-center gap-2 transition-opacity cursor-pointer"
                 >
                   <span>👁 Start look check</span>
                 </button>
@@ -1151,7 +1163,7 @@ export function AssessmentPage() {
                           (isRound2 && !adminAdmitted && !round2UnlockedByAdmin)))
                     }
                     onClick={() => void begin()}
-                    className="rounded-xl bg-[#0F5C46] hover:opacity-95 disabled:opacity-50 text-white font-bold px-6 py-3 text-xs flex items-center gap-2 transition-opacity cursor-pointer"
+                    className="rounded-xl bg-[#007EA7] hover:opacity-95 disabled:opacity-50 text-white font-bold px-6 py-3 text-xs flex items-center gap-2 transition-opacity cursor-pointer"
                   >
                     <span>→ {inv.status === "IN_PROGRESS" ? t("assessment.resume") : "Start assessment"}</span>
                   </button>
@@ -1213,7 +1225,7 @@ export function AssessmentPage() {
                     <span
                       className={clsx(
                         "flex h-4 w-4 items-center justify-center rounded-full text-[10px]",
-                        row.ok ? "bg-[#0F5C46] text-white" : "bg-line text-transparent"
+                        row.ok ? "bg-[#007EA7] text-white" : "bg-line text-transparent"
                       )}
                     >
                       ✓

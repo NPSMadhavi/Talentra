@@ -626,7 +626,7 @@ export function JoinPage() {
         <div className="flex flex-col gap-4">
           <div className="flex items-center justify-between rounded-2xl border border-line bg-white px-5 py-3 shadow-xs">
             <div className="flex items-center gap-3">
-              <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#0F5C46] text-xs font-extrabold text-white">
+              <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#007EA7] text-xs font-extrabold text-white">
                 T
               </span>
               <div className="leading-tight">
@@ -644,7 +644,7 @@ export function JoinPage() {
               <Button
                 loading={passingRound}
                 onClick={() => void handleConcludeCall()}
-                className="bg-[#0F5C46] hover:opacity-95 text-white font-bold text-xs"
+                className="bg-[#007EA7] hover:opacity-95 text-white font-bold text-xs"
               >
                 {isRound3 ? "End & Submit" : "Submit & Advance →"}
               </Button>
@@ -885,7 +885,7 @@ export function JoinPage() {
                           void proctoringLab.captureBaseline(cam);
                         }
                       }}
-                      className="bg-[#0F5C46] text-white font-bold text-xs"
+                      className="bg-[#007EA7] text-white font-bold text-xs"
                     >
                       <Video size={14} className="mr-1.5" />
                       Turn on Camera &amp; Verify Position
@@ -900,7 +900,7 @@ export function JoinPage() {
                     </p>
                     <Button
                       onClick={() => void proctor.acquireScreen()}
-                      className="bg-[#0F5C46] text-white font-bold text-xs"
+                      className="bg-[#007EA7] text-white font-bold text-xs"
                     >
                       <Monitor size={14} className="mr-1.5" />
                       Share Entire Screen
@@ -915,7 +915,7 @@ export function JoinPage() {
                     </p>
                     <Button
                       onClick={() => void proctoringLab.startCalibration()}
-                      className="bg-[#0F5C46] text-white font-bold text-xs"
+                      className="bg-[#007EA7] text-white font-bold text-xs"
                     >
                       Start Look Check
                     </Button>

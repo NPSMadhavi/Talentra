@@ -9,7 +9,7 @@ export const DEFAULT_TENANT: TenantPublic = {
   slug: "brutallyhired",
   name: "TalentraAI",
   logoUrl: null,
-  brandColor: "#094c3c",
+  brandColor: "#007EA7",
   careersUrl: null,
   privacyNoticeUrl: null,
   termsUrl: null,
@@ -29,10 +29,17 @@ export function useTenantCtx(): TenantPublic {
 export function TenantLayout() {
   const { tenant: slug = "" } = useParams();
   const q = useTenant(slug);
-  const tenant = useMemo(
-    () => q.data && q.data.slug === DEFAULT_TENANT.slug ? { ...q.data, name: DEFAULT_TENANT.name } : q.data,
-    [q.data],
-  );
+  const tenant = useMemo(() => {
+    if (!q.data) return q.data;
+    if (q.data.slug === DEFAULT_TENANT.slug) {
+      const color =
+        !q.data.brandColor || q.data.brandColor.toLowerCase() === "#007EA7"
+          ? DEFAULT_TENANT.brandColor
+          : q.data.brandColor;
+      return { ...q.data, name: DEFAULT_TENANT.name, brandColor: color };
+    }
+    return q.data;
+  }, [q.data]);
 
   useEffect(() => {
     if (tenant) {

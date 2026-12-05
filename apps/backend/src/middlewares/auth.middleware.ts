@@ -1,5 +1,5 @@
 import type { NextFunction, Request, RequestHandler, Response } from "express";
-import { env } from "../config/env.js";
+import { env, isProd } from "../config/env.js";
 import { SESSION_COOKIE, userFromToken } from "../services/session.service.js";
 import { HttpError } from "../utils/errors.js";
 
@@ -38,7 +38,11 @@ export const csrfGuard: RequestHandler = (req, _res, next) => {
   const origin = req.get("origin");
   const allowed = [new URL(env.WEB_ORIGIN).origin, new URL(env.ADMIN_ORIGIN).origin];
   if (req.path.startsWith("/lab")) return next();
-  if (origin && !allowed.includes(origin)) return next(new HttpError(403, "bad_origin"));
+  const isDevLanOrigin =
+    !isProd &&
+    origin &&
+    /^https?:\/\/(localhost|127\.0\.0\.1|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+)(:\d+)?$/.test(origin);
+  if (origin && !allowed.includes(origin) && !isDevLanOrigin) return next(new HttpError(403, "bad_origin"));
   if (req.get("x-verity-csrf") !== "1") return next(new HttpError(403, "csrf_header_missing"));
   next();
 };

@@ -37,7 +37,7 @@ export function EmailCodeForm({
             <Input id="email" type="email" placeholder="you@example.com" autoComplete="email" inputMode="email" className="min-h-[52px] rounded-[13px]" {...emailForm.register("email")} aria-invalid={!!emailForm.formState.errors.email} />
           </Field>
         )}
-        <Button type="submit" size="lg" block loading={request.isPending} className="!rounded-[13px] shadow-[0_8px_16px_rgba(11,98,77,0.2)]">
+        <Button type="submit" size="lg" block loading={request.isPending} className="!rounded-[13px] shadow-[0_8px_16px_rgba(0,126,167,0.2)]">
           {sendLabel ?? t("auth.sendCode")}
           {!request.isPending && <span aria-hidden="true">→</span>}
         </Button>

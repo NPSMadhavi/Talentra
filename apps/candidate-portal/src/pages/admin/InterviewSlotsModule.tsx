@@ -1186,7 +1186,7 @@ export function InterviewSlotsModule({ jobs, applications, tenant, currentAdmin 
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <h1 className="text-[30px] font-semibold tracking-tight text-[#14211D] font-display">Interview Slots</h1>
         {notice && (
-          <div className="flex items-center gap-2 rounded-xl border border-[#CFE5DB] bg-[#F0F8F4] px-4 py-2.5 text-sm font-semibold text-[#0F624D]">
+          <div className="flex items-center gap-2 rounded-xl border border-[#CFE5DB] bg-[#F0F8F4] px-4 py-2.5 text-sm font-semibold text-[#007EA7]">
             <Check size={16} />
             <span>{notice}</span>
           </div>
@@ -1238,7 +1238,7 @@ export function InterviewSlotsModule({ jobs, applications, tenant, currentAdmin 
               <div className="space-y-4">
                 <div className="flex items-center justify-between">
                   <h2 className="text-base font-semibold text-[#14211D]">Set interview timings</h2>
-                  <span className="rounded-full bg-[#EAF3EF] px-3 py-1 text-[11px] font-semibold text-[#0F624D]">
+                  <span className="rounded-full bg-[#E6F4F9] px-3 py-1 text-[11px] font-semibold text-[#007EA7]">
                     Global pool
                   </span>
                 </div>
@@ -1253,7 +1253,7 @@ export function InterviewSlotsModule({ jobs, applications, tenant, currentAdmin 
                         setFromDate(e.target.value);
                         setSelectedDate(e.target.value);
                       }}
-                      className="h-[42px] w-full rounded-xl border border-[#D8E3DE] bg-white px-3 text-sm font-medium text-[#14211D] focus:border-[#0F624D] focus:outline-none"
+                      className="h-[42px] w-full rounded-xl border border-[#D8E3DE] bg-white px-3 text-sm font-medium text-[#14211D] focus:border-[#007EA7] focus:outline-none"
                     />
                   </div>
                   <div className="space-y-1.5">
@@ -1262,7 +1262,7 @@ export function InterviewSlotsModule({ jobs, applications, tenant, currentAdmin 
                       type="date"
                       value={toDate}
                       onChange={(e) => setToDate(e.target.value)}
-                      className="h-[42px] w-full rounded-xl border border-[#D8E3DE] bg-white px-3 text-sm font-medium text-[#14211D] focus:border-[#0F624D] focus:outline-none"
+                      className="h-[42px] w-full rounded-xl border border-[#D8E3DE] bg-white px-3 text-sm font-medium text-[#14211D] focus:border-[#007EA7] focus:outline-none"
                     />
                   </div>
                 </div>
@@ -1274,7 +1274,7 @@ export function InterviewSlotsModule({ jobs, applications, tenant, currentAdmin 
                       type="time"
                       value={genStartTime}
                       onChange={(e) => setGenStartTime(e.target.value)}
-                      className="h-[42px] w-full rounded-xl border border-[#D8E3DE] bg-white px-3 text-sm font-medium text-[#14211D] focus:border-[#0F624D] focus:outline-none"
+                      className="h-[42px] w-full rounded-xl border border-[#D8E3DE] bg-white px-3 text-sm font-medium text-[#14211D] focus:border-[#007EA7] focus:outline-none"
                     />
                   </div>
                   <div className="space-y-1.5">
@@ -1283,7 +1283,7 @@ export function InterviewSlotsModule({ jobs, applications, tenant, currentAdmin 
                       type="time"
                       value={genEndTime}
                       onChange={(e) => setGenEndTime(e.target.value)}
-                      className="h-[42px] w-full rounded-xl border border-[#D8E3DE] bg-white px-3 text-sm font-medium text-[#14211D] focus:border-[#0F624D] focus:outline-none"
+                      className="h-[42px] w-full rounded-xl border border-[#D8E3DE] bg-white px-3 text-sm font-medium text-[#14211D] focus:border-[#007EA7] focus:outline-none"
                     />
                   </div>
                 </div>
@@ -1294,7 +1294,7 @@ export function InterviewSlotsModule({ jobs, applications, tenant, currentAdmin 
                     <select
                       value={genIntervalMinutes}
                       onChange={(e) => setGenIntervalMinutes(Number(e.target.value))}
-                      className="h-[42px] w-full cursor-pointer rounded-xl border border-[#D8E3DE] bg-white px-3 text-sm font-medium text-[#14211D] focus:border-[#0F624D] focus:outline-none"
+                      className="h-[42px] w-full cursor-pointer rounded-xl border border-[#D8E3DE] bg-white px-3 text-sm font-medium text-[#14211D] focus:border-[#007EA7] focus:outline-none"
                     >
                       <option value={30}>30 mins</option>
                       <option value={45}>45 mins</option>
@@ -1306,7 +1306,7 @@ export function InterviewSlotsModule({ jobs, applications, tenant, currentAdmin 
                     <select
                       value={genBreakMinutes}
                       onChange={(e) => setGenBreakMinutes(Number(e.target.value))}
-                      className="h-[42px] w-full cursor-pointer rounded-xl border border-[#D8E3DE] bg-white px-3 text-sm font-medium text-[#14211D] focus:border-[#0F624D] focus:outline-none"
+                      className="h-[42px] w-full cursor-pointer rounded-xl border border-[#D8E3DE] bg-white px-3 text-sm font-medium text-[#14211D] focus:border-[#007EA7] focus:outline-none"
                     >
                       <option value={0}>No gap</option>
                       <option value={10}>10 mins</option>
@@ -1351,14 +1351,14 @@ export function InterviewSlotsModule({ jobs, applications, tenant, currentAdmin 
                       setNotice(`Applied ${genStartTime}–${genEndTime} across ${rangeDates.length} day(s) (${created.length} slots).`);
                       setTimeout(() => setNotice(""), 4000);
                     }}
-                    className="w-full rounded-xl bg-[#0F624D] px-3 py-3 text-sm font-semibold text-white shadow-[0_5px_12px_rgba(15,98,77,0.18)] transition-all hover:bg-[#0B513F] cursor-pointer"
+                    className="w-full rounded-xl bg-[#007EA7] px-3 py-3 text-sm font-semibold text-white shadow-[0_5px_12px_rgba(15,98,77,0.18)] transition-all hover:bg-[#0B1B48] cursor-pointer"
                   >
                     Apply availability ({formatShortDate(fromDate)} → {formatShortDate(toDate)})
                   </button>
                   <button
                     type="button"
                     onClick={() => void handleGenerateSlotsByInterval()}
-                    className="w-full rounded-xl border border-[#D8E3DE] bg-white px-3 py-2.5 text-sm font-semibold text-[#14211D] transition-colors hover:border-[#0F624D] hover:text-[#0F624D] cursor-pointer"
+                    className="w-full rounded-xl border border-[#D8E3DE] bg-white px-3 py-2.5 text-sm font-semibold text-[#14211D] transition-colors hover:border-[#007EA7] hover:text-[#007EA7] cursor-pointer"
                   >
                     Update selected date ({formatShortDate(selectedDate)})
                   </button>
@@ -1367,7 +1367,7 @@ export function InterviewSlotsModule({ jobs, applications, tenant, currentAdmin 
 
               <div className="border-t border-[#E7EEEA] pt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-[#687771]">
                 <div className="flex items-center gap-1.5">
-                  <span className="h-2.5 w-2.5 rounded-full bg-[#0F624D]" />
+                  <span className="h-2.5 w-2.5 rounded-full bg-[#007EA7]" />
                   <span>Booked interview</span>
                 </div>
                 <div className="flex items-center gap-1.5">
@@ -1381,7 +1381,7 @@ export function InterviewSlotsModule({ jobs, applications, tenant, currentAdmin 
             <Card className="min-w-0 space-y-4 rounded-2xl border-[#E1EAE6] p-5">
               <div className="flex flex-wrap items-center justify-between gap-2 bg-white py-1 lg:sticky lg:top-0 lg:z-30">
                 <div className="flex items-center gap-2">
-                  <Calendar size={18} className="text-[#0F624D]" />
+                  <Calendar size={18} className="text-[#007EA7]" />
                   <span className="text-base font-semibold text-[#14211D]">
                     {fmtMonth(weekStart)} – {fmtMonth(weekEnd)}
                   </span>
@@ -1390,7 +1390,7 @@ export function InterviewSlotsModule({ jobs, applications, tenant, currentAdmin 
                   <button
                     type="button"
                     onClick={() => setWeekOffset((w) => w - 1)}
-                    className="flex h-[34px] w-[34px] items-center justify-center rounded-xl border border-[#D8E3DE] bg-white text-[#48564F] transition-colors hover:border-[#0F624D] hover:text-[#0F624D] cursor-pointer"
+                    className="flex h-[34px] w-[34px] items-center justify-center rounded-xl border border-[#D8E3DE] bg-white text-[#48564F] transition-colors hover:border-[#007EA7] hover:text-[#007EA7] cursor-pointer"
                     aria-label="Previous week"
                   >
                     <ChevronLeft size={14} />
@@ -1398,14 +1398,14 @@ export function InterviewSlotsModule({ jobs, applications, tenant, currentAdmin 
                   <button
                     type="button"
                     onClick={() => setWeekOffset(0)}
-                    className="h-[34px] rounded-xl border border-[#D8E3DE] bg-white px-3.5 text-sm font-medium text-[#687771] transition-colors hover:border-[#0F624D] hover:text-[#0F624D] cursor-pointer"
+                    className="h-[34px] rounded-xl border border-[#D8E3DE] bg-white px-3.5 text-sm font-medium text-[#687771] transition-colors hover:border-[#007EA7] hover:text-[#007EA7] cursor-pointer"
                   >
                     This week
                   </button>
                   <button
                     type="button"
                     onClick={() => setWeekOffset((w) => w + 1)}
-                    className="flex h-[34px] w-[34px] items-center justify-center rounded-xl border border-[#D8E3DE] bg-white text-[#48564F] transition-colors hover:border-[#0F624D] hover:text-[#0F624D] cursor-pointer"
+                    className="flex h-[34px] w-[34px] items-center justify-center rounded-xl border border-[#D8E3DE] bg-white text-[#48564F] transition-colors hover:border-[#007EA7] hover:text-[#007EA7] cursor-pointer"
                     aria-label="Next week"
                   >
                     <ChevronRight size={14} />
@@ -1426,12 +1426,12 @@ export function InterviewSlotsModule({ jobs, applications, tenant, currentAdmin 
                           wd.isToday ? "bg-[#EAF4F0]" : "hover:bg-[#F4F8F6]"
                         }`}
                       >
-                        <span className={`block text-[11px] font-semibold uppercase tracking-wide ${wd.isToday ? "text-[#0F624D]" : "text-[#75827D]"}`}>
+                        <span className={`block text-[11px] font-semibold uppercase tracking-wide ${wd.isToday ? "text-[#007EA7]" : "text-[#75827D]"}`}>
                           {wd.dayName}
                         </span>
                         <span
                           className={`mt-1 inline-flex h-8 w-8 items-center justify-center rounded-full text-sm font-semibold tabular-nums ${
-                            wd.isToday ? "bg-[#0F624D] text-white" : "text-[#14211D]"
+                            wd.isToday ? "bg-[#007EA7] text-white" : "text-[#14211D]"
                           }`}
                         >
                           {wd.dateNum}
@@ -1487,8 +1487,8 @@ export function InterviewSlotsModule({ jobs, applications, tenant, currentAdmin 
                                       }
                                       className={`flex min-h-[48px] w-full flex-col justify-center truncate rounded-xl px-2.5 py-1.5 text-left text-[11px] font-semibold transition-all cursor-pointer ${
                                         isBooked
-                                          ? "bg-[#0F624D] text-white shadow-[0_3px_8px_rgba(15,98,77,0.18)] hover:bg-[#0B513F]"
-                                          : "border border-dashed border-[#8AB9AA] bg-white/90 text-[#28745F] hover:border-[#0F624D] hover:bg-[#F3FAF6]"
+                                          ? "bg-[#007EA7] text-white shadow-[0_3px_8px_rgba(15,98,77,0.18)] hover:bg-[#0B1B48]"
+                                          : "border border-dashed border-[#8AB9AA] bg-white/90 text-[#28745F] hover:border-[#007EA7] hover:bg-[#F3FAF6]"
                                       }`}
                                       title={`${slot.startTime}-${slot.endTime} • ${slot.bookedCandidateName || slot.roundName}`}
                                     >
@@ -1526,7 +1526,7 @@ export function InterviewSlotsModule({ jobs, applications, tenant, currentAdmin 
               Open: {selectedDateStats.available}
             </span>
             <span className="flex items-center gap-1.5 text-[#14211D]">
-              <span className="h-2.5 w-2.5 rounded-full bg-[#0F624D]" />
+              <span className="h-2.5 w-2.5 rounded-full bg-[#007EA7]" />
               Booked: {selectedDateStats.booked}
             </span>
             <span className="flex items-center gap-1.5 text-[#687771]">
@@ -1549,7 +1549,7 @@ export function InterviewSlotsModule({ jobs, applications, tenant, currentAdmin 
               const elapsed = isSlotElapsed(slot);
               const isOpen = isAvailable && !elapsed;
               const cardClass = isBooked
-                ? "border-[#0F624D] bg-[#0F624D] text-white"
+                ? "border-[#007EA7] bg-[#007EA7] text-white"
                 : completed
                   ? "border-[#E1E9E5] bg-[#F3F7F5] text-[#48564F]"
                   : elapsed
@@ -1620,7 +1620,7 @@ export function InterviewSlotsModule({ jobs, applications, tenant, currentAdmin 
                       onClick={() => setViewingSlot(slot)}
                       title="View slot"
                       aria-label="View completed slot"
-                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[#687771] transition-colors hover:bg-white hover:text-[#0F624D]"
+                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[#687771] transition-colors hover:bg-white hover:text-[#007EA7]"
                     >
                       <Eye size={15} />
                     </button>
