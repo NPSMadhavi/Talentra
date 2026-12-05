@@ -1563,7 +1563,7 @@ SESSION DETAILS:
 
   const showDetailedLegacyStudio = false;
 
-  const questionCount = Math.max(5, Math.min(50, currentRound.mcqQuestionCount || currentRound.mcqQuestions?.length || 20));
+  const questionCount = currentRound.mcqQuestionCount ?? currentRound.mcqQuestions?.length ?? 20;
 
   return (
     <div className="assessment-rounds-studio space-y-4">
@@ -1885,8 +1885,10 @@ SESSION DETAILS:
                           });
                         }}
                         onBlur={() => {
-                          if (questionCount < 5) {
-                            handleUpdateRound(currentRound.id, { mcqQuestionCount: Math.max(5, questionCount || 20) });
+                          if (questionCount < 1) {
+                            handleUpdateRound(currentRound.id, { mcqQuestionCount: 20 });
+                          } else if (questionCount < 5) {
+                            handleUpdateRound(currentRound.id, { mcqQuestionCount: 5 });
                           }
                         }}
                         className="w-full border-0 bg-transparent text-center text-sm font-semibold text-ink focus:outline-none"
