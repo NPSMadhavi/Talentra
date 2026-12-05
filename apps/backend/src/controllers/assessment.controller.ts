@@ -105,6 +105,10 @@ export const startAttempt = ah(async (req, res) => {
   const attempt = await prisma.$transaction(async (tx) => {
     const claimed = await tx.assessmentInvite.updateMany({ where: { id: invite.id, status: "INVITED" }, data: { status: "IN_PROGRESS" } });
     if (claimed.count !== 1) throw conflict("assessment_already_started");
+    await tx.application.updateMany({
+      where: { id: invite.applicationId, stage: { in: ["SUBMITTED", "IN_REVIEW", "SHORTLISTED", "ON_HOLD"] } },
+      data: { stage: "ASSESSMENT", holdReason: null },
+    });
     return tx.assessmentAttempt.create({
       data: { inviteId: invite.id, startedAt: now, deadlineAt: addMs(now, minutes(invite.template.durationMinutes)) },
     });

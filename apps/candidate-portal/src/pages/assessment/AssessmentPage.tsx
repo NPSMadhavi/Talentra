@@ -10,6 +10,7 @@ import { useProctoringLab } from "@/hooks/useProctoringLab";
 import { GazeCalibrationModal } from "@/components/proctoring/ProctoringLabPanel";
 import { sendEmailNotification } from "@/lib/emailService";
 import { useFormat } from "@/lib/format";
+import { pushSharedAdminState } from "@/lib/sharedStateSync";
 import { useQueryClient } from "@tanstack/react-query";
 import type { AssessmentInviteDto, AttemptDto } from "@verity/shared";
 import { clsx } from "clsx";
@@ -698,6 +699,34 @@ export function AssessmentPage() {
 
   const begin = async () => {
     if (inv.proctored) await document.documentElement.requestFullscreen().catch(() => undefined);
+
+    // Sync "In Progress / Taking Assessment" status to Admin Panel immediately
+    try {
+      const rawApps = localStorage.getItem("bh_admin_applications");
+      if (rawApps) {
+        const apps = JSON.parse(rawApps);
+        if (Array.isArray(apps)) {
+          const nowIso = new Date().toISOString();
+          const updated = apps.map((a: any) =>
+            a.id === appId || a.id === candidateApp?.id
+              ? {
+                  ...a,
+                  stage: "ASSESSMENT",
+                  holdReason: undefined,
+                  screeningTestSubmitted: true,
+                  assessmentStatus: "IN_PROGRESS",
+                  round1InProgress: !isRound2,
+                  assessmentStartedAt: a.assessmentStartedAt || nowIso,
+                  notes: isRound2 ? "Candidate is currently taking Round 2." : "Candidate is currently taking Round 1 Assessment.",
+                }
+              : a,
+          );
+          localStorage.setItem("bh_admin_applications", JSON.stringify(updated));
+          void pushSharedAdminState(tenant.slug, { bh_admin_applications: updated });
+          window.dispatchEvent(new Event("storage"));
+        }
+      }
+    } catch {}
 
     // If Round 2 has a DB-backed AI Technical Project, start it and launch the Round 2 Project Workspace
     if (isRound2 && round2Project) {

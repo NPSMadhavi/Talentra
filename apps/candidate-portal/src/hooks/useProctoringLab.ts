@@ -458,7 +458,7 @@ export function useProctoringLab({ roundLabel, candidateName, onViolation }: Use
             active: true,
             provider: aiStatus?.provider || t.provider,
             fps: aiStatus?.fps ?? t.fps,
-            faceCount: typeof aiStatus?.lastFaceCount === "number" ? aiStatus.lastFaceCount : t.faceCount || 1,
+            faceCount: typeof aiStatus?.lastFaceCount === "number" ? aiStatus.lastFaceCount : t.faceCount,
             gazeStatus: gazeAway ? "Looking Away" : calibrated ? "Focused (Calibrated)" : "Tracking",
             headPoseStatus: "Monitored",
             bodyFramingOk: bodyOut ? false : t.bodyFramingOk ?? true,

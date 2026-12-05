@@ -778,8 +778,9 @@ async function runFairScheduler() {
         const signals: IncidentSignal[] = [];
 
         if (tracking.presenceStatus === "ABSENT" && tracking.absenceDurationMs >= 5000) {
+          const absenceBucket = Math.max(1, Math.floor(tracking.absenceDurationMs / 5000));
           signals.push({
-            incidentKey: "FACE_ABSENCE",
+            incidentKey: `FACE_ABSENCE_${absenceBucket}`,
             type: "FACE_ABSENCE",
             severity: "CRITICAL",
             confidence: 0.95,

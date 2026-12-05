@@ -6,10 +6,10 @@ import type { CalibrationTarget, LabAiTelemetry } from "@/hooks/useProctoringLab
 
 const CALIBRATION_PATH: Array<{ key: CalibrationTarget; x: number; y: number }> = [
   { key: "CENTER", x: 50, y: 50 },
-  { key: "TOP", x: 7, y: 8 },
-  { key: "RIGHT", x: 93, y: 8 },
-  { key: "BOTTOM", x: 93, y: 86 },
-  { key: "LEFT", x: 7, y: 86 },
+  { key: "TOP", x: 10, y: 14 },
+  { key: "RIGHT", x: 90, y: 14 },
+  { key: "BOTTOM", x: 90, y: 82 },
+  { key: "LEFT", x: 10, y: 82 },
 ];
 
 export function GazeCalibrationModal({
@@ -52,12 +52,17 @@ export function GazeCalibrationModal({
     }
   }, [open, started, stream]);
 
+  const enterFullscreen = () => {
+    setStarted(true);
+    document.documentElement.requestFullscreen?.().catch(() => undefined);
+  };
+
   useEffect(() => {
     if (!open || started) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.code === "Space") {
         e.preventDefault();
-        setStarted(true);
+        enterFullscreen();
       }
     };
     window.addEventListener("keydown", onKey);
@@ -110,10 +115,10 @@ export function GazeCalibrationModal({
         <div className="relative h-full w-full flex items-center justify-center p-4">
           <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="pointer-events-none absolute inset-0 h-full w-full">
             <rect
-              x="7"
-              y="8"
-              width="86"
-              height="78"
+              x="10"
+              y="14"
+              width="80"
+              height="68"
               fill="none"
               stroke="rgba(52, 211, 153, 0.14)"
               strokeWidth="0.15"
@@ -178,7 +183,7 @@ export function GazeCalibrationModal({
               <div className="text-[11px] text-slate-400">⏱ About 15 seconds</div>
               <button
                 type="button"
-                onClick={() => setStarted(true)}
+                onClick={enterFullscreen}
                 className="w-full rounded-xl bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-bold py-2.5 text-sm transition-colors cursor-pointer"
               >
                 Begin
@@ -244,7 +249,7 @@ export function GazeCalibrationModal({
                 disabled={sampling}
                 onClick={onCaptureDot}
                 style={{ left: `${pt.x}%`, top: `${pt.y}%` }}
-                className="absolute z-10 -translate-x-1/2 -translate-y-1/2 group flex flex-col items-center gap-2 focus:outline-none disabled:cursor-wait"
+                className="absolute z-10 -translate-x-1/2 -translate-y-1/2 group flex items-center justify-center focus:outline-none disabled:cursor-wait"
               >
                 <span
                   className={`relative flex h-12 w-12 items-center justify-center rounded-full border-2 border-emerald-400 transition-transform ${
@@ -253,7 +258,7 @@ export function GazeCalibrationModal({
                 >
                   <span className="h-3.5 w-3.5 rounded-full bg-emerald-400" />
                 </span>
-                <span className="rounded-full bg-[#1b332c] border border-emerald-500/40 px-3 py-0.5 text-[11px] font-semibold text-emerald-200 shadow whitespace-nowrap">
+                <span className="absolute top-full mt-1.5 left-1/2 -translate-x-1/2 rounded-full bg-[#1b332c] border border-emerald-500/40 px-3 py-0.5 text-[11px] font-semibold text-emerald-200 shadow whitespace-nowrap">
                   {sampling ? `Keep looking... ${remainingSec}s` : "Click"}
                 </span>
               </button>

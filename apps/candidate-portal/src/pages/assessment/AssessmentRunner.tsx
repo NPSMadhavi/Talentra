@@ -5,6 +5,7 @@ import { InlineError, Notice } from "@/components/ui/feedback";
 import { Alert, Check, ChevronLeft, Shield } from "@/components/ui/icons";
 import type { useProctoring } from "@/hooks/useProctoring";
 import { useProctoringLab } from "@/hooks/useProctoringLab";
+import { useClientVisionProctor } from "@/hooks/useClientVisionProctor";
 import { GazeCalibrationModal } from "@/components/proctoring/ProctoringLabPanel";
 import { sendEmailNotification } from "@/lib/emailService";
 import type { AttemptDto } from "@verity/shared";
@@ -239,6 +240,12 @@ export function AssessmentRunner({
     onViolation: recordViolation,
   });
 
+  const clientVision = useClientVisionProctor({
+    enabled: Boolean(proctor.camera) && !isDisqualified,
+    stream: proctor.camera,
+    onViolation: recordViolation,
+  });
+
   const camPreviewRef = useRef<HTMLVideoElement>(null);
 
   useEffect(() => {
@@ -255,6 +262,36 @@ export function AssessmentRunner({
       void proctoringLab.stop();
     };
   }, [proctor.camera, isDisqualified]);
+
+  // 5-second No-Person / Face Absence monitor (repeats every 5s until resolved or 5 alerts terminate)
+  const absenceStartRef = useRef<number | null>(null);
+  const lastAbsenceAlertAtRef = useRef<number>(0);
+  useEffect(() => {
+    if (finished.current || isDisqualified) return;
+    const timer = window.setInterval(() => {
+      if (finished.current || isDisqualified) return;
+      const track = proctor.camera?.getVideoTracks()?.[0];
+      const trackDead = !proctor.camera || !track || track.readyState !== "live" || track.muted;
+      const noFace = proctoringLab.telemetry.active && proctoringLab.telemetry.faceCount === 0;
+      const now = Date.now();
+      if (trackDead || noFace) {
+        if (!absenceStartRef.current) absenceStartRef.current = now;
+        const elapsed = now - absenceStartRef.current;
+        if (elapsed >= 5000 && now - lastAbsenceAlertAtRef.current >= 5000) {
+          lastAbsenceAlertAtRef.current = now;
+          void recordViolation(
+            "face_absence",
+            `No person visible in camera frame for ${Math.round(elapsed / 1000)}s.`,
+            "CRITICAL",
+            "VISION_AI",
+          );
+        }
+      } else {
+        absenceStartRef.current = null;
+      }
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [isDisqualified, proctor.camera, proctoringLab.telemetry.active, proctoringLab.telemetry.faceCount, recordViolation]);
 
   useEffect(() => {
     if (isDisqualified || violationReports.length >= 5) {
@@ -520,6 +557,12 @@ export function AssessmentRunner({
 
   return (
     <div className="flex flex-col gap-5">
+      {clientVision.noPersonAlert && (
+        <div className="rounded-xl border border-rose-300 bg-rose-50 px-4 py-2.5 text-xs font-bold text-rose-800 flex items-center gap-2 shadow-xs">
+          <Alert size={15} className="text-rose-600 shrink-0" />
+          <span>{clientVision.noPersonAlert}</span>
+        </div>
+      )}
       {softWarningBanner && (
         <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs font-bold text-amber-900 flex items-center gap-2 shadow-xs">
           <Alert size={15} className="text-amber-600 shrink-0" />

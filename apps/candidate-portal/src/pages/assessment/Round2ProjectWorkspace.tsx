@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/Button";
 import { Alert, File, Shield, Sparkle } from "@/components/ui/icons";
 import type { useProctoring } from "@/hooks/useProctoring";
 import { useProctoringLab } from "@/hooks/useProctoringLab";
+import { useClientVisionProctor } from "@/hooks/useClientVisionProctor";
 import { GazeCalibrationModal } from "@/components/proctoring/ProctoringLabPanel";
 import type { ProctoringViolationReport } from "./AssessmentRunner";
 import { ChemicalSandboxWorkspace, type ChemicalBatchSampleDto, type ChemicalControlState } from "./ChemicalSandboxWorkspace";
@@ -301,6 +302,12 @@ export function Round2ProjectWorkspace({
     onViolation: recordViolation,
   });
 
+  const clientVision = useClientVisionProctor({
+    enabled: Boolean(proctor.camera) && !isDisqualified,
+    stream: proctor.camera,
+    onViolation: recordViolation,
+  });
+
   const camPreviewRef = useRef<HTMLVideoElement>(null);
 
   useEffect(() => {
@@ -447,6 +454,12 @@ export function Round2ProjectWorkspace({
   return (
     <div className="flex flex-col gap-4 pb-10">
       {/* Compact Top Bar */}
+      {clientVision.noPersonAlert && (
+        <div className="rounded-xl border border-rose-300 bg-rose-50 px-4 py-2.5 text-xs font-bold text-rose-800 flex items-center gap-2 shadow-xs">
+          <Alert size={15} className="text-rose-600 shrink-0" />
+          <span>{clientVision.noPersonAlert}</span>
+        </div>
+      )}
       <header className="card flex flex-wrap items-center justify-between gap-4 px-5 py-3">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
