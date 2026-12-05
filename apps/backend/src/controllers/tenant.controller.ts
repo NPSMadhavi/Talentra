@@ -1274,6 +1274,124 @@ export const getProctoringTelemetry = ah(async (req, res) => {
   });
 });
 
+type YoloDetection = { label: string; confidence: number; bbox?: number[] };
+let resolvedYoloConfig: { url: string; mode: "multipart_file" | "multipart_image" | "json" } | null = null;
+
+function normalizeYoloResponse(raw: any): YoloDetection[] {
+  const list = Array.isArray(raw)
+    ? raw
+    : Array.isArray(raw?.detections)
+      ? raw.detections
+      : Array.isArray(raw?.predictions)
+        ? raw.predictions
+        : Array.isArray(raw?.objects)
+          ? raw.objects
+          : Array.isArray(raw?.results)
+            ? raw.results
+            : Array.isArray(raw?.data)
+              ? raw.data
+              : [];
+
+  return list
+    .map((item: any) => {
+      const label = String(item?.label || item?.class_name || item?.class || item?.name || item?.category || "")
+        .trim()
+        .toLowerCase();
+      const confidence = Number(item?.confidence ?? item?.score ?? item?.conf ?? item?.probability ?? 0);
+      const bbox = Array.isArray(item?.bbox)
+        ? item.bbox.map(Number)
+        : Array.isArray(item?.box)
+          ? item.box.map(Number)
+          : undefined;
+      return { label, confidence, bbox };
+    })
+    .filter((d: YoloDetection) => Boolean(d.label) && Number.isFinite(d.confidence));
+}
+
+async function callYoloEndpoint(
+  url: string,
+  mode: "multipart_file" | "multipart_image" | "json",
+  imageBuffer: Buffer,
+  imageBase64: string,
+  apiKey?: string,
+) {
+  const headers: Record<string, string> = {};
+  if (apiKey) {
+    headers["X-API-Key"] = apiKey;
+    headers["Authorization"] = `Bearer ${apiKey}`;
+  }
+
+  let body: string | FormData;
+  if (mode === "json") {
+    headers["Content-Type"] = "application/json";
+    body = JSON.stringify({ image: imageBase64, image_base64: imageBase64 });
+  } else {
+    const form = new FormData();
+    const fieldName = mode === "multipart_file" ? "file" : "image";
+    form.append(fieldName, new Blob([new Uint8Array(imageBuffer)], { type: "image/jpeg" }), "frame.jpg");
+    body = form;
+  }
+
+  return fetch(url, {
+    method: "POST",
+    headers,
+    body,
+    signal: AbortSignal.timeout(4000),
+  });
+}
+
+export const detectProctoringObjects = ah(async (req, res) => {
+  const imageBase64 = typeof req.body?.imageBase64 === "string" ? req.body.imageBase64 : "";
+  if (!imageBase64) {
+    return res.status(400).json({ ok: false, fallback: true, detections: [], error: "imageBase64 is required" });
+  }
+
+  if (!env.YOLO_API_URL) {
+    return res.json({ ok: false, fallback: true, detections: [], error: "YOLO_API_URL not configured" });
+  }
+
+  const cleanBase64 = imageBase64.replace(/^data:image\/\w+;base64,/, "");
+  const imageBuffer = Buffer.from(cleanBase64, "base64");
+  const baseUrl = env.YOLO_API_URL.replace(/\/+$/, "");
+  const apiKey = env.YOLO_API_KEY;
+
+  const candidates = resolvedYoloConfig
+    ? [resolvedYoloConfig]
+    : [
+        { url: `${baseUrl}/detect`, mode: "multipart_file" as const },
+        { url: `${baseUrl}/predict`, mode: "multipart_file" as const },
+        { url: `${baseUrl}/detect`, mode: "multipart_image" as const },
+        { url: `${baseUrl}/detect`, mode: "json" as const },
+        { url: `${baseUrl}/yolo/detect`, mode: "multipart_file" as const },
+        { url: `${baseUrl}/api/detect`, mode: "multipart_file" as const },
+      ];
+
+  let lastError = "YOLO endpoint unreachable";
+  for (const candidate of candidates) {
+    try {
+      const response = await callYoloEndpoint(candidate.url, candidate.mode, imageBuffer, cleanBase64, apiKey);
+      if (response.ok) {
+        const json = await response.json();
+        resolvedYoloConfig = candidate;
+        return res.json({
+          ok: true,
+          provider: "yolo",
+          detections: normalizeYoloResponse(json),
+        });
+      }
+      lastError = `HTTP ${response.status} from ${candidate.url}`;
+      if (response.status === 401 || response.status === 403) {
+        break;
+      }
+    } catch (err: any) {
+      lastError = err?.message || "YOLO request failed";
+    }
+  }
+
+  resolvedYoloConfig = null;
+  return res.json({ ok: false, fallback: true, detections: [], error: lastError });
+});
+
 // ============================================================================
 // INTERVIEW SLOTS MANAGEMENT & PERSISTENCE
 // ============================================================================

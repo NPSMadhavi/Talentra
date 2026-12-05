@@ -48,6 +48,9 @@ const schema = z.object({
   AI_API_KEY: optional,
   AI_MODEL: optional,
   SCORING_RUBRIC_VERSION: z.string().default("rubric-v1"),
+
+  YOLO_API_URL: optional,
+  YOLO_API_KEY: optional,
 });
 
 const parsed = schema.safeParse(process.env);

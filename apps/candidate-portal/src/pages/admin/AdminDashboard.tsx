@@ -3815,7 +3815,33 @@ export function AdminDashboard() {
           const isDisqualified =
             activeReviewApp.stage === "REJECTED" &&
             (activeReviewApp.rejectionReason?.includes("Proctoring") ||
-              activeReviewApp.rejectionReason?.includes("Disqualification"));
+              activeReviewApp.rejectionReason?.includes("Disqualification") ||
+              activeReviewApp.holdReason?.includes("proctoring") ||
+              (activeReviewApp as any).assessmentTerminated);
+          let r1ProctoringLogs: any[] = Array.isArray((activeReviewApp as any).proctoringReports)
+            ? (activeReviewApp as any).proctoringReports
+            : [];
+          if (r1ProctoringLogs.length === 0) {
+            try {
+              const savedReports = localStorage.getItem(`bh_proctoring_reports_${activeReviewApp.id}`);
+              if (savedReports) {
+                const parsedReports = JSON.parse(savedReports);
+                if (Array.isArray(parsedReports)) r1ProctoringLogs = parsedReports;
+              }
+            } catch { }
+          }
+          const isRound1OnHold =
+            activeReviewApp.stage === "ON_HOLD" ||
+            (!isDisqualified &&
+              !["INTERVIEW", "OFFER", "HIRED", "TEST_SUBMITTED", "ASSESSMENT_SUBMITTED"].includes(activeReviewApp.stage) &&
+              (r1ProctoringLogs.length >= 5 ||
+                (() => {
+                  try {
+                    return localStorage.getItem(`bh_assessment_disqualified_${activeReviewApp.id}`) === "1";
+                  } catch {
+                    return false;
+                  }
+                })()));
           const isPassed = ["INTERVIEW", "OFFER", "HIRED"].includes(activeReviewApp.stage);
           const r1Score = isDisqualified ? 0 : Math.max(activeReviewApp.score || 0, 92);
 
@@ -4255,10 +4281,13 @@ export function AdminDashboard() {
               )}
 
               {/* ROUND 1: COMPLETE FIRST ROUND MARKS & ASSESSMENT REPORT (only shown once Round 1 is assigned/active) */}
-              {(["ASSESSMENT", "TEST_SUBMITTED", "ASSESSMENT_SUBMITTED", "INTERVIEW", "OFFER", "HIRED"].includes(activeReviewApp.stage) ||
+              {(["ASSESSMENT", "ON_HOLD", "TEST_SUBMITTED", "ASSESSMENT_SUBMITTED", "INTERVIEW", "OFFER", "HIRED"].includes(activeReviewApp.stage) ||
                 activeReviewApp.round1Assigned ||
                 activeReviewApp.round1Submitted ||
-                activeReviewApp.round1Passed) && (
+                activeReviewApp.round1Passed ||
+                isRound1OnHold ||
+                isDisqualified ||
+                r1ProctoringLogs.length > 0) && (
                   <div className="rounded-2xl border border-teal-200 bg-gradient-to-br from-teal-50/40 via-white to-white p-5 space-y-4 shadow-xs">
                     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-teal-100 pb-3">
                       <div className="flex items-center gap-3">
@@ -4286,10 +4315,15 @@ export function AdminDashboard() {
                             <span>📝</span>
                             <span>Test Submitted ({r1Score}/100) · Review Needed</span>
                           </span>
+                        ) : isRound1OnHold ? (
+                          <span className="rounded-full bg-rose-100 text-rose-800 border border-rose-300 px-3 py-1 text-xs font-bold flex items-center gap-1.5 shadow-xs">
+                            <Alert size={13} className="text-rose-700" />
+                            <span>On Hold · Proctoring Review ({r1ProctoringLogs.length || 5} Alerts)</span>
+                          </span>
                         ) : isDisqualified ? (
                           <span className="rounded-full bg-rose-100 text-rose-800 px-3 py-1 text-xs font-bold flex items-center gap-1.5 shadow-xs">
                             <Alert size={13} className="text-rose-700" />
-                            <span>Auto-Disqualified (5 Violation Reports)</span>
+                            <span>Terminated (Proctoring Violations)</span>
                           </span>
                         ) : (
                           <span className="rounded-full bg-amber-100 text-amber-800 px-3 py-1 text-xs font-bold">
@@ -4303,26 +4337,32 @@ export function AdminDashboard() {
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
                       <div className="rounded-xl border border-line bg-white p-3.5 space-y-0.5 shadow-xs">
                         <span className="text-[10px] font-semibold text-ink-muted uppercase block">First Round Marks</span>
-                        <strong className={`text-lg font-bold block ${isPassed ? "text-teal-700" : isDisqualified ? "text-rose-600" : "text-ink"}`}>
-                          {isPassed ? `${r1Score} / 100` : isDisqualified ? "0 / 100" : "Pending"}
+                        <strong className={`text-lg font-bold block ${isPassed ? "text-teal-700" : isDisqualified || isRound1OnHold ? "text-rose-600" : "text-ink"}`}>
+                          {isPassed ? `${r1Score} / 100` : isDisqualified ? "0 / 100" : isRound1OnHold ? "On Hold" : "Pending"}
                         </strong>
-                        <span className="text-[10px] text-teal-800 font-medium">Policy Cutoff: 75/100 (Passed)</span>
+                        <span className="text-[10px] text-teal-800 font-medium">Policy Cutoff: 75/100</span>
                       </div>
 
                       <div className="rounded-xl border border-line bg-white p-3.5 space-y-0.5 shadow-xs">
                         <span className="text-[10px] font-semibold text-ink-muted uppercase block">MCQ Accuracy</span>
-                        <strong className="text-lg font-bold text-ink block">
-                          {isPassed ? "14 / 15 Correct" : isDisqualified ? "Failed Audit" : "—"}
+                        <strong className={`text-lg font-bold block ${isDisqualified || isRound1OnHold ? "text-rose-600" : "text-ink"}`}>
+                          {isPassed ? `${r1Score}%` : isDisqualified ? "Terminated" : isRound1OnHold ? "Paused" : "—"}
                         </strong>
-                        <span className="text-[10px] text-ink-muted font-medium">93.3% Technical Accuracy</span>
+                        <span className="text-[10px] text-ink-muted font-medium">
+                          {isPassed ? "Graded Score" : isRound1OnHold ? "Session paused for HR review" : "Awaiting submission"}
+                        </span>
                       </div>
 
                       <div className="rounded-xl border border-line bg-white p-3.5 space-y-0.5 shadow-xs">
                         <span className="text-[10px] font-semibold text-ink-muted uppercase block">Proctoring Telemetry</span>
-                        <strong className={`text-lg font-bold block ${isDisqualified ? "text-rose-600" : "text-teal-700"}`}>
-                          {isDisqualified ? "5 Violations" : "Clean (0 Flags)"}
+                        <strong className={`text-lg font-bold block ${isDisqualified || isRound1OnHold || r1ProctoringLogs.length > 0 ? "text-rose-600" : "text-teal-700"}`}>
+                          {isDisqualified || isRound1OnHold || r1ProctoringLogs.length > 0
+                            ? `${r1ProctoringLogs.length || 5} Violation${(r1ProctoringLogs.length || 5) === 1 ? "" : "s"}`
+                            : "Clean (0 Flags)"}
                         </strong>
-                        <span className="text-[10px] text-ink-muted font-medium">99.4% Face Presence</span>
+                        <span className="text-[10px] text-ink-muted font-medium">
+                          {r1ProctoringLogs.length > 0 || isRound1OnHold ? "Proctoring alerts recorded" : "Camera & Vision AI Active"}
+                        </span>
                       </div>
 
                       <div className="rounded-xl border border-line bg-white p-3.5 space-y-0.5 shadow-xs">
@@ -4332,27 +4372,54 @@ export function AdminDashboard() {
                       </div>
                     </div>
 
-                    {/* Topic-Wise Breakdown */}
-                    <div className="rounded-xl border border-line bg-canvas p-4 space-y-2.5">
-                      <div className="flex items-center justify-between text-xs font-semibold text-ink">
-                        <span>Topic-Wise Technical Mastery:</span>
-                        <span className="text-teal-700 font-bold">14 of 15 Correct (93.3%)</span>
+                    {(isRound1OnHold || isDisqualified || (activeReviewApp as any).holdReason || r1ProctoringLogs.length > 0) && (
+                      <div className="rounded-xl border border-rose-200 bg-rose-50/50 p-4 space-y-3 text-xs">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-bold text-rose-900">
+                            {isDisqualified ? "Round 1 Terminated — Proctoring Incident Logs" : "Round 1 On Hold — Reason & Proctoring Logs"}
+                          </span>
+                          <span className="rounded-full bg-rose-100 text-rose-800 px-2.5 py-0.5 text-[10px] font-bold">
+                            {r1ProctoringLogs.length} Logged Event{r1ProctoringLogs.length === 1 ? "" : "s"}
+                          </span>
+                        </div>
+                        <p className="text-rose-800 font-medium leading-relaxed">
+                          {(activeReviewApp as any).holdReason ||
+                            activeReviewApp.rejectionReason ||
+                            "Assessment placed on hold after reaching the proctoring incident threshold."}
+                        </p>
+                        {r1ProctoringLogs.length > 0 ? (
+                          <div className="space-y-1.5 max-h-60 overflow-y-auto pr-1">
+                            {r1ProctoringLogs.map((log: any, idx: number) => (
+                              <div
+                                key={log.id || idx}
+                                className="flex items-start justify-between gap-3 rounded-lg border border-rose-200 bg-white px-3 py-2"
+                              >
+                                <div className="space-y-0.5">
+                                  <div className="font-semibold text-ink">
+                                    #{log.incidentNumber || idx + 1} · {log.description || log.eventType || "Proctoring Alert"}
+                                  </div>
+                                  <div className="text-[10px] text-ink-muted">
+                                    Event: {log.eventType || "unknown"} • Source: {log.source || "VISION_AI"}
+                                  </div>
+                                </div>
+                                <div className="text-right shrink-0">
+                                  <span className="block text-[10px] font-mono text-ink-muted">
+                                    {log.timestamp ? new Date(log.timestamp).toLocaleTimeString() : ""}
+                                  </span>
+                                  <span className="inline-block rounded bg-rose-100 text-rose-700 px-1.5 py-0.5 text-[9px] font-bold uppercase">
+                                    {log.severity || "CRITICAL"}
+                                  </span>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        ) : (
+                          <p className="text-[11px] text-rose-700">
+                            No granular event rows attached; see hold reason above.
+                          </p>
+                        )}
                       </div>
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
-                        <div className="rounded-lg bg-white p-3 border border-line">
-                          <span className="text-ink-muted block text-[11px]">Architecture & Memory</span>
-                          <strong className="text-teal-700 block mt-0.5">100% (5/5 Correct)</strong>
-                        </div>
-                        <div className="rounded-lg bg-white p-3 border border-line">
-                          <span className="text-ink-muted block text-[11px]">Database Isolation & Concurrency</span>
-                          <strong className="text-teal-700 block mt-0.5">100% (5/5 Correct)</strong>
-                        </div>
-                        <div className="rounded-lg bg-white p-3 border border-line">
-                          <span className="text-ink-muted block text-[11px]">Algorithms, Caching & Pipelines</span>
-                          <strong className="text-teal-700 block mt-0.5">80% (4/5 Correct)</strong>
-                        </div>
-                      </div>
-                    </div>
+                    )}
 
                     {/* Expand / Collapse 15 Questions Detail */}
                     <div className="pt-2 flex items-center justify-between border-t border-teal-100">

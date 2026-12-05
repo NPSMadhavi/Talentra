@@ -25,6 +25,7 @@ tenantRoutes.put("/admin-state", c.saveSharedAdminState);
 // Proctoring telemetry management
 tenantRoutes.post("/proctoring/telemetry", c.recordProctoringTelemetry);
 tenantRoutes.get("/proctoring/telemetry/:candidateId?", c.getProctoringTelemetry);
+tenantRoutes.post("/proctoring/object-detect", c.detectProctoringObjects);
 
 // Interview Slots Management
 tenantRoutes.get("/interview-slots", c.getInterviewSlots);

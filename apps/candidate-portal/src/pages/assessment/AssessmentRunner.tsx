@@ -8,6 +8,7 @@ import { useProctoringLab } from "@/hooks/useProctoringLab";
 import { useClientVisionProctor } from "@/hooks/useClientVisionProctor";
 import { GazeCalibrationModal } from "@/components/proctoring/ProctoringLabPanel";
 import { sendEmailNotification } from "@/lib/emailService";
+import { pushSharedAdminState } from "@/lib/sharedStateSync";
 import type { AttemptDto } from "@verity/shared";
 import { clsx } from "clsx";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -264,6 +265,7 @@ export function AssessmentRunner({
   const clientVision = useClientVisionProctor({
     enabled: Boolean(proctor.camera) && !isDisqualified,
     stream: proctor.camera,
+    tenantSlug: tenant.slug,
     onViolation: recordViolation,
   });
 
@@ -317,6 +319,7 @@ export function AssessmentRunner({
   useEffect(() => {
     if (isDisqualified || violationReports.length >= 5) {
       finished.current = true;
+      const holdReasonMsg = `Assessment automatically placed ON HOLD after 5 proctoring alerts: ${violationReports.map((v) => v.description).join(" | ")}`;
       try {
         localStorage.setItem(`bh_assessment_disqualified_${candidateId}`, "1");
         const rawApps = localStorage.getItem("bh_admin_applications");
@@ -328,12 +331,14 @@ export function AssessmentRunner({
                 ? {
                     ...a,
                     stage: "ON_HOLD",
-                    holdReason: "Assessment paused & placed on hold after 5 proctoring integrity alerts (pending HR review).",
+                    holdReason: holdReasonMsg,
+                    proctoringReports: violationReports,
                     assessmentTerminated: true,
                   }
                 : a
             );
             localStorage.setItem("bh_admin_applications", JSON.stringify(updated));
+            void pushSharedAdminState(tenant.slug, { bh_admin_applications: updated });
           }
         }
       } catch { }
@@ -342,8 +347,9 @@ export function AssessmentRunner({
       void fetch(`/api/t/${tenant.slug}/workflow/applications/${candidateId}/round1/hold`, {
         method: "POST",
         headers: { "Content-Type": "application/json", "x-verity-csrf": "1" },
+        credentials: "include",
         body: JSON.stringify({
-          holdReason: `Assessment automatically placed ON HOLD after 5 proctoring alerts: ${violationReports.map((v) => v.description).join(" | ")}`,
+          holdReason: holdReasonMsg,
           proctoringReports: violationReports,
         }),
       }).catch(() => undefined);

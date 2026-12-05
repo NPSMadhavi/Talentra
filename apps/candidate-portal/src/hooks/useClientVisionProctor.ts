@@ -17,9 +17,14 @@ export interface ClientVisionStatus {
   logs: ClientVisionLog[];
 }
 
-const PROHIBITED_LABELS = new Set(["cell phone", "mobile phone", "telephone", "laptop", "book", "remote", "tablet"]);
+const PROHIBITED_LABELS = new Set(["cell phone", "mobile phone", "phone", "smartphone", "telephone", "laptop", "book", "remote", "tablet"]);
 const MEDIAPIPE_CDN_ESM = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/+esm";
 const MEDIAPIPE_WASM_ROOT = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm";
+
+function isProhibitedLabel(label: string): boolean {
+  if (PROHIBITED_LABELS.has(label)) return true;
+  return label.includes("phone") || label.includes("mobile");
+}
 
 function nowStamp() {
   return new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
@@ -28,10 +33,12 @@ function nowStamp() {
 export function useClientVisionProctor({
   enabled,
   stream,
+  tenantSlug,
   onViolation,
 }: {
   enabled: boolean;
   stream: MediaStream | null;
+  tenantSlug?: string;
   onViolation: (
     eventType: string,
     description: string,
@@ -74,6 +81,22 @@ export function useClientVisionProctor({
     canvas.width = 160;
     canvas.height = 120;
     const ctx = canvas.getContext("2d", { willReadFrequently: true });
+
+    const yoloCanvas = document.createElement("canvas");
+    yoloCanvas.width = 640;
+    yoloCanvas.height = 480;
+    const yoloCtx = yoloCanvas.getContext("2d");
+
+    const resolvedSlug =
+      tenantSlug ||
+      (typeof window !== "undefined" ? window.location.pathname.split("/").filter(Boolean)[0] : "") ||
+      "brutallyhired";
+
+    let yoloInFlight = false;
+    let lastYoloCallMs = 0;
+    let yoloActive = true;
+    let latestYoloDetections: Array<{ label: string; confidence: number }> = [];
+    let yoloErrorLogged = false;
 
     const logs: ClientVisionLog[] = [];
     const pushLog = (message: string, level: ClientVisionLog["level"] = "info") => {
@@ -158,29 +181,85 @@ export function useClientVisionProctor({
         const prohibitedHits: Array<{ label: string; score: number }> = [];
         const labels: string[] = [];
 
+        // Remote YOLO Object Detection (via backend proxy)
+        const nowWall = Date.now();
+        if (yoloCtx && !yoloInFlight && nowWall - lastYoloCallMs >= 1100) {
+          yoloInFlight = true;
+          lastYoloCallMs = nowWall;
+          try {
+            yoloCtx.drawImage(video, 0, 0, yoloCanvas.width, yoloCanvas.height);
+            const imageBase64 = yoloCanvas.toDataURL("image/jpeg", 0.72);
+            void fetch(`/api/t/${encodeURIComponent(resolvedSlug)}/proctoring/object-detect`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json", "x-verity-csrf": "1" },
+              credentials: "include",
+              body: JSON.stringify({ imageBase64 }),
+            })
+              .then((r) => (r.ok ? r.json() : null))
+              .then((res) => {
+                if (cancelled) return;
+                if (res?.ok && Array.isArray(res.detections)) {
+                  if (!yoloActive || yoloErrorLogged) {
+                    pushLog("YOLO object detection server connected.", "info");
+                    yoloErrorLogged = false;
+                  }
+                  yoloActive = true;
+                  latestYoloDetections = res.detections;
+                } else if (res?.fallback) {
+                  yoloActive = false;
+                  latestYoloDetections = [];
+                  if (!yoloErrorLogged) {
+                    yoloErrorLogged = true;
+                    pushLog(`YOLO server fallback (${res.error || "unavailable"}); using local detector.`, "warn");
+                  }
+                }
+              })
+              .catch(() => {
+                yoloActive = false;
+              })
+              .finally(() => {
+                yoloInFlight = false;
+              });
+          } catch {
+            yoloInFlight = false;
+          }
+        }
+
         if (faceDetector && objectDetector) {
           const nowPerf = Math.floor(performance.now());
           const ts = nowPerf > lastTimestamp ? nowPerf : lastTimestamp + 1;
           lastTimestamp = ts;
 
           const faceRes = faceDetector.detectForVideo(video, ts);
-          const objRes = objectDetector.detectForVideo(video, ts);
-
           const faces = faceRes.detections || [];
-          const detections = objRes.detections || [];
           faceCount = faces.length;
           personCount = 0;
 
-          for (const d of detections) {
-            const cat = d.categories?.[0];
-            if (!cat) continue;
-            const label = String(cat.categoryName || "").toLowerCase();
-            const score = Number(cat.score || 0);
-            labels.push(`${label} (${Math.round(score * 100)}%)`);
-            if (label === "person" && score >= 0.38) {
-              personCount++;
-            } else if (PROHIBITED_LABELS.has(label) && score >= 0.32) {
-              prohibitedHits.push({ label, score });
+          if (yoloActive) {
+            for (const d of latestYoloDetections) {
+              const label = String(d.label || "").toLowerCase();
+              const score = Number(d.confidence || 0);
+              labels.push(`${label} (${Math.round(score * 100)}%)`);
+              if (label === "person" && score >= 0.4) {
+                personCount++;
+              } else if (isProhibitedLabel(label) && score >= 0.28) {
+                prohibitedHits.push({ label, score });
+              }
+            }
+          } else {
+            const objRes = objectDetector.detectForVideo(video, ts);
+            const detections = objRes.detections || [];
+            for (const d of detections) {
+              const cat = d.categories?.[0];
+              if (!cat) continue;
+              const label = String(cat.categoryName || "").toLowerCase();
+              const score = Number(cat.score || 0);
+              labels.push(`${label} (${Math.round(score * 100)}%)`);
+              if (label === "person" && score >= 0.38) {
+                personCount++;
+              } else if (isProhibitedLabel(label) && score >= 0.32) {
+                prohibitedHits.push({ label, score });
+              }
             }
           }
         } else if (nativeFaceDetector) {
@@ -189,6 +268,20 @@ export function useClientVisionProctor({
             faceCount = faces.length;
             personCount = faces.length;
           } catch {}
+          if (yoloActive) {
+            let yoloPersons = 0;
+            for (const d of latestYoloDetections) {
+              const label = String(d.label || "").toLowerCase();
+              const score = Number(d.confidence || 0);
+              labels.push(`${label} (${Math.round(score * 100)}%)`);
+              if (label === "person" && score >= 0.4) {
+                yoloPersons++;
+              } else if (isProhibitedLabel(label) && score >= 0.28) {
+                prohibitedHits.push({ label, score });
+              }
+            }
+            personCount = Math.max(personCount, yoloPersons);
+          }
         } else if (ctx) {
           // Luminance fallback if camera is covered/black
           ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
@@ -201,6 +294,20 @@ export function useClientVisionProctor({
           if (avgLum < 12) {
             faceCount = 0;
             personCount = 0;
+          }
+          if (yoloActive) {
+            let yoloPersons = 0;
+            for (const d of latestYoloDetections) {
+              const label = String(d.label || "").toLowerCase();
+              const score = Number(d.confidence || 0);
+              labels.push(`${label} (${Math.round(score * 100)}%)`);
+              if (label === "person" && score >= 0.4) {
+                yoloPersons++;
+              } else if (isProhibitedLabel(label) && score >= 0.28) {
+                prohibitedHits.push({ label, score });
+              }
+            }
+            personCount = Math.max(personCount, yoloPersons);
           }
         }
 
@@ -246,9 +353,9 @@ export function useClientVisionProctor({
         if (prohibitedHits.length > 0) {
           objectStreak++;
           const top = prohibitedHits.sort((a, b) => b.score - a.score)[0]!;
-          if ((objectStreak >= 2 || top.score >= 0.45) && now - lastObjectMs >= 7000) {
+          if ((objectStreak >= 2 || top.score >= 0.4) && now - lastObjectMs >= 7000) {
             lastObjectMs = now;
-            const isPhone = top.label.includes("phone");
+            const isPhone = top.label.includes("phone") || top.label.includes("mobile");
             const msg = `${isPhone ? "Mobile phone" : `Prohibited object (${top.label})`} detected (${Math.round(top.score * 100)}% confidence).`;
             pushLog(`ALERT: ${msg}`, "error");
             onViolationRef.current(isPhone ? "phone_detected" : "suspicious_object", msg, "CRITICAL", "VISION_AI");
@@ -284,7 +391,7 @@ export function useClientVisionProctor({
       video.srcObject = null;
       video.remove();
     };
-  }, [enabled, stream]);
+  }, [enabled, stream, tenantSlug]);
 
   return status;
 }
