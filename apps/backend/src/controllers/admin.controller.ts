@@ -464,7 +464,10 @@ export const deleteCandidate = ah(async (req, res) => {
 
   await prisma.$transaction(async (tx) => {
     const apps = await tx.application.findMany({
-      where: { userId: candidate.userId, tenantId },
+      where: {
+        tenantId,
+        OR: [{ userId: candidate.userId }, { candidateId: candidate.id }],
+      },
       select: { id: true },
     });
     const appIds = apps.map((a) => a.id);
@@ -475,7 +478,9 @@ export const deleteCandidate = ah(async (req, res) => {
       await tx.assessmentAttempt.deleteMany({ where: { invite: { applicationId: { in: appIds } } } });
       await tx.assessmentInvite.deleteMany({ where: { applicationId: { in: appIds } } });
       await tx.technicalProjectAssessment.deleteMany({ where: { applicationId: { in: appIds } } });
-      await tx.interviewBooking.deleteMany({ where: { applicationId: { in: appIds } } });
+      await tx.rescheduleRequest.deleteMany({ where: { round: { applicationId: { in: appIds } } } });
+      await tx.interviewSlot.deleteMany({ where: { round: { applicationId: { in: appIds } } } });
+      await tx.interviewPanelist.deleteMany({ where: { round: { applicationId: { in: appIds } } } });
       await tx.interviewRound.deleteMany({ where: { applicationId: { in: appIds } } });
       await tx.offer.deleteMany({ where: { applicationId: { in: appIds } } });
       await tx.onboardingTask.deleteMany({ where: { applicationId: { in: appIds } } });
@@ -538,7 +543,9 @@ export const deleteApplication = ah(async (req, res) => {
     await tx.assessmentAttempt.deleteMany({ where: { invite: { applicationId: application.id } } });
     await tx.assessmentInvite.deleteMany({ where: { applicationId: application.id } });
     await tx.technicalProjectAssessment.deleteMany({ where: { applicationId: application.id } });
-    await tx.interviewBooking.deleteMany({ where: { applicationId: application.id } });
+    await tx.rescheduleRequest.deleteMany({ where: { round: { applicationId: application.id } } });
+    await tx.interviewSlot.deleteMany({ where: { round: { applicationId: application.id } } });
+    await tx.interviewPanelist.deleteMany({ where: { round: { applicationId: application.id } } });
     await tx.interviewRound.deleteMany({ where: { applicationId: application.id } });
     await tx.offer.deleteMany({ where: { applicationId: application.id } });
     await tx.onboardingTask.deleteMany({ where: { applicationId: application.id } });
