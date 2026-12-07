@@ -78,7 +78,7 @@ export function AssessmentPage() {
       if (raw) {
         const parsed = JSON.parse(raw);
         if (Array.isArray(parsed) && parsed.length > 0) {
-          return parsed.find((a: any) => a.id === appId) || parsed[0];
+          return parsed.find((a: any) => a.id === appId) || null;
         }
       }
     } catch {}

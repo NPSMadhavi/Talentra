@@ -1392,6 +1392,68 @@ export const detectProctoringObjects = ah(async (req, res) => {
   return res.json({ ok: false, fallback: true, detections: [], error: lastError });
 });
 
+export function clearProctoringCache(ids: string[]): void {
+  for (const id of ids) {
+    if (id) delete PROCTORING_VIOLATION_CACHE[id];
+  }
+}
+
+export async function purgeCandidateFromSharedState(
+  tenantSlug: string,
+  target: { appIds: string[]; candidateId?: string; email?: string | null },
+): Promise<void> {
+  const filePath = getAdminStateFilePath(tenantSlug);
+  let current: Record<string, unknown> = {};
+  try {
+    current = JSON.parse(await fs.readFile(filePath, "utf8"));
+  } catch {
+    return;
+  }
+
+  const appIdSet = new Set(target.appIds.filter(Boolean));
+  const candidateId = target.candidateId || "";
+  const emailLower = (target.email || "").trim().toLowerCase();
+
+  const matches = (item: any): boolean => {
+    if (!item || typeof item !== "object") return false;
+    if (appIdSet.has(item.id) || appIdSet.has(item.appId) || appIdSet.has(item.applicationId)) return true;
+    if (candidateId && (item.candidateId === candidateId || item.id === `cand_only_${candidateId}`)) return true;
+    if (emailLower) {
+      const itemEmail = String(item.email || item.candidateEmail || "").trim().toLowerCase();
+      if (itemEmail && itemEmail === emailLower) return true;
+    }
+    return false;
+  };
+
+  let changed = false;
+  for (const key of [
+    "bh_admin_applications",
+    "bh_rejected_applications",
+    "bh_screening_invites",
+    "bh_assessment_sessions",
+    "bh_application_events",
+    "bh_assignment_submissions",
+  ]) {
+    const arr = current[key];
+    if (Array.isArray(arr)) {
+      const filtered = arr.filter((item) => !matches(item));
+      if (filtered.length !== arr.length) {
+        current[key] = filtered;
+        changed = true;
+      }
+    }
+  }
+
+  if (changed) {
+    current.updatedAt = new Date().toISOString();
+    try {
+      await fs.writeFile(filePath, JSON.stringify(current, null, 2), "utf8");
+    } catch (e) {
+      logger.warn({ e }, "Failed purging candidate from shared admin state");
+    }
+  }
+}
+
 // ============================================================================
 // INTERVIEW SLOTS MANAGEMENT & PERSISTENCE
 // ============================================================================

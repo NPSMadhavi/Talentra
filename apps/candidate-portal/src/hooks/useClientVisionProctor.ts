@@ -94,7 +94,7 @@ export function useClientVisionProctor({
 
     let yoloInFlight = false;
     let lastYoloCallMs = 0;
-    let yoloActive = true;
+    let yoloActive = false;
     let latestYoloDetections: Array<{ label: string; confidence: number }> = [];
     let yoloErrorLogged = false;
 
@@ -280,7 +280,8 @@ export function useClientVisionProctor({
                 prohibitedHits.push({ label, score });
               }
             }
-            personCount = Math.max(personCount, yoloPersons);
+            faceCount = yoloPersons;
+            personCount = yoloPersons;
           }
         } else if (ctx) {
           // Luminance fallback if camera is covered/black
@@ -307,7 +308,8 @@ export function useClientVisionProctor({
                 prohibitedHits.push({ label, score });
               }
             }
-            personCount = Math.max(personCount, yoloPersons);
+            faceCount = yoloPersons;
+            personCount = yoloPersons;
           }
         }
 

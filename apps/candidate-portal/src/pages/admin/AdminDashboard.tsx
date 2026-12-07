@@ -3687,7 +3687,7 @@ export function AdminDashboard() {
                         </td>
                       </tr>
                     ) : (
-                      filteredApps.map((app) => (
+                      filteredApps.slice(0, 5).map((app) => (
                         <tr
                           key={app.id}
                           onClick={() => {
@@ -3751,7 +3751,7 @@ export function AdminDashboard() {
                   onClick={() => setActiveTab("candidates")}
                   className="text-xs font-semibold text-brand hover:underline cursor-pointer"
                 >
-                  See all {applications.length} candidates →
+                  See all candidates →
                 </button>
               </div>
             </Card>

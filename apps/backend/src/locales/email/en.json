@@ -2,7 +2,7 @@
   "layout": {
     "footer": "You’re receiving this email because of activity in your {{tenant}} account.",
     "button": "Open the candidate portal",
-    "platform": "Brutallyhired"
+    "platform": "Talentra AI"
   },
   "login_code": {
     "subject": "Your sign-in code: {{code}}",

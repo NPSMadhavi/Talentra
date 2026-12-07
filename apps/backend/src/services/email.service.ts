@@ -97,20 +97,107 @@ export async function sendTemplate(opts: SendOptions): Promise<{ sent: boolean; 
   const highlight = t?.highlight ? fill(t.highlight, vars) : null;
   const url = opts.path ? new URL(opts.path, env.WEB_ORIGIN).toString() : null;
 
-  const html = `<!doctype html><html><body style="margin:0;background:#F3F6F9;font-family:Inter,Segoe UI,Arial,sans-serif;color:#0F172A">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:36px 16px">
-<table role="presentation" width="580" cellpadding="0" cellspacing="0" style="max-width:580px;background:#FFFFFF;border-radius:16px;border:1px solid #E2E8F0;overflow:hidden;box-shadow:0 4px 20px rgba(15,23,42,0.05)">
-<tr><td style="background:${escapeHtml(brand)};height:5px;font-size:0;line-height:0">&nbsp;</td></tr>
-<tr><td style="padding:26px 32px 0;font-weight:800;font-size:17px;color:#0F172A;letter-spacing:-0.01em">
-<span style="display:inline-block;width:28px;height:28px;line-height:28px;text-align:center;border-radius:8px;background:${escapeHtml(brand)};color:#FFFFFF;font-size:13px;font-weight:800;margin-right:10px;vertical-align:middle">T</span>
-<span style="vertical-align:middle">${escapeHtml(tenantName)}</span>
-</td></tr>
-<tr><td style="padding:20px 32px 0;font-size:21px;font-weight:700;color:#0F172A;line-height:1.3">${escapeHtml(heading)}</td></tr>
-<tr><td style="padding:12px 32px 0;font-size:14.5px;line-height:1.65;color:#334155">${escapeHtml(body).replace(/\n/g, "<br>")}</td></tr>
-${highlight ? `<tr><td style="padding:20px 32px 0"><div style="font-size:30px;font-weight:800;letter-spacing:8px;background:#F1F5F9;border:1px solid #E2E8F0;border-radius:12px;padding:16px;text-align:center;color:#0F172A">${escapeHtml(highlight)}</div></td></tr>` : ""}
-${url ? `<tr><td style="padding:24px 32px 0"><a href="${escapeHtml(url)}" style="display:inline-block;background:${escapeHtml(brand)};color:#FFFFFF;text-decoration:none;font-weight:600;font-size:14px;padding:12px 22px;border-radius:10px">${escapeHtml(opts.buttonLabel || cat.layout.button)}</a></td></tr>` : ""}
-<tr><td style="padding:28px 32px 26px;margin-top:20px;border-top:1px solid #F1F5F9;font-size:12px;color:#64748B;line-height:1.5">${escapeHtml(fill(cat.layout.footer, vars).replace(/Brutallyhired/gi, "Talentra AI"))}</td></tr>
-</table></td></tr></table></body></html>`;
+  const isWarningTemplate =
+    opts.template === "screening_on_hold" ||
+    opts.template === "round2_rejected" ||
+    opts.template === "offer_declined";
+  const badgeBg = isWarningTemplate ? "#FEF3C7" : "#D6F6F6";
+  const badgeColor = isWarningTemplate ? "#B45309" : "#065F46";
+  const badgeSymbol = isWarningTemplate ? "!" : "&#10003;";
+  const formattedBody = escapeHtml(body)
+    .replace(/\b([A-Z]{2,6}-\d{3,6}-[A-Z0-9]{3,8})\b/g, '<strong style="color:#0D2366;font-weight:700">$1</strong>')
+    .replace(/\n/g, "<br>");
+  const buttonText = opts.buttonLabel || cat.layout.button;
+  const footerText = fill(cat.layout.footer, vars).replace(/Brutallyhired/gi, "Talentra AI");
+
+  const html = `<!doctype html>
+<html>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
+<body style="margin:0;padding:0;background-color:#F2F7FB;font-family:Inter,'Segoe UI',Roboto,Arial,sans-serif;color:#0D2366">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color:#F2F7FB">
+    <tr>
+      <td align="center" style="padding:40px 16px">
+        <table role="presentation" width="580" cellpadding="0" cellspacing="0" style="max-width:580px;width:100%;background-color:#FFFFFF;border-radius:18px;border:1px solid #E2E8F0;box-shadow:0 12px 32px rgba(13,35,102,0.06);overflow:hidden">
+          <!-- Brand Header -->
+          <tr>
+            <td style="padding:22px 32px 18px;border-bottom:1px solid #EEF2F6">
+              <table role="presentation" cellpadding="0" cellspacing="0">
+                <tr>
+                  <td style="vertical-align:middle;padding-right:10px">
+                    <div style="width:28px;height:28px;border-radius:8px;background:linear-gradient(135deg,#18C5D6 0%,#0D2366 100%);text-align:center;line-height:28px;color:#FFFFFF;font-weight:900;font-size:15px;font-style:italic">T</div>
+                  </td>
+                  <td style="vertical-align:middle;font-size:19px;font-weight:800;letter-spacing:-0.02em;color:#0D2366">
+                    ${tenantName === "Talentra AI"
+                      ? `Talentra <span style="color:#14B8C4">AI</span><sup style="font-size:9px;font-weight:700;color:#64748B;margin-left:1px">&trade;</sup>`
+                      : escapeHtml(tenantName)}
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+
+          <!-- Status Icon -->
+          <tr>
+            <td align="center" style="padding:32px 32px 14px">
+              <div style="width:64px;height:64px;border-radius:9999px;background-color:${badgeBg};text-align:center;line-height:64px;font-size:28px;font-weight:900;color:${badgeColor};margin:0 auto">
+                ${badgeSymbol}
+              </div>
+            </td>
+          </tr>
+
+          <!-- Heading -->
+          <tr>
+            <td align="center" style="padding:4px 36px 0;font-size:26px;font-weight:800;color:#0D2366;line-height:1.25;letter-spacing:-0.02em">
+              ${escapeHtml(heading)}
+            </td>
+          </tr>
+
+          <!-- Body -->
+          <tr>
+            <td align="center" style="padding:12px 40px 0;font-size:15px;line-height:1.65;color:#475569">
+              ${formattedBody}
+            </td>
+          </tr>
+
+          ${
+            highlight
+              ? `<tr>
+            <td align="center" style="padding:20px 40px 0">
+              <div style="display:inline-block;min-width:200px;font-size:30px;font-weight:800;letter-spacing:8px;background:#F1F6FA;border:1px solid #DBE6F0;border-radius:12px;padding:14px 24px;text-align:center;color:#0D2366">
+                ${escapeHtml(highlight)}
+              </div>
+            </td>
+          </tr>`
+              : ""
+          }
+
+          ${
+            url
+              ? `<tr>
+            <td align="center" style="padding:24px 36px 8px">
+              <a href="${escapeHtml(url)}" style="display:inline-block;background-color:#0D2366;color:#FFFFFF;text-decoration:none;font-weight:600;font-size:14.5px;padding:13px 30px;border-radius:9999px;letter-spacing:0.01em">
+                ${escapeHtml(buttonText)} &nbsp;&rarr;
+              </a>
+            </td>
+          </tr>`
+              : ""
+          }
+
+          <!-- Footer -->
+          <tr>
+            <td style="padding:24px 32px 0">
+              <div style="border-top:1px solid #EEF2F6;padding:18px 8px 24px;text-align:center;font-size:12px;color:#64748B;line-height:1.5">
+                <span style="display:inline-block;width:16px;height:16px;line-height:16px;border-radius:9999px;background-color:#14B8C4;color:#FFFFFF;font-size:10px;font-weight:800;text-align:center;margin-right:6px;vertical-align:middle">i</span>
+                <span style="vertical-align:middle">${escapeHtml(footerText)}</span>
+              </div>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
   const text = [heading, "", body, highlight ?? "", url ?? ""].filter(Boolean).join("\n");
 
   try {
@@ -141,9 +228,12 @@ export async function sendTrackedTemplate(
 
   const cat = catalogs[opts.locale ?? "en"] ?? en;
   const t = cat[opts.template] as { subject: string; heading: string; body: string; highlight?: string } | undefined;
-  const tenantName = opts.tenant?.name ?? cat.layout.platform;
+  const tenantName =
+    !opts.tenant?.name || /brutally/i.test(opts.tenant.name)
+      ? "Talentra AI"
+      : opts.tenant.name;
   const vars = { ...opts.vars, tenant: tenantName };
-  const subject = opts.subject || (t ? fill(t.subject, vars) : "Notification from Brutallyhired");
+  const subject = opts.subject || (t ? fill(t.subject, vars) : `Notification from ${tenantName}`);
 
   try {
     await sendTemplate({ ...opts, throwOnError: true });

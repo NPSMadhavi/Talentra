@@ -514,71 +514,51 @@ export function AssessmentRunner({
     saveTimer.current = window.setTimeout(() => void flushAnswers(), 800);
   };
 
-  // DISQUALIFICATION VIEW (Figure 4 Examination Architecture - Rejection upon 5 Reports)
+  // DISQUALIFICATION / ON HOLD VIEW
   if (isDisqualified || violationReports.length >= 5) {
+    const alertCount = Math.max(5, violationReports.length);
     return (
-      <div className="card flex flex-col items-center gap-6 py-12 px-6 text-center max-w-3xl mx-auto border-2 border-rose-300 bg-rose-50/30 shadow-lg animate-in fade-in duration-300">
-        <span className="flex h-20 w-20 items-center justify-center rounded-full bg-rose-100 text-rose-700 shadow-sm">
-          <Alert size={44} />
-        </span>
-        <div className="space-y-2">
-          <div className="inline-flex items-center gap-2 rounded-full bg-amber-100 px-3.5 py-1 text-xs font-bold text-amber-800">
-            <Shield size={14} />
-            <span>ASSESSMENT ON HOLD · UNDER REVIEW</span>
-          </div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-ink tracking-tight">
-            Assessment Placed On Hold
-          </h1>
-          <p className="text-ink-muted text-sm max-w-xl mx-auto leading-relaxed">
-            Your assessment for <strong>{jobTitle}</strong> has been paused and placed on hold for review. Our hiring
-            team will review your session details and contact you with next steps.
-          </p>
-        </div>
-
-        {/* 5 Incident Reports Table */}
-        <div className="w-full text-left rounded-2xl border border-rose-200 bg-white overflow-hidden shadow-xs">
-          <div className="bg-rose-100/60 px-4 py-2.5 border-b border-rose-200 flex items-center justify-between">
-            <span className="font-bold text-xs uppercase tracking-wider text-rose-900">
-              Audit Evidence: 5 Incident Reports Recorded
+      <div className="flex min-h-[70vh] items-center justify-center px-4 py-12 animate-in fade-in duration-300">
+        <div className="w-full max-w-xl flex flex-col items-center text-center gap-5 py-10 px-6">
+          {/* Shield + Badge Icon */}
+          <div className="relative flex h-24 w-24 items-center justify-center rounded-full bg-cyan-50/80 ring-8 ring-cyan-50/40">
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.9"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className="h-11 w-11 text-[#0d2366]"
+              aria-hidden="true"
+            >
+              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+              <line x1="12" y1="8" x2="12" y2="12.5" />
+              <circle cx="12" cy="15.5" r="0.6" fill="currentColor" />
+            </svg>
+            <span className="absolute -bottom-0.5 -right-0.5 flex h-7 w-7 items-center justify-center rounded-full bg-[#10b5b5] text-white text-xs font-extrabold shadow-sm">
+              {alertCount}
             </span>
-            <span className="text-[11px] font-mono text-rose-800 font-bold">5 / 5 Limit Exceeded</span>
           </div>
-          <div className="divide-y divide-rose-100">
-            {violationReports.slice(0, 5).map((rep) => (
-              <div key={rep.id} className="p-3.5 flex items-start justify-between gap-3 text-xs">
-                <div className="flex items-start gap-3">
-                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-rose-600 text-white font-bold text-[11px]">
-                    {rep.incidentNumber}
-                  </span>
-                  <div>
-                    <span className="font-bold text-ink block">{rep.description}</span>
-                    <span className="text-ink-muted text-[11px] font-mono">
-                      Event: {rep.eventType} · Source: {rep.source}
-                    </span>
-                  </div>
-                </div>
-                <div className="text-right shrink-0">
-                  <span className="font-mono text-ink-muted text-[11px] block">{rep.timestamp}</span>
-                  <span className="rounded bg-rose-100 text-rose-800 font-bold text-[10px] px-1.5 py-0.5">
-                    {rep.severity}
-                  </span>
-                </div>
-              </div>
-            ))}
+
+          <div className="space-y-2.5">
+            <h1 className="text-2xl sm:text-3xl font-extrabold text-[#0d2366] tracking-tight">
+              Assessment On Hold
+            </h1>
+            <p className="text-slate-600 text-sm sm:text-base max-w-md mx-auto leading-relaxed">
+              Your assessment has been paused due to {alertCount} warning alerts for policy violations. Please contact the
+              recruitment team for further assistance.
+            </p>
           </div>
-        </div>
 
-        <div className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-xs text-rose-900 leading-relaxed text-left w-full">
-          ✉️ A disqualification notice has been dispatched to <strong>{candidateEmail}</strong>. All responses and
-          audit logs have been sealed for compliance verification by the hiring committee.
-        </div>
+          <div className="w-full max-w-md border-t border-slate-200/90 my-1" />
 
-        <div className="flex items-center gap-3 pt-2">
           <Link
             to={`/${tenant.slug}/applications/${candidateId}`}
-            className="rounded-xl bg-ink text-white font-bold px-6 py-3 hover:bg-ink-2 transition-colors shadow-sm no-underline text-sm"
+            className="inline-flex items-center gap-2 rounded-full bg-[#0d2366] hover:bg-[#091a4d] text-white font-semibold px-7 py-3 text-sm shadow-sm no-underline transition-colors"
           >
-            ← Return to Candidate Portal
+            <ChevronLeft size={16} />
+            <span>Return to Portal</span>
           </Link>
         </div>
       </div>

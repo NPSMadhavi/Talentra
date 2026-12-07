@@ -23,6 +23,7 @@ import { generateCandidateAssessmentQuestions } from "../services/ai.service.js"
 import { sendTemplate } from "../services/email.service.js";
 import { storeUpload } from "../services/file.service.js";
 import { interviewToken } from "../services/livekit.service.js";
+import { clearProctoringCache, purgeCandidateFromSharedState } from "./tenant.controller.js";
 import { internalEvent, publishMilestone } from "../services/notification.service.js";
 import { hashPassword } from "../services/password.service.js";
 import { scoreApplication } from "../services/scoring.service.js";
@@ -455,13 +456,15 @@ export const listCandidates = ah(async (req, res) => {
 });
 
 export const deleteCandidate = ah(async (req, res) => {
-  const tenantId = tenantOf(req).id;
+  const tenant = tenantOf(req);
+  const tenantId = tenant.id;
   const candidate = await prisma.candidate.findFirst({
     where: { id: req.params.id, tenantId },
-    select: { id: true, userId: true },
+    select: { id: true, userId: true, user: { select: { email: true } } },
   });
   if (!candidate) throw notFound("candidate");
 
+  let deletedAppIds: string[] = [];
   await prisma.$transaction(async (tx) => {
     const apps = await tx.application.findMany({
       where: {
@@ -471,7 +474,9 @@ export const deleteCandidate = ah(async (req, res) => {
       select: { id: true },
     });
     const appIds = apps.map((a) => a.id);
+    deletedAppIds = appIds;
     if (appIds.length > 0) {
+      await tx.emailLog.deleteMany({ where: { applicationId: { in: appIds } } });
       await tx.notification.deleteMany({ where: { applicationId: { in: appIds } } });
       await tx.proctoringChunk.deleteMany({ where: { attempt: { invite: { applicationId: { in: appIds } } } } });
       await tx.proctoringEvent.deleteMany({ where: { attempt: { invite: { applicationId: { in: appIds } } } } });
@@ -497,10 +502,21 @@ export const deleteCandidate = ah(async (req, res) => {
       tx.admin.count({ where: { userId: candidate.userId } }),
     ]);
     if (otherApps === 0 && adminCount === 0) {
+      await tx.fileObject.deleteMany({ where: { ownerUserId: candidate.userId, tenantId } });
       await tx.session.deleteMany({ where: { userId: candidate.userId } });
       await tx.notification.deleteMany({ where: { userId: candidate.userId } });
+      if (candidate.user?.email) {
+        await tx.emailCode.deleteMany({ where: { email: candidate.user.email } });
+        await tx.linkIntent.deleteMany({ where: { email: candidate.user.email } });
+      }
       await tx.user.deleteMany({ where: { id: candidate.userId } });
     }
+  });
+  clearProctoringCache([...deletedAppIds, candidate.id]);
+  await purgeCandidateFromSharedState(tenant.slug, {
+    appIds: deletedAppIds,
+    candidateId: candidate.id,
+    email: candidate.user?.email,
   });
   res.status(204).end();
 });
@@ -535,8 +551,14 @@ export const listInterviews = ah(async (req, res) => {
 });
 
 export const deleteApplication = ah(async (req, res) => {
+  const tenant = tenantOf(req);
   const application = await tenantApp(req, req.params.id!);
+  const userRecord = await prisma.user.findUnique({
+    where: { id: application.userId },
+    select: { email: true },
+  });
   await prisma.$transaction(async (tx) => {
+    await tx.emailLog.deleteMany({ where: { applicationId: application.id } });
     await tx.notification.deleteMany({ where: { applicationId: application.id } });
     await tx.proctoringChunk.deleteMany({ where: { attempt: { invite: { applicationId: application.id } } } });
     await tx.proctoringEvent.deleteMany({ where: { attempt: { invite: { applicationId: application.id } } } });
@@ -568,10 +590,21 @@ export const deleteApplication = ah(async (req, res) => {
       tx.admin.count({ where: { userId: application.userId } }),
     ]);
     if (otherApps === 0 && adminCount === 0) {
+      await tx.fileObject.deleteMany({ where: { ownerUserId: application.userId, tenantId: application.tenantId } });
       await tx.session.deleteMany({ where: { userId: application.userId } });
       await tx.notification.deleteMany({ where: { userId: application.userId } });
+      if (userRecord?.email) {
+        await tx.emailCode.deleteMany({ where: { email: userRecord.email } });
+        await tx.linkIntent.deleteMany({ where: { email: userRecord.email } });
+      }
       await tx.user.deleteMany({ where: { id: application.userId } });
     }
+  });
+  clearProctoringCache([application.id, application.candidateId || ""]);
+  await purgeCandidateFromSharedState(tenant.slug, {
+    appIds: [application.id],
+    candidateId: application.candidateId || undefined,
+    email: userRecord?.email,
   });
   res.status(204).end();
 });
