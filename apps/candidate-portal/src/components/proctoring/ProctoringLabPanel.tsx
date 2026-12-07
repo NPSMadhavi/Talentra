@@ -39,12 +39,42 @@ export function GazeCalibrationModal({
 }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const [started, setStarted] = useState(false);
+  const activeIdx = Math.max(0, CALIBRATION_PATH.findIndex((p) => p.key === target));
+  const prevIdxRef = useRef(activeIdx);
+  const [travelProgress, setTravelProgress] = useState(1);
 
   useEffect(() => {
     if (!open) {
       setStarted(false);
+      prevIdxRef.current = 0;
+      setTravelProgress(1);
     }
   }, [open]);
+
+  useEffect(() => {
+    if (!open || !started) return;
+    if (activeIdx > prevIdxRef.current) {
+      let rafId = 0;
+      const startTime = performance.now();
+      const durationMs = 1100;
+      setTravelProgress(0);
+
+      const stepFrame = (now: number) => {
+        const raw = Math.min(1, (now - startTime) / durationMs);
+        const eased = raw < 0.5 ? 4 * raw * raw * raw : 1 - Math.pow(-2 * raw + 2, 3) / 2;
+        setTravelProgress(eased);
+        if (raw < 1) {
+          rafId = requestAnimationFrame(stepFrame);
+        } else {
+          prevIdxRef.current = activeIdx;
+        }
+      };
+      rafId = requestAnimationFrame(stepFrame);
+      return () => cancelAnimationFrame(rafId);
+    }
+    prevIdxRef.current = activeIdx;
+    setTravelProgress(1);
+  }, [activeIdx, open, started]);
 
   useEffect(() => {
     if (open && started && videoRef.current && stream) {
@@ -71,7 +101,11 @@ export function GazeCalibrationModal({
 
   if (!open) return null;
 
-  const activeIdx = Math.max(0, CALIBRATION_PATH.findIndex((p) => p.key === target));
+  const isTraveling = travelProgress < 1 && activeIdx > 0;
+  const travelFrom = isTraveling ? CALIBRATION_PATH[activeIdx - 1]! : null;
+  const travelTo = isTraveling ? CALIBRATION_PATH[activeIdx]! : null;
+  const travelerX = travelFrom && travelTo ? travelFrom.x + (travelTo.x - travelFrom.x) * travelProgress : null;
+  const travelerY = travelFrom && travelTo ? travelFrom.y + (travelTo.y - travelFrom.y) * travelProgress : null;
 
   return createPortal(
     <div
@@ -204,21 +238,45 @@ export function GazeCalibrationModal({
           <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="absolute inset-0 w-full h-full pointer-events-none">
             {CALIBRATION_PATH.slice(0, -1).map((from, idx) => {
               const to = CALIBRATION_PATH[idx + 1]!;
-              const isDoneOrActive = idx < activeIdx;
+              const isCompletedSegment = idx < activeIdx - 1 || (idx === activeIdx - 1 && !isTraveling);
+              const isActiveTransition = idx === activeIdx - 1 && isTraveling;
               return (
-                <line
-                  key={`${from.key}-${to.key}`}
-                  x1={from.x}
-                  y1={from.y}
-                  x2={to.x}
-                  y2={to.y}
-                  stroke={isDoneOrActive ? "rgba(52, 211, 153, 0.75)" : "rgba(52, 211, 153, 0.22)"}
-                  strokeWidth={isDoneOrActive ? "0.18" : "0.14"}
-                  strokeDasharray={isDoneOrActive ? undefined : "0.6 0.6"}
-                />
+                <g key={`${from.key}-${to.key}`}>
+                  <line
+                    x1={from.x}
+                    y1={from.y}
+                    x2={to.x}
+                    y2={to.y}
+                    stroke={isCompletedSegment ? "rgba(52, 211, 153, 0.78)" : "rgba(52, 211, 153, 0.2)"}
+                    strokeWidth={isCompletedSegment ? "0.2" : "0.14"}
+                    strokeDasharray={isCompletedSegment ? undefined : "0.6 0.6"}
+                    strokeLinecap="round"
+                  />
+                  {isActiveTransition && travelerX !== null && travelerY !== null && (
+                    <line
+                      x1={from.x}
+                      y1={from.y}
+                      x2={travelerX}
+                      y2={travelerY}
+                      stroke="rgba(52, 211, 153, 0.9)"
+                      strokeWidth="0.24"
+                      strokeLinecap="round"
+                    />
+                  )}
+                </g>
               );
             })}
           </svg>
+
+          {/* Smoothly gliding orb along the path until it touches the next dot */}
+          {isTraveling && travelerX !== null && travelerY !== null && (
+            <span
+              style={{ left: `${travelerX}%`, top: `${travelerY}%` }}
+              className="pointer-events-none absolute z-20 -translate-x-1/2 -translate-y-1/2 flex h-7 w-7 items-center justify-center rounded-full bg-emerald-400/25 ring-2 ring-emerald-400/70 shadow-[0_0_20px_rgba(52,211,153,0.75)]"
+            >
+              <span className="h-3 w-3 rounded-full bg-emerald-300" />
+            </span>
+          )}
 
           {/* Completed, Active, and Upcoming Dots */}
           {CALIBRATION_PATH.map((pt, idx) => {
@@ -227,7 +285,7 @@ export function GazeCalibrationModal({
                 <span
                   key={pt.key}
                   style={{ left: `${pt.x}%`, top: `${pt.y}%` }}
-                  className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 flex h-5 w-5 items-center justify-center rounded-full bg-emerald-400 text-[10px] font-bold text-slate-950 shadow"
+                  className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 flex h-5 w-5 items-center justify-center rounded-full bg-emerald-400 text-[10px] font-bold text-slate-950 shadow transition-transform duration-300"
                 >
                   ✓
                 </span>
@@ -246,10 +304,12 @@ export function GazeCalibrationModal({
               <button
                 key={pt.key}
                 type="button"
-                disabled={sampling}
+                disabled={sampling || isTraveling}
                 onClick={onCaptureDot}
                 style={{ left: `${pt.x}%`, top: `${pt.y}%` }}
-                className="absolute z-10 -translate-x-1/2 -translate-y-1/2 group flex items-center justify-center focus:outline-none disabled:cursor-wait"
+                className={`absolute z-10 -translate-x-1/2 -translate-y-1/2 group flex items-center justify-center focus:outline-none disabled:cursor-wait transition-all duration-300 ${
+                  isTraveling ? "opacity-45 scale-75" : "opacity-100 scale-100"
+                }`}
               >
                 <span
                   className={`relative flex h-12 w-12 items-center justify-center rounded-full border-2 border-emerald-400 transition-transform ${
@@ -259,7 +319,7 @@ export function GazeCalibrationModal({
                   <span className="h-3.5 w-3.5 rounded-full bg-emerald-400" />
                 </span>
                 <span className="absolute top-full mt-1.5 left-1/2 -translate-x-1/2 rounded-full bg-[#1b332c] border border-emerald-500/40 px-3 py-0.5 text-[11px] font-semibold text-emerald-200 shadow whitespace-nowrap">
-                  {sampling ? `Keep looking... ${remainingSec}s` : "Click"}
+                  {isTraveling ? "Follow..." : sampling ? `Keep looking... ${remainingSec}s` : "Click"}
                 </span>
               </button>
             );

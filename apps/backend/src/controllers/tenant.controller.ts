@@ -1236,7 +1236,7 @@ export const recordProctoringTelemetry = ah(async (req, res) => {
         },
         path: `/${currentTenant.slug}/applications/${cId}`,
         subject:
-          "Examination Integrity Disqualification Notice — Brutallyhired",
+          "Examination Integrity Disqualification Notice — Talentra AI",
         heading: "Assessment Terminated: Integrity Policy Violation",
         body: `Dear ${nameTo}, your proctored assessment examination has been terminated because 5 critical integrity and hardware proctoring violations were recorded by BrutalAssessAI™ (including unauthorized window changes, port connections, or secondary display events). In accordance with enterprise examination security protocols, your application has been automatically disqualified.`,
       });

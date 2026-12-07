@@ -113,22 +113,31 @@ export async function sendTemplate(opts: SendOptions): Promise<{ sent: boolean; 
   const html = `<!doctype html>
 <html>
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
-<body style="margin:0;padding:0;background-color:#F2F7FB;font-family:Inter,'Segoe UI',Roboto,Arial,sans-serif;color:#0D2366">
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color:#F2F7FB">
+<body style="margin:0;padding:0;background-color:#EDF5FB;font-family:Inter,'Segoe UI',Roboto,Arial,sans-serif;color:#0D2366">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#EDF5FB" style="background-color:#EDF5FB">
     <tr>
-      <td align="center" style="padding:40px 16px">
-        <table role="presentation" width="580" cellpadding="0" cellspacing="0" style="max-width:580px;width:100%;background-color:#FFFFFF;border-radius:18px;border:1px solid #E2E8F0;box-shadow:0 12px 32px rgba(13,35,102,0.06);overflow:hidden">
+      <td align="center" bgcolor="#EDF5FB" style="background-color:#EDF5FB;padding:40px 16px">
+        <table role="presentation" width="580" cellpadding="0" cellspacing="0" bgcolor="#FFFFFF" style="max-width:580px;width:100%;background-color:#FFFFFF;border-radius:18px;border:1px solid #DCE7F2;box-shadow:0 14px 36px rgba(13,35,102,0.08);overflow:hidden">
           <!-- Brand Header -->
           <tr>
             <td style="padding:22px 32px 18px;border-bottom:1px solid #EEF2F6">
               <table role="presentation" cellpadding="0" cellspacing="0">
                 <tr>
                   <td style="vertical-align:middle;padding-right:10px">
-                    <div style="width:28px;height:28px;border-radius:8px;background:linear-gradient(135deg,#18C5D6 0%,#0D2366 100%);text-align:center;line-height:28px;color:#FFFFFF;font-weight:900;font-size:15px;font-style:italic">T</div>
+                    <table role="presentation" cellpadding="0" cellspacing="0" style="width:28px;height:24px">
+                      <tr>
+                        <td style="height:7px;background:#18C5D6;border-radius:4px 6px 2px 2px;font-size:0;line-height:0">&nbsp;</td>
+                      </tr>
+                      <tr>
+                        <td style="padding-top:2px;padding-left:6px">
+                          <div style="width:8px;height:14px;background:#0D2366;border-radius:2px 2px 5px 2px;font-size:0;line-height:0">&nbsp;</div>
+                        </td>
+                      </tr>
+                    </table>
                   </td>
-                  <td style="vertical-align:middle;font-size:19px;font-weight:800;letter-spacing:-0.02em;color:#0D2366">
+                  <td style="vertical-align:middle;font-size:20px;font-weight:800;letter-spacing:-0.02em;color:#0D2366">
                     ${tenantName === "Talentra AI"
-                      ? `Talentra <span style="color:#14B8C4">AI</span><sup style="font-size:9px;font-weight:700;color:#64748B;margin-left:1px">&trade;</sup>`
+                      ? `Talentra <span style="color:#18C5D6">AI</span><sup style="font-size:9px;font-weight:700;color:#64748B;margin-left:1px">&trade;</sup>`
                       : escapeHtml(tenantName)}
                   </td>
                 </tr>
@@ -136,25 +145,35 @@ export async function sendTemplate(opts: SendOptions): Promise<{ sent: boolean; 
             </td>
           </tr>
 
-          <!-- Status Icon -->
+          <!-- Status Icon with subtle accent rays -->
           <tr>
-            <td align="center" style="padding:32px 32px 14px">
-              <div style="width:64px;height:64px;border-radius:9999px;background-color:${badgeBg};text-align:center;line-height:64px;font-size:28px;font-weight:900;color:${badgeColor};margin:0 auto">
-                ${badgeSymbol}
-              </div>
+            <td align="center" style="padding:32px 32px 12px">
+              <table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 auto">
+                <tr>
+                  <td style="width:22px">&nbsp;</td>
+                  <td align="center" style="vertical-align:middle">
+                    <div style="width:66px;height:66px;border-radius:9999px;background-color:${badgeBg};text-align:center;line-height:66px;font-size:30px;font-weight:900;color:${badgeColor};margin:0 auto">
+                      ${badgeSymbol}
+                    </div>
+                  </td>
+                  <td style="width:22px;vertical-align:top;padding-left:6px;padding-top:4px;font-size:11px;line-height:11px;font-weight:900;color:#18C5D6;text-align:left">
+                    &#x2571;<br>&#x2501;<br>&#x2572;
+                  </td>
+                </tr>
+              </table>
             </td>
           </tr>
 
           <!-- Heading -->
           <tr>
-            <td align="center" style="padding:4px 36px 0;font-size:26px;font-weight:800;color:#0D2366;line-height:1.25;letter-spacing:-0.02em">
+            <td align="center" style="padding:4px 36px 0;font-size:27px;font-weight:800;color:#0D2366;line-height:1.25;letter-spacing:-0.02em">
               ${escapeHtml(heading)}
             </td>
           </tr>
 
           <!-- Body -->
           <tr>
-            <td align="center" style="padding:12px 40px 0;font-size:15px;line-height:1.65;color:#475569">
+            <td align="center" style="padding:12px 44px 0;font-size:15px;line-height:1.65;color:#475569">
               ${formattedBody}
             </td>
           </tr>
@@ -175,7 +194,7 @@ export async function sendTemplate(opts: SendOptions): Promise<{ sent: boolean; 
             url
               ? `<tr>
             <td align="center" style="padding:24px 36px 8px">
-              <a href="${escapeHtml(url)}" style="display:inline-block;background-color:#0D2366;color:#FFFFFF;text-decoration:none;font-weight:600;font-size:14.5px;padding:13px 30px;border-radius:9999px;letter-spacing:0.01em">
+              <a href="${escapeHtml(url)}" style="display:inline-block;background-color:#0D2366;color:#FFFFFF;text-decoration:none;font-weight:600;font-size:14.5px;padding:13px 32px;border-radius:9999px;letter-spacing:0.01em">
                 ${escapeHtml(buttonText)} &nbsp;&rarr;
               </a>
             </td>
@@ -187,7 +206,7 @@ export async function sendTemplate(opts: SendOptions): Promise<{ sent: boolean; 
           <tr>
             <td style="padding:24px 32px 0">
               <div style="border-top:1px solid #EEF2F6;padding:18px 8px 24px;text-align:center;font-size:12px;color:#64748B;line-height:1.5">
-                <span style="display:inline-block;width:16px;height:16px;line-height:16px;border-radius:9999px;background-color:#14B8C4;color:#FFFFFF;font-size:10px;font-weight:800;text-align:center;margin-right:6px;vertical-align:middle">i</span>
+                <span style="display:inline-block;width:16px;height:16px;line-height:16px;border-radius:9999px;background-color:#18C5D6;color:#FFFFFF;font-size:10px;font-weight:800;text-align:center;margin-right:6px;vertical-align:middle">i</span>
                 <span style="vertical-align:middle">${escapeHtml(footerText)}</span>
               </div>
             </td>

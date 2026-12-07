@@ -17,7 +17,7 @@ export function buildIcs(opts: {
   return [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
-    "PRODID:-//Brutallyhired//Candidate Portal//EN",
+    "PRODID:-//Talentra AI//Candidate Portal//EN",
     "METHOD:PUBLISH",
     "BEGIN:VEVENT",
     `UID:${opts.uid}`,
