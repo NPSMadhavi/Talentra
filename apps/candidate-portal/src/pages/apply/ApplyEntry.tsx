@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Navigate, useNavigate, useParams } from "react-router-dom";
+import { ApiError } from "@/lib/api";
 import { useMe, useStartApplication } from "@/api/hooks";
 import { useTenantCtx } from "@/components/layout/TenantContext";
 import { ErrorState, PageLoader } from "@/components/ui/feedback";
@@ -14,6 +15,8 @@ export function ApplyEntry() {
   const me = useMe();
   const start = useStartApplication(tenant.slug);
   const started = useRef(false);
+  const startMutateRef = useRef(start.mutate);
+  startMutateRef.current = start.mutate;
   const [startError, setStartError] = useState<unknown>(null);
   const [retryAttempt, setRetryAttempt] = useState(0);
 
@@ -24,10 +27,10 @@ export function ApplyEntry() {
   }, [jobRef]);
 
   useEffect(() => {
-    if (!me.data || started.current) return;
+    if (!me.data || !jobRef || !tenant.slug || started.current) return;
     started.current = true;
 
-    start.mutate(jobRef, {
+    startMutateRef.current(jobRef, {
       onSuccess: (r) => {
         navigate(
           r.stage === "DRAFT"
@@ -38,7 +41,7 @@ export function ApplyEntry() {
       },
       onError: setStartError,
     });
-  }, [me.data, jobRef, navigate, retryAttempt, start]);
+  }, [me.data?.id, jobRef, navigate, retryAttempt, tenant.slug]);
 
   if (me.isPending) return <PageLoader />;
   if (!me.data) {
@@ -46,6 +49,18 @@ export function ApplyEntry() {
     return <Navigate to={`/signin?${new URLSearchParams({ returnTo })}`} replace />;
   }
   if (startError) {
+    const errCode = startError instanceof ApiError ? startError.code : "";
+    const errStatus = startError instanceof ApiError ? startError.status : 0;
+    if (
+      errStatus === 401 ||
+      errStatus === 403 ||
+      errCode === "email_not_verified" ||
+      errCode === "unauthenticated" ||
+      errCode === "unauthorized"
+    ) {
+      const returnTo = `/apply/${encodeURIComponent(jobRef)}`;
+      return <Navigate to={`/signin?${new URLSearchParams({ returnTo, reauth: "1" })}`} replace />;
+    }
     return (
       <main className="page py-16">
         <ErrorState

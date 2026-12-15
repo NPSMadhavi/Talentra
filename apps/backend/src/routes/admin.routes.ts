@@ -32,6 +32,8 @@ adminRoutes.post("/applications/:id/stage", recruiterOnly, c.changeApplicationSt
 adminRoutes.post("/applications/:id/recruiter", recruiterOnly, c.assignRecruiter);
 adminRoutes.post("/applications/:id/eligibility-override", recruiterOnly, c.overrideEligibility);
 adminRoutes.post("/applications/:id/rescore", recruiterOnly, c.rescoreApplication);
+adminRoutes.post("/applications/:id/reparse-resume", recruiterOnly, c.reparseResume);
+adminRoutes.get("/applications/:id/resume-analysis", c.getResumeAnalysis);
 adminRoutes.get("/assessment-templates", c.listAssessmentTemplates);
 adminRoutes.post("/assessment-templates", recruiterOnly, c.createAssessmentTemplate);
 adminRoutes.post("/applications/:id/assessment-invites", recruiterOnly, c.inviteToAssessment);

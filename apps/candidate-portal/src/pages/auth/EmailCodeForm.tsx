@@ -31,17 +31,49 @@ export function EmailCodeForm({
 
   if (!email) {
     return (
-      <form className="flex flex-col gap-3" onSubmit={emailForm.handleSubmit((v) => send(v.email))} noValidate>
+      <form className="flex flex-col gap-3.5" onSubmit={emailForm.handleSubmit((v) => send(v.email))} noValidate>
         {!fixedEmail && (
           <Field label={t("auth.emailLabel")} htmlFor="email" error={emailForm.formState.errors.email && t("errors.validation_failed")}>
-            <Input id="email" type="email" placeholder="you@example.com" autoComplete="email" inputMode="email" className="min-h-[52px] rounded-[13px]" {...emailForm.register("email")} aria-invalid={!!emailForm.formState.errors.email} />
+            <div className="relative">
+              <Input
+                id="email"
+                type="email"
+                placeholder="you@example.com"
+                autoComplete="email"
+                inputMode="email"
+                className="h-12 !rounded-full border-slate-200 bg-[#F3F4F6] pl-5 pr-11 text-sm text-ink placeholder:text-slate-400 focus:bg-white"
+                {...emailForm.register("email")}
+                aria-invalid={!!emailForm.formState.errors.email}
+              />
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth={1.8}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="pointer-events-none absolute right-4 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500"
+                aria-hidden="true"
+              >
+                <rect width="20" height="16" x="2" y="4" rx="2" />
+                <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" />
+              </svg>
+            </div>
           </Field>
         )}
-        <Button type="submit" size="lg" block loading={request.isPending} className="!rounded-[13px] shadow-[0_8px_16px_rgba(0,126,167,0.2)]">
+        <Button
+          type="submit"
+          size="lg"
+          block
+          loading={request.isPending}
+          className="h-12 !rounded-full !bg-[#0B1F4D] hover:!bg-[#132E6B] !text-white font-semibold shadow-sm"
+        >
           {sendLabel ?? t("auth.sendCode")}
-          {!request.isPending && <span aria-hidden="true">→</span>}
+          {!request.isPending && <span aria-hidden="true" className="ml-1">→</span>}
         </Button>
-        <p className="text-center text-xs leading-relaxed text-ink-muted">{t("auth.codeHint")}</p>
+        <p className="text-center text-[11px] leading-relaxed text-slate-500">
+          We&apos;ll send a 6-digit code to verify it&apos;s you. No password needed.
+        </p>
         <InlineError error={request.error} />
       </form>
     );

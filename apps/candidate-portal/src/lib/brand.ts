@@ -2,10 +2,16 @@
 export function applyBrand(hex: string) {
   const m = /^#?([0-9a-f]{6})$/i.exec(hex);
   if (!m) return;
-  const n = parseInt(m[1]!, 16);
-  const r = (n >> 16) & 255;
-  const g = (n >> 8) & 255;
-  const b = n & 255;
+  let n = parseInt(m[1]!, 16);
+  let r = (n >> 16) & 255;
+  let g = (n >> 8) & 255;
+  let b = n & 255;
+  // Map legacy green tenant colors to Talentra AI cyan-blue (#008EC4)
+  if (g > r + 15 && g > b) {
+    r = 0;
+    g = 142;
+    b = 196;
+  }
   const lin = (c: number) => {
     const s = c / 255;
     return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
@@ -16,5 +22,5 @@ export function applyBrand(hex: string) {
   const vsInk = (luminance + 0.05) / 0.0587;
   const root = document.documentElement.style;
   root.setProperty("--brand", `${r} ${g} ${b}`);
-  root.setProperty("--brand-fg", vsWhite >= vsInk ? "255 255 255" : "14 23 38");
+  root.setProperty("--brand-fg", vsWhite >= vsInk ? "255 255 255" : "11 31 77");
 }

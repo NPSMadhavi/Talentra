@@ -3,7 +3,9 @@
 @tailwind utilities;
 
 :root {
-  --brand: 0 126 167;
+  --brand: 0 142 196;
+  --brand-navy: 11 31 77;
+  --brand-cyan: 0 168 206;
   --brand-fg: 255 255 255;
   --ease: cubic-bezier(.22, 1, .36, 1);
   --spring: cubic-bezier(.34, 1.56, .64, 1);
@@ -72,8 +74,8 @@
 }
 
   .candidate-hero {
-    background: linear-gradient(112deg, #0b1b48 0%, #005b8a 58%, #0099c6 100%);
-    box-shadow: 0 20px 36px -24px rgba(11, 27, 72, .55);
+    background: linear-gradient(112deg, #0b1f4d 0%, #006699 56%, #00a8ce 100%);
+    box-shadow: 0 20px 36px -24px rgba(11, 31, 77, .55);
   }
 
   .candidate-hero::after {

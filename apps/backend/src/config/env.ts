@@ -1,4 +1,20 @@
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { z } from "zod";
+
+// Ensure root .env is loaded even if the process was started without --env-file
+if (!process.env.DATABASE_URL || !process.env.AI_API_KEY) {
+  const __dirname = path.dirname(fileURLToPath(import.meta.url));
+  const rootEnv = path.resolve(__dirname, "../../../../.env");
+  if (fs.existsSync(rootEnv) && typeof process.loadEnvFile === "function") {
+    try {
+      process.loadEnvFile(rootEnv);
+    } catch {
+      // ignore if already loaded or unreadable
+    }
+  }
+}
 
 const bool = z.enum(["true", "false"]).transform((v) => v === "true");
 const optional = z
@@ -16,6 +32,8 @@ const schema = z.object({
   SESSION_SECRET: z.string().min(32, "SESSION_SECRET must be at least 32 characters"),
   SESSION_TTL_DAYS: z.coerce.number().int().min(1).max(90).default(14),
   DATABASE_URL: z.string().min(1),
+  MASTER_DATABASE_URL: optional,
+  POSTGRES_ADMIN_URL: optional,
 
   GOOGLE_CLIENT_ID: optional,
   GOOGLE_CLIENT_SECRET: optional,
@@ -48,9 +66,6 @@ const schema = z.object({
   AI_API_KEY: optional,
   AI_MODEL: optional,
   SCORING_RUBRIC_VERSION: z.string().default("rubric-v1"),
-
-  YOLO_API_URL: optional,
-  YOLO_API_KEY: optional,
 });
 
 const parsed = schema.safeParse(process.env);

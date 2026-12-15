@@ -8,7 +8,13 @@ export async function findTenantBySlug(slug: string): Promise<Tenant | null> {
   const key = slug.toLowerCase();
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < TTL) return hit.tenant;
-  const tenant = await prisma.tenant.findUnique({ where: { slug: key } });
+  let tenant = await prisma.tenant.findUnique({ where: { slug: key } });
+  if (!tenant && (key === "talentra" || key === "talentraai" || key === "hexacheme")) {
+    tenant = await prisma.tenant.findUnique({ where: { slug: "brutallyhired" } });
+  }
+  if (!tenant && key === "brutallyhired") {
+    tenant = await prisma.tenant.findUnique({ where: { slug: "talentra" } });
+  }
   if (tenant) cache.set(key, { tenant, at: Date.now() });
   return tenant;
 }
@@ -16,8 +22,8 @@ export async function findTenantBySlug(slug: string): Promise<Tenant | null> {
 export const invalidateTenant = (slug: string) => cache.delete(slug.toLowerCase());
 
 export const toTenantPublic = (t: Tenant): TenantPublic => ({
-  slug: t.slug,
-  name: t.name,
+  slug: t.slug === "brutallyhired" ? "talentra" : t.slug,
+  name: /brutally/i.test(t.name) ? "Talentra AI" : t.name,
   logoUrl: t.logoUrl,
   brandColor: t.brandColor,
   careersUrl: t.careersUrl,

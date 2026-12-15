@@ -1,14 +1,27 @@
 
+import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { hashApiKey, invalidateApiKeyCache } from "../middlewares/apiKeyAuth.middleware.js";
 import { prisma } from "@verity/db";
 import type { RequestHandler } from "express";
 import { env, aiEnabled } from "../config/env.js";
+import { runObjectDetection } from "../services/proctoring/object-detection.service.js";
 import { jobPublic } from "../serializers/candidate.serializer.js";
 import { callAiJson } from "../services/ai.service.js";
 import { sendTemplate, type TemplateKey } from "../services/email.service.js";
 import { interviewToken } from "../services/livekit.service.js";
 import { toTenantPublic } from "../services/tenant.service.js";
+import {
+  computeJdHash,
+  ensureJobScreeningQuestions,
+  readJobScreeningPolicy,
+  revertQuestionToAi,
+  serializeJobQuestionForUi,
+  toPrismaQuestionType,
+  writeJobScreeningPolicy,
+} from "../services/screeningAi.service.js";
+import { curateJobMcqBank, drawRandomizedCandidateMcqs, generateMcqBank100, getJobMcqBank } from "../services/mcqBank.service.js";
 import { ah, notFound } from "../utils/errors.js";
 import { logger } from "../utils/logger.js";
 import { tenantOf } from "../utils/request.js";
@@ -118,6 +131,8 @@ export const sendNotificationEmail = ah(async (req, res) => {
     customHeading,
     customBody,
     applicationId,
+    attachmentName,
+    attachmentBase64,
   } = req.body;
 
   if (!to) {
@@ -167,6 +182,16 @@ export const sendNotificationEmail = ah(async (req, res) => {
       subject: customSubject,
       heading: customHeading,
       body: customBody,
+      attachments:
+        typeof attachmentBase64 === "string" && attachmentBase64.length > 0
+          ? [
+              {
+                filename: String(attachmentName || "Offer_Letter.pdf"),
+                content: Buffer.from(attachmentBase64, "base64"),
+                contentType: "application/pdf",
+              },
+            ]
+          : undefined,
       throwOnError: true,
     });
 
@@ -355,6 +380,14 @@ export const publishJobDirect = ah(async (req, res) => {
       },
     });
   }
+
+  // Automatically generate or refresh 5 JD-driven AI screening questions & 100->70 Round 1 MCQ bank
+  await ensureJobScreeningQuestions(job.id).catch((err) =>
+    logger.warn({ err, jobId: job.id }, "Auto-generation of screening questions on job publish skipped"),
+  );
+  void generateMcqBank100(tenant.slug, job.id, 70, 30).catch((err) =>
+    logger.warn({ err, jobId: job.id }, "Auto-generation of Round 1 MCQ bank on job publish skipped"),
+  );
 
   res.json({
     ok: true,
@@ -1346,50 +1379,29 @@ export const detectProctoringObjects = ah(async (req, res) => {
     return res.status(400).json({ ok: false, fallback: true, detections: [], error: "imageBase64 is required" });
   }
 
-  if (!env.YOLO_API_URL) {
-    return res.json({ ok: false, fallback: true, detections: [], error: "YOLO_API_URL not configured" });
-  }
-
   const cleanBase64 = imageBase64.replace(/^data:image\/\w+;base64,/, "");
   const imageBuffer = Buffer.from(cleanBase64, "base64");
-  const baseUrl = env.YOLO_API_URL.replace(/\/+$/, "");
-  const apiKey = env.YOLO_API_KEY;
 
-  const candidates = resolvedYoloConfig
-    ? [resolvedYoloConfig]
-    : [
-        { url: `${baseUrl}/detect`, mode: "multipart_file" as const },
-        { url: `${baseUrl}/predict`, mode: "multipart_file" as const },
-        { url: `${baseUrl}/detect`, mode: "multipart_image" as const },
-        { url: `${baseUrl}/detect`, mode: "json" as const },
-        { url: `${baseUrl}/yolo/detect`, mode: "multipart_file" as const },
-        { url: `${baseUrl}/api/detect`, mode: "multipart_file" as const },
-      ];
-
-  let lastError = "YOLO endpoint unreachable";
-  for (const candidate of candidates) {
+  if (env.AI_BASE_URL) {
     try {
-      const response = await callYoloEndpoint(candidate.url, candidate.mode, imageBuffer, cleanBase64, apiKey);
-      if (response.ok) {
-        const json = await response.json();
-        resolvedYoloConfig = candidate;
+      const rfRes = await runObjectDetection(imageBuffer, 0.3, "client-vision-detect");
+      if (rfRes) {
         return res.json({
           ok: true,
-          provider: "yolo",
-          detections: normalizeYoloResponse(json),
+          provider: "rfdetr-small",
+          detections: rfRes.objects.map((o) => ({
+            label: o.label,
+            confidence: o.confidence,
+            bbox: o.bbox,
+          })),
         });
       }
-      lastError = `HTTP ${response.status} from ${candidate.url}`;
-      if (response.status === 401 || response.status === 403) {
-        break;
-      }
-    } catch (err: any) {
-      lastError = err?.message || "YOLO request failed";
+    } catch {
+      // fall back to local detector
     }
   }
 
-  resolvedYoloConfig = null;
-  return res.json({ ok: false, fallback: true, detections: [], error: lastError });
+  return res.json({ ok: false, fallback: true, detections: [], error: "No remote object detector available" });
 });
 
 export function clearProctoringCache(ids: string[]): void {
@@ -2508,4 +2520,345 @@ export const saveSharedAdminState = ah(async (req, res) => {
     logger.warn({ e }, "Failed saving shared admin state");
   }
   return res.json({ ok: true, data: merged });
+});
+
+// ============================================================================
+// TENANT API KEY MANAGEMENT & EXTERNAL CAREER SITE SYNC
+// ============================================================================
+
+export const listTenantApiKeys = ah(async (req, res) => {
+  const tenant = tenantOf(req);
+  const keys = await prisma.tenantApiKey.findMany({
+    where: { tenantId: tenant.id },
+    select: {
+      id: true,
+      name: true,
+      keyPrefix: true,
+      scopes: true,
+      allowedOrigins: true,
+      isActive: true,
+      lastUsedAt: true,
+      createdAt: true,
+      revokedAt: true,
+    },
+    orderBy: { createdAt: "desc" },
+  });
+  res.json({ ok: true, keys });
+});
+
+export const createTenantApiKey = ah(async (req, res) => {
+  const tenant = tenantOf(req);
+  const name = String(req.body?.name || "Career Site Integration").trim();
+  const allowedOrigins = Array.isArray(req.body?.allowedOrigins)
+    ? req.body.allowedOrigins.map((o: unknown) => String(o).trim()).filter(Boolean)
+    : [];
+
+  const randomHex = crypto.randomBytes(16).toString("hex");
+  const rawKey = `bh_live_${randomHex}`;
+  const keyPrefix = rawKey.slice(0, 15);
+  const keyHash = hashApiKey(rawKey);
+
+  const record = await prisma.tenantApiKey.create({
+    data: {
+      tenantId: tenant.id,
+      name,
+      keyPrefix,
+      keyHash,
+      scopes: ["careers:read", "careers:apply"],
+      allowedOrigins,
+      isActive: true,
+    },
+    select: {
+      id: true,
+      name: true,
+      keyPrefix: true,
+      scopes: true,
+      allowedOrigins: true,
+      isActive: true,
+      lastUsedAt: true,
+      createdAt: true,
+      revokedAt: true,
+    },
+  });
+
+  // Raw key is returned ONCE upon creation
+  res.status(201).json({ ok: true, apiKey: rawKey, record });
+});
+
+export const revokeTenantApiKey = ah(async (req, res) => {
+  const tenant = tenantOf(req);
+  const key = await prisma.tenantApiKey.findFirst({
+    where: { id: req.params.id, tenantId: tenant.id },
+  });
+  if (!key) throw notFound("apiKey");
+
+  await prisma.tenantApiKey.update({
+    where: { id: key.id },
+    data: { isActive: false, revokedAt: new Date() },
+  });
+  invalidateApiKeyCache(key.keyHash);
+  res.json({ ok: true });
+});
+
+export const updateTenantApiKeyOrigins = ah(async (req, res) => {
+  const tenant = tenantOf(req);
+  const key = await prisma.tenantApiKey.findFirst({
+    where: { id: req.params.id, tenantId: tenant.id },
+  });
+  if (!key) throw notFound("apiKey");
+
+  const allowedOrigins = Array.isArray(req.body?.allowedOrigins)
+    ? req.body.allowedOrigins.map((o: unknown) => String(o).trim()).filter(Boolean)
+    : [];
+
+  const updated = await prisma.tenantApiKey.update({
+    where: { id: key.id },
+    data: { allowedOrigins },
+    select: {
+      id: true,
+      name: true,
+      keyPrefix: true,
+      scopes: true,
+      allowedOrigins: true,
+      isActive: true,
+      lastUsedAt: true,
+      createdAt: true,
+      revokedAt: true,
+    },
+  });
+  invalidateApiKeyCache(key.keyHash);
+  res.json({ ok: true, record: updated });
+});
+
+export const toggleJobExternalPublish = ah(async (req, res) => {
+  const tenant = tenantOf(req);
+  const jobId = String(req.params.id || "");
+  const job = await prisma.job.findFirst({
+    where: { id: jobId, tenantId: tenant.id },
+  });
+  if (!job) throw notFound("job");
+
+  const nextPublished =
+    typeof req.body?.publish === "boolean"
+      ? req.body.publish
+      : !(job.status === "OPEN" && job.isExternallyPublished);
+
+  const updated = await prisma.job.update({
+    where: { id: job.id },
+    data: {
+      status: nextPublished ? "OPEN" : "CLOSED",
+      isExternallyPublished: nextPublished,
+      publishedAt: nextPublished ? new Date() : null,
+    },
+  });
+  res.json({ ok: true, job: updated });
+});
+
+// ── AI-First Screening Questions & Policy (Talentra Score) ───────────────────
+
+export const getJobScreeningQuestions = ah(async (req, res) => {
+  const tenant = tenantOf(req);
+  const jobId = String(req.params.jobId || "");
+  const job = await prisma.job.findFirst({ where: { id: jobId, tenantId: tenant.id } });
+  if (!job) throw notFound("job");
+
+  const questions = await ensureJobScreeningQuestions(job.id);
+  const policy = await readJobScreeningPolicy(tenant.slug, job.id, job.title);
+
+  res.json({
+    ok: true,
+    jobId: job.id,
+    questions: questions.map(serializeJobQuestionForUi),
+    policy,
+  });
+});
+
+export const saveJobScreeningQuestions = ah(async (req, res) => {
+  const tenant = tenantOf(req);
+  const jobId = String(req.params.jobId || "");
+  const job = await prisma.job.findFirst({
+    where: { id: jobId, tenantId: tenant.id },
+    include: { questions: { orderBy: { order: "asc" } } },
+  });
+  if (!job) throw notFound("job");
+
+  const incoming: any[] = Array.isArray(req.body?.questions) ? req.body.questions : [];
+  const policy = req.body?.policy;
+  const currentHash = computeJdHash(job);
+  const existingMap = new Map(job.questions.map((q) => [q.id, q]));
+
+  await prisma.$transaction(async (tx) => {
+    const keptIds = new Set<string>();
+
+    for (let idx = 0; idx < incoming.length; idx++) {
+      const q = incoming[idx];
+      const existing = q?.id ? existingMap.get(String(q.id)) : undefined;
+      const prismaType = toPrismaQuestionType(q?.type);
+      const options = Array.isArray(q?.options) ? q.options.map(String) : [];
+      const points = Number(q?.points) > 0 ? Math.round(Number(q.points)) : 20;
+
+      if (existing) {
+        keptIds.add(existing.id);
+        const changed =
+          existing.prompt !== String(q.prompt || "").trim() ||
+          existing.type !== prismaType ||
+          JSON.stringify(existing.options || []) !== JSON.stringify(options) ||
+          (existing.points ?? 20) !== points ||
+          (existing.expectedAnswer || "") !== String(q.expectedAnswer || "") ||
+          (existing.correctOptionIndex ?? null) !== (typeof q.correctOptionIndex === "number" ? q.correctOptionIndex : null) ||
+          existing.required !== (q.required !== false) ||
+          (existing.category || "") !== String(q.category || "");
+
+        const nextManual = Boolean(q.isManuallyEdited) || changed;
+        await tx.jobQuestion.update({
+          where: { id: existing.id },
+          data: {
+            prompt: String(q.prompt || existing.prompt).trim(),
+            helpText: q.placeholder ? String(q.placeholder) : null,
+            type: prismaType,
+            options,
+            required: q.required !== false,
+            order: idx,
+            category: q.category ? String(q.category) : existing.category,
+            points,
+            expectedAnswer: q.expectedAnswer !== undefined ? String(q.expectedAnswer) : existing.expectedAnswer,
+            correctOptionIndex: typeof q.correctOptionIndex === "number" ? q.correctOptionIndex : null,
+            placeholder: q.placeholder ? String(q.placeholder) : null,
+            maxExpectedValue: typeof q.maxExpectedValue === "number" ? q.maxExpectedValue : null,
+            isAiGenerated: nextManual ? existing.isAiGenerated : true,
+            isManuallyEdited: nextManual,
+            jdSnapshotHash: existing.jdSnapshotHash || currentHash,
+          },
+        });
+      } else {
+        const created = await tx.jobQuestion.create({
+          data: {
+            jobId: job.id,
+            prompt: String(q.prompt || "Custom screening question").trim(),
+            helpText: q.placeholder ? String(q.placeholder) : null,
+            type: prismaType,
+            options,
+            required: q.required !== false,
+            order: idx,
+            category: q.category ? String(q.category) : "Custom",
+            points,
+            expectedAnswer: q.expectedAnswer ? String(q.expectedAnswer) : null,
+            correctOptionIndex: typeof q.correctOptionIndex === "number" ? q.correctOptionIndex : null,
+            placeholder: q.placeholder ? String(q.placeholder) : null,
+            maxExpectedValue: typeof q.maxExpectedValue === "number" ? q.maxExpectedValue : null,
+            isAiGenerated: false,
+            isManuallyEdited: true,
+            jdSnapshotHash: currentHash,
+          },
+        });
+        keptIds.add(created.id);
+      }
+    }
+
+    // Delete removed questions (only if not answered by candidates, or delete safely via cascade)
+    for (const old of job.questions) {
+      if (!keptIds.has(old.id)) {
+        await tx.jobQuestion.delete({ where: { id: old.id } }).catch(() => undefined);
+      }
+    }
+  });
+
+  if (policy && typeof policy === "object") {
+    await writeJobScreeningPolicy(tenant.slug, job.id, { ...policy, jobTitle: job.title });
+  }
+
+  const saved = await prisma.jobQuestion.findMany({ where: { jobId: job.id }, orderBy: { order: "asc" } });
+  res.json({ ok: true, questions: saved.map(serializeJobQuestionForUi) });
+});
+
+export const regenerateJobScreeningQuestions = ah(async (req, res) => {
+  const tenant = tenantOf(req);
+  const jobId = String(req.params.jobId || "");
+  const job = await prisma.job.findFirst({ where: { id: jobId, tenantId: tenant.id } });
+  if (!job) throw notFound("job");
+
+  const preserveManual = Boolean(req.body?.preserveManual);
+  const questions = await ensureJobScreeningQuestions(job.id, { forceAll: true, preserveManual });
+  res.json({ ok: true, questions: questions.map(serializeJobQuestionForUi) });
+});
+
+export const revertJobScreeningQuestion = ah(async (req, res) => {
+  const tenant = tenantOf(req);
+  const jobId = String(req.params.jobId || "");
+  const questionId = String(req.params.questionId || "");
+  const job = await prisma.job.findFirst({ where: { id: jobId, tenantId: tenant.id } });
+  if (!job) throw notFound("job");
+
+  const questions = await revertQuestionToAi(job.id, questionId);
+  res.json({ ok: true, questions: questions.map(serializeJobQuestionForUi) });
+});
+
+// ── Round 1 MCQ Bank (100 Generated -> 60/70 Curated -> Randomised 20/30) ──
+
+export const getJobMcqBankHandler = ah(async (req, res) => {
+  const tenant = tenantOf(req);
+  const jobId = String(req.params.jobId || "");
+  const job = await prisma.job.findFirst({ where: { id: jobId, tenantId: tenant.id } });
+  if (!job) throw notFound("job");
+
+  let bank = await getJobMcqBank(tenant.slug, job.id);
+  const hasPlaceholderText =
+    bank?.questions?.some((q) => /Question #\d+ for /i.test(q.prompt)) ?? false;
+
+  if (!bank || bank.questions.length < 100 || hasPlaceholderText) {
+    bank = await generateMcqBank100(tenant.slug, job.id, 70, bank?.candidateDrawCount || 30);
+  }
+  res.json({ ok: true, bank });
+});
+
+export const drawJobMcqBankHandler = ah(async (req, res) => {
+  const tenant = tenantOf(req);
+  const jobId = String(req.params.jobId || "");
+  const job = await prisma.job.findFirst({ where: { id: jobId, tenantId: tenant.id } });
+  if (!job) throw notFound("job");
+
+  let bank = await getJobMcqBank(tenant.slug, job.id);
+  if (!bank || bank.questions.length < 70) {
+    bank = await generateMcqBank100(tenant.slug, job.id, 70, bank?.candidateDrawCount || 30);
+  }
+
+  const countParam = Number(req.query.count);
+  const overrideCount = Number.isFinite(countParam) && countParam > 0 ? countParam : undefined;
+  const questions = (await drawRandomizedCandidateMcqs(tenant.slug, job.id, overrideCount)) || [];
+
+  res.json({
+    ok: true,
+    questions,
+    candidateDrawCount: overrideCount ?? bank.candidateDrawCount ?? 30,
+    durationMinutes: bank.durationMinutes ?? 60,
+  });
+});
+
+export const generateJobMcqBankHandler = ah(async (req, res) => {
+  const tenant = tenantOf(req);
+  const jobId = String(req.params.jobId || "");
+  const job = await prisma.job.findFirst({ where: { id: jobId, tenantId: tenant.id } });
+  if (!job) throw notFound("job");
+
+  const curatedTargetCount = typeof req.body?.curatedTargetCount === "number" && req.body.curatedTargetCount > 0 ? req.body.curatedTargetCount : 70;
+  const candidateDrawCount = typeof req.body?.candidateDrawCount === "number" && req.body.candidateDrawCount > 0 ? req.body.candidateDrawCount : 30;
+  const bank = await generateMcqBank100(tenant.slug, job.id, curatedTargetCount, candidateDrawCount);
+  res.json({ ok: true, bank });
+});
+
+export const curateJobMcqBankHandler = ah(async (req, res) => {
+  const tenant = tenantOf(req);
+  const jobId = String(req.params.jobId || "");
+  const job = await prisma.job.findFirst({ where: { id: jobId, tenantId: tenant.id } });
+  if (!job) throw notFound("job");
+
+  const bank = await curateJobMcqBank(tenant.slug, job.id, {
+    selectedIds: Array.isArray(req.body?.selectedIds) ? req.body.selectedIds.map(String) : undefined,
+    curatedTargetCount: typeof req.body?.curatedTargetCount === "number" ? req.body.curatedTargetCount : 70,
+    candidateDrawCount: typeof req.body?.candidateDrawCount === "number" ? req.body.candidateDrawCount : 30,
+    durationMinutes: typeof req.body?.durationMinutes === "number" ? req.body.durationMinutes : undefined,
+    confirmed: typeof req.body?.confirmed === "boolean" ? req.body.confirmed : true,
+    questions: Array.isArray(req.body?.questions) ? req.body.questions : undefined,
+  });
+  res.json({ ok: true, bank });
 });

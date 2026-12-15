@@ -8,6 +8,8 @@ import { logger } from "../utils/logger.js";
 import { callAiJson, generateCandidateAssessmentQuestions } from "./ai.service.js";
 import { sendTrackedTemplate } from "./email.service.js";
 import { internalEvent, publishMilestone } from "./notification.service.js";
+import { evaluateScreeningAnswersWithAi, readJobScreeningPolicy, type PerQuestionEvaluation } from "./screeningAi.service.js";
+import { drawRandomizedCandidateMcqs, getJobMcqBank } from "./mcqBank.service.js";
 
 function getTenantSlotsFilePath(tenantSlug: string) {
   const safe = tenantSlug.replace(/[^a-zA-Z0-9_-]/g, "_");
@@ -87,168 +89,49 @@ export interface ScreeningEvaluationResult {
 export async function evaluateScreeningAndAutomate(
   applicationId: string,
   answers: ScreeningAnswerInput[],
-  screeningThreshold = 70,
+  screeningThreshold?: number,
 ): Promise<{
-  evaluation: ScreeningEvaluationResult;
+  evaluation: ScreeningEvaluationResult & { perQuestionEvaluations?: PerQuestionEvaluation[] };
   assessmentUrl?: string;
 }> {
   const app = await prisma.application.findUniqueOrThrow({
     where: { id: applicationId },
-    include: { user: true, job: true, tenant: true },
+    include: {
+      user: true,
+      job: { include: { questions: { orderBy: { order: "asc" } } } },
+      tenant: true,
+    },
   });
 
-  // 1. Deterministic validation rules (hardFlags catch invalid/negative/over-budget inputs; MCQs score points toward cutoff)
-  const hardFlags: string[] = [];
-  let totalPts = 0;
-  let earnedPts = 0;
+  const jobPolicy = await readJobScreeningPolicy(app.tenant.slug, app.jobId, app.job.title);
+  const effectiveThreshold =
+    typeof screeningThreshold === "number" && screeningThreshold > 0
+      ? screeningThreshold
+      : jobPolicy.screeningScoreThreshold || 70;
 
-  for (const a of answers) {
-    const pts = Number(a.points) || 20;
-    totalPts += pts;
-    const ans = String(a.answer || "").trim();
-    const promptLower = (a.prompt || "").toLowerCase();
+  const summaryParsed = resumeSummarySchema.safeParse(app.resumeSummary ?? {});
+  const aiEval = await evaluateScreeningAnswersWithAi({
+    job: app.job,
+    questions: app.job.questions,
+    answers,
+    resumeSkills: summaryParsed.success ? summaryParsed.data.skills : [],
+    resumeExperience: summaryParsed.success ? summaryParsed.data.totalExperience : null,
+    screeningThreshold: effectiveThreshold,
+  });
 
-    if (!ans || ans === "—") {
-      hardFlags.push(`Missing answer for "${a.prompt}"`);
-      continue;
-    }
+  const aiDecision = aiEval.decision;
+  const aiScore = aiEval.score;
+  const aiReason = aiEval.reason;
+  const flaggedItems = aiEval.flaggedItems;
+  const belowThreshold = aiScore < effectiveThreshold;
 
-    // Compensation / CTC sanity checks
-    if (promptLower.includes("ctc") || promptLower.includes("salary") || promptLower.includes("compensation")) {
-      const numMatch = ans.match(/-?\d+(?:\.\d+)?/);
-      if (!numMatch) {
-        hardFlags.push(`Invalid numeric format for "${a.prompt}": "${ans}"`);
-        continue;
-      }
-      const val = parseFloat(numMatch[0]);
-      if (val < 0) {
-        hardFlags.push(`Invalid negative compensation value (${val}) entered for "${a.prompt}".`);
-        continue;
-      }
-      if (val === 0 && promptLower.includes("expected")) {
-        hardFlags.push(`Expected compensation cannot be 0.`);
-        continue;
-      }
-      if (typeof (a as any).maxExpectedValue === "number" && (a as any).maxExpectedValue > 0 && val > (a as any).maxExpectedValue) {
-        hardFlags.push(
-          `Expected compensation (${val}) exceeds the configured maximum budget (${(a as any).maxExpectedValue}).`,
-        );
-        continue;
-      }
-    }
-
-    // MCQ / YES_NO check — award points if matched; do not hard-flag unless negative location feasibility
-    if ((a.type === "MCQ" || a.type === "YES_NO") && typeof a.correctOptionIndex === "number") {
-      const opts = a.type === "YES_NO" && (!a.options || a.options.length === 0) ? ["Yes", "No"] : (a.options || []);
-      const idx = opts.findIndex((o) => o === ans);
-      if (idx === a.correctOptionIndex) {
-        earnedPts += pts;
-      } else if (promptLower.includes("comfortable") && ans.toLowerCase().startsWith("no")) {
-        hardFlags.push(`Candidate is not comfortable with job location/schedule requirements.`);
-      }
-      continue;
-    }
-
-    // Negative location/availability response check
-    if (promptLower.includes("comfortable") && ans.toLowerCase().startsWith("no")) {
-      hardFlags.push(`Candidate is not comfortable with job location/schedule requirements.`);
-      continue;
-    }
-
-    earnedPts += pts;
-  }
-
-  const deterministicScore = totalPts > 0 ? Math.round((earnedPts / totalPts) * 100) : 100;
-  const belowThreshold = deterministicScore < screeningThreshold;
-  const deterministicFlags = [...hardFlags];
-  if (belowThreshold && deterministicFlags.length === 0) {
-    deterministicFlags.push(`Screening score (${deterministicScore}/100) did not meet the required threshold (${screeningThreshold}/100).`);
-  }
-
-  // 2. Call LLM only for open-ended answers if needed
-  let aiDecision: "SHORTLISTED" | "ON_HOLD" = hardFlags.length > 0 || belowThreshold ? "ON_HOLD" : "SHORTLISTED";
-  let aiScore = deterministicScore;
-  let aiReason =
-    deterministicFlags.length > 0
-      ? `Placed on hold automatically: ${deterministicFlags.join(" ")}`
-      : `Candidate passed all screening criteria (${deterministicScore}/100) and matches ${app.job.title} requirements.`;
-  let flaggedItems = [...deterministicFlags];
-  let evaluatedModel = "deterministic-validator";
-
-  const hasOpenEndedAnswers = answers.some(
-    (a) => a.type !== "MCQ" && a.type !== "YES_NO" && typeof a.correctOptionIndex !== "number" &&
-      !(a.prompt || "").toLowerCase().includes("ctc") &&
-      !(a.prompt || "").toLowerCase().includes("salary") &&
-      !(a.prompt || "").toLowerCase().includes("compensation") &&
-      !(a.prompt || "").toLowerCase().includes("notice") &&
-      !(a.prompt || "").toLowerCase().includes("experience") &&
-      !(a.prompt || "").toLowerCase().includes("comfortable")
-  );
-
-  if (aiEnabled && env.AI_BASE_URL && hasOpenEndedAnswers) {
-    try {
-      const summaryParsed = resumeSummarySchema.safeParse(app.resumeSummary ?? {});
-      const qaText = answers.map((a, i) => `${i + 1}. Q: ${a.prompt}\n   A: ${a.answer}`).join("\n");
-      const prompt = `You are an automated HR Screening Evaluator for Brutallyhired.
-Evaluate this candidate's screening answers against the Job Role and Resume.
-Check strictly for:
-- Invalid, negative, or nonsensical values (e.g. negative Expected CTC like -30, unrealistic numbers, missing info)
-- Role suitability (experience, notice period, location comfort, compensation alignment)
-
-Job Title: ${app.job.title}
-Job Description: ${(app.job.summary || "").slice(0, 1200)}
-Candidate Skills: ${summaryParsed.success ? summaryParsed.data.skills.join(", ") : "N/A"}
-Candidate Experience: ${summaryParsed.success ? summaryParsed.data.totalExperience || "N/A" : "N/A"}
-
-Screening Q&A:
-${qaText}
-
-Deterministic Pre-Checks Flagged: ${deterministicFlags.length > 0 ? deterministicFlags.join("; ") : "None"}
-
-Respond ONLY with valid JSON:
-{
-  "decision": "SHORTLISTED" or "ON_HOLD",
-  "score": 0 to 100 integer,
-  "reason": "Clear 1-2 sentence explanation for HR and candidate (especially explaining why ON_HOLD if answers are invalid or unsuitable)",
-  "flaggedItems": ["list of specific problematic answers if any"]
-}`;
-
-      const parsed = await callAiJson<any>({
-        message: prompt,
-        systemPrompt: "You are a strict HR Screening Validator. Output ONLY valid JSON.",
-        temperature: 0,
-        timeoutMs: 4_500,
-      });
-
-      if (parsed && (parsed.decision === "SHORTLISTED" || parsed.decision === "ON_HOLD")) {
-        evaluatedModel = env.AI_MODEL || "qwen3.5:9b";
-        aiScore = typeof parsed.score === "number" ? Math.max(0, Math.min(100, Math.round(parsed.score))) : deterministicScore;
-        aiReason = String(parsed.reason || aiReason).trim();
-        if (Array.isArray(parsed.flaggedItems)) {
-          flaggedItems = Array.from(new Set([...deterministicFlags, ...parsed.flaggedItems.map(String)]));
-        }
-        // Hard safety guard: never shortlist if deterministic validation flagged invalid/negative inputs
-        if (deterministicFlags.length > 0) {
-          aiDecision = "ON_HOLD";
-          aiScore = Math.min(aiScore, deterministicScore);
-          if (!aiReason.toLowerCase().includes("hold") && !aiReason.toLowerCase().includes("invalid") && !aiReason.toLowerCase().includes("negative")) {
-            aiReason = `${deterministicFlags.join(" ")} ${aiReason}`.trim();
-          }
-        } else {
-          aiDecision = parsed.decision;
-        }
-      }
-    } catch (err) {
-      logger.warn({ err, applicationId }, "Screening AI evaluation fell back to deterministic validator");
-    }
-  }
-
-  const evaluation: ScreeningEvaluationResult = {
+  const evaluation = {
     decision: aiDecision,
     score: aiScore,
     reason: aiReason,
     flaggedItems,
-    evaluatedModel,
+    evaluatedModel: aiEval.evaluatedModel,
+    perQuestionEvaluations: aiEval.perQuestionEvaluations,
   };
 
   const ctcCapExceeded = answers.some((a: any) => {
@@ -611,12 +494,37 @@ export async function ensureRound1QuestionsGenerated(inviteId: string, count = 3
     where: { id: inviteId },
     include: {
       template: { include: { questions: true } },
-      application: { include: { user: true, job: true } },
+      application: { include: { user: true, job: true, tenant: true } },
     },
   });
   if (!invite || invite.template.questions.length > 0) return;
 
   const app = invite.application;
+
+  // Prefer randomized draw (N) from the job's 70 selected MCQ bank + configured duration
+  const bankConfig = await getJobMcqBank(app.tenant.slug, app.jobId).catch(() => null);
+  const bankDraw = await drawRandomizedCandidateMcqs(app.tenant.slug, app.jobId).catch(() => null);
+  if (bankDraw && bankDraw.length > 0) {
+    await prisma.assessmentTemplate.update({
+      where: { id: invite.templateId },
+      data: {
+        title: `Round 1: ${app.job.title} Technical Assessment`,
+        durationMinutes: bankConfig?.durationMinutes || invite.template.durationMinutes || 60,
+        topics: Array.from(new Set(bankDraw.map((q) => q.category))).slice(0, 8),
+        questions: {
+          create: bankDraw.map((q, idx) => ({
+            order: idx + 1,
+            type: "SINGLE_CHOICE",
+            prompt: q.prompt,
+            options: q.options,
+            correct: [q.correctOptionIndex],
+            points: q.points || 10,
+          })),
+        },
+      },
+    });
+    return;
+  }
   const summaryParsed = resumeSummarySchema.safeParse(app.resumeSummary ?? {});
   const generated = await generateCandidateAssessmentQuestions({
     jobTitle: app.job.title,
@@ -741,7 +649,7 @@ export async function onRound1SubmittedAuto(attemptId: string) {
     const holdReason = `Round 1 technical assessment score (${attempt.autoScore}%) was below the ${threshold}% threshold.`;
     await prisma.application.update({
       where: { id: app.id },
-      data: { stage: "ON_HOLD", holdReason },
+      data: { stage: "IN_REVIEW", holdReason },
     });
     await internalEvent(app.id, "on_hold", { reason: holdReason, score: attempt.autoScore }, app.userId);
     void sendTrackedTemplate({

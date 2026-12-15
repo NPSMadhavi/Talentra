@@ -3,44 +3,26 @@
  * Runs in an isolated OS process with its own PID, memory space, and event loop.
  * Communicates with the Express API master process over Node.js IPC channels.
  *
- * Hardware Acceleration via DirectML (DirectX 12 on NVIDIA RTX 3050):
- * - Discovers and validates the exact DirectML deviceId via Windows DXGI 1.1/1.6 hardware enumeration.
- * - Hardware Identity Verification:
- *   * NVIDIA Vendor ID: 0x10DE (GeForce RTX 3050 Laptop GPU)
- *   * Intel Vendor ID:  0x8086 (UHD Graphics)
- *   * Zero latency heuristics. Zero hardcoded adapter names.
- * - Prevents silent usage of Intel integrated graphics.
- * - Rejects non-NVIDIA DirectML adapters and fails visibly if NVIDIA GPU is unavailable.
- * - Provides graceful, non-crashing fallback to CPUExecutionProvider ('cpu') with DEGRADED status.
- * - Implements Adaptive Inference Scheduling:
- *   * Video ingestion runs independently at 30 FPS.
- *   * Bounded frame queue (depth <= 5) drops stale frames under backpressure.
- *   * Face presence and tracking run on sampled keyframes (10 FPS).
- *   * Face embedding (SFace 128-D) is scheduled adaptively: periodic (1.5s) or on significant bbox shift (>20%).
- *   * Presentation Attack Detection (PAD) using MiniFASNet V2 and algorithmic FFT/temporal analysis.
+ * Inference runs on the Remote NVIDIA CUDA GPU Gateway (`AI_BASE_URL` + `AI_API_KEY`):
+ * - Object & Multi-Person Detection: `rfdetr-small`
+ * - Face Presence & Verification: `/api/v1/face/detect` + `/api/v1/face/compare` (512-D `buffalo_l`)
+ * - Gaze, Head Pose, EAR & MAR: `face-landmarker`
+ * - Upper-Body Visibility & 25% Framing: derived from `rfdetr-small` person box + face geometry
  */
 
-import fs from "node:fs";
-import path from "node:path";
 import { loadImage } from "canvas";
-import * as ortModule from "onnxruntime-node";
-const ort = (ortModule as any).default || ortModule;
 
-import { discoverHardwareGpuAdapters, type DxgiHardwareDiscoveryResult } from "./gpu-dxgi.service.js";
 import { processFaceTracking, type BoundingBox } from "./face-detection.service.js";
 import { generateFaceEmbedding, evaluateIdentityMatch } from "./face-embedding.service.js";
 import { evaluateLiveness } from "./liveness.service.js";
 import {
   initializeOnnxPipeline,
   processLiveCandidateFrame,
-  directMlLock,
-  getPipelineStatus,
-  computeCosineSimilarity,
 } from "./onnx-pipeline.service.js";
-import { initFaceMeshPipeline, runFaceMeshInference, type CalibrationOffset } from "./face-mesh.service.js";
-import { initObjectDetectionPipeline, runObjectDetection } from "./object-detection.service.js";
+import { initFaceMeshPipeline, runFaceMeshInference, isFaceMeshReady, type CalibrationOffset } from "./face-mesh.service.js";
+import { initObjectDetectionPipeline, runObjectDetection, isObjectDetectionReady } from "./object-detection.service.js";
 import { evaluateSecondaryPerson } from "./person-tracking.service.js";
-import { initBodyPosePipeline, detectUpperBodyPose } from "./body-pose.service.js";
+import { initBodyPosePipeline, evaluateUpperBodyFromPersonBoxes, isBodyPoseReady } from "./body-pose.service.js";
 import { checkFrameIntegrity } from "./integrity-audio.service.js";
 import { processIncidentSignals, type IncidentSignal } from "./incident-engine.service.js";
 import { evaluateCompositeRisk } from "./risk-scoring.service.js";
@@ -54,7 +36,7 @@ const identityMismatchSince = new Map<string, number>();
 export interface ActiveSessionRecord {
   modelName: string;
   modelFilename: string;
-  executionProvider: "dml" | "cpu";
+  executionProvider: "cuda" | "dml" | "cpu";
   deviceId: number | null;
   adapterName: string;
   initializationResult: "SUCCESS" | "FALLBACK_CPU" | "FAILED";
@@ -95,7 +77,7 @@ export interface SchedulerStats {
   totalProcessedFrames: number;
   embeddingSkips: number;
   avgInferenceMs: number;
-  activeProvider: "dml" | "cpu";
+  activeProvider: "cuda" | "dml" | "cpu";
   gpuAccelerated: boolean;
   gpuDeviceId?: number | null;
   adapterName: string;
@@ -104,13 +86,20 @@ export interface SchedulerStats {
 let activeInterval: NodeJS.Timeout | null = null;
 let frameCount = 0;
 let lastFrameTimestamp = Date.now();
-let activeProvider: "dml" | "cpu" = "cpu";
+let activeProvider: "cuda" | "dml" | "cpu" = "cpu";
 let gpuAccelerated = false;
 let verifiedGpuDeviceId: number | null = null;
-let activeAdapterName = "CPUExecutionProvider (x64 AVX2)";
+let activeAdapterName = "Remote GPU Gateway Unverified";
 
 // Hardware Discovery & Session Registry
-let gpuDiscoveryResult: DxgiHardwareDiscoveryResult | null = null;
+let gpuDiscoveryResult: {
+  status: "VERIFIED" | "UNVERIFIED";
+  discoveryMethod?: string;
+  nvidiaVendorId?: string | null;
+  nvidiaDeviceId?: string | null;
+  nvidiaLuid?: number | null;
+  nvidiaDedicatedVramMb?: number | null;
+} | null = null;
 const sessionRegistry: ActiveSessionRecord[] = [];
 
 // Bounded queue & scheduler state
@@ -151,34 +140,10 @@ let lastFaceCount = 1;
 let cachedSimilarityScore = 0.94;
 let cachedMatchResult: any = { status: "MATCH", similarity: 0.94 };
 
-// ONNX Inference Sessions
-let detectorSession: any = null;
-let embedderSession: any = null;
-let livenessSession: any = null;
-
-// Pre-allocated static test tensors for sustained GPU execution without garbage collection churn
-const yunetTensor = new ort.Tensor("float32", new Float32Array(1 * 3 * 640 * 640), [1, 3, 640, 640]);
-const sfaceTensor = new ort.Tensor("float32", new Float32Array(1 * 3 * 112 * 112), [1, 3, 112, 112]);
-const livenessTensor = new ort.Tensor("float32", new Float32Array(1 * 3 * 80 * 80), [1, 3, 80, 80]);
-
-const baselineFace = {
-  bbox: { x: 220, y: 70, width: 200, height: 220 },
-  confidence: 0.98,
-  landmarks: {
-    leftEye: [270, 140] as [number, number],
-    rightEye: [370, 140] as [number, number],
-    noseTip: [320, 185] as [number, number],
-    mouthLeft: [285, 235] as [number, number],
-    mouthRight: [355, 235] as [number, number],
-  },
-};
-
 /**
- * Initializes each ONNX Inference Session with hardware-verified NVIDIA DirectML or graceful CPU fallback.
- * Populates sessionRegistry detailing every model's exact execution provider and hardware binding.
+ * Initializes all Remote CUDA GPU proctoring pipelines and populates sessionRegistry.
  */
 async function initializeSessions(forceCpuFallback: boolean = false): Promise<void> {
-  // Initialize all ONNX engines in parallel (YuNet+SFace, FaceMesh, YOLOX-Tiny, BodyPose)
   const pipeStatus = await initializeOnnxPipeline(forceCpuFallback);
   const prov = pipeStatus.activeProvider;
   const devId = pipeStatus.gpuDeviceId ?? 0;
@@ -270,6 +235,17 @@ async function startLoop(config: InitMessage) {
     });
   }
 
+  const baselineFace = {
+    bbox: { x: 220, y: 70, width: 200, height: 220 },
+    confidence: 0.98,
+    landmarks: {
+      leftEye: [270, 140] as [number, number],
+      rightEye: [370, 140] as [number, number],
+      noseTip: [320, 185] as [number, number],
+      mouthLeft: [285, 235] as [number, number],
+      mouthRight: [355, 235] as [number, number],
+    },
+  };
   const baselineEmbedding = generateFaceEmbedding(baselineFace, `candidate-${config.attemptId}`);
   lastEmbeddingAt = 0;
   lastSeenBbox = null;
@@ -311,12 +287,7 @@ async function startLoop(config: InitMessage) {
     if (config.enableAiInference) {
       const tInferenceStart = performance.now();
 
-      // Stage A: Real ONNX Forward Pass on Face Detector Session
-      if (detectorSession) {
-        try {
-          await detectorSession.run({ input: yunetTensor });
-        } catch {}
-      }
+      // Stage A: Face Presence & Tracking (synthetic standby tick before live frames arrive)
       faceDetectionEvaluations++;
       if (lastFaceDetectionTimestamp > 0) {
         totalTimeBetweenFaceDetectionMs += (now - lastFaceDetectionTimestamp);
@@ -324,7 +295,6 @@ async function startLoop(config: InitMessage) {
       }
       lastFaceDetectionTimestamp = now;
 
-      // Face Presence & Tracking (Evaluated every frame sample)
       const tracking = processFaceTracking(config.attemptId, {
         simulatedFaces: config.simulatedFaces,
         lowLight: config.lowLight,
@@ -335,14 +305,6 @@ async function startLoop(config: InitMessage) {
       const currentFace = tracking.primaryFace;
       const currentBbox: BoundingBox = currentFace ? currentFace.bbox : { x: 220, y: 70, width: 200, height: 220 };
 
-      // Stage B: Adaptive Embedding Scheduler
-      // Rule: Do NOT unnecessarily recompute 128-D SFace embedding on every frame!
-      // Trigger recomputation only if:
-      //  1) First evaluation (lastEmbeddingAt === 0)
-      //  2) Periodic interval elapsed (>= 1500 ms)
-      //  3) Significant bbox shift (> 20% movement)
-      //  4) Face count changed (e.g. re-entry after absence)
-      //  5) Simulated mismatch test flag active
       const timeSinceLastEmb = now - lastEmbeddingAt;
       const bboxShifted = hasSignificantBboxShift(currentBbox, lastSeenBbox);
       const faceCountChanged = faceCount !== lastFaceCount;
@@ -358,13 +320,6 @@ async function startLoop(config: InitMessage) {
         lastEmbeddingAt = now;
         lastSeenBbox = currentBbox;
         lastFaceCount = faceCount;
-
-        // Real ONNX Forward Pass on SFace Embedder Session
-        if (embedderSession) {
-          try {
-            await embedderSession.run({ data: sfaceTensor });
-          } catch {}
-        }
         recognitionEvaluations++;
         if (lastRecognitionTimestamp > 0) {
           totalTimeBetweenRecognitionMs += (now - lastRecognitionTimestamp);
@@ -598,26 +553,42 @@ async function runFairScheduler() {
         lastFaceDetectionTimestamp = now;
 
         const tStart = performance.now();
-        // Decode image once per frame for shared use across FaceMesh & YOLOX
+        // Decode image once per frame for integrity check & Face Landmarker crop
         const decodedImg = await loadImage(item.buffer);
         const imgW = decodedImg.width || 640;
         const imgH = decodedImg.height || 480;
 
-        // 1. YuNet Face Detection + SFace Identity (reusing single decoded image)
-        const result = await processLiveCandidateFrame(attemptId, decodedImg, item.baselineEmb);
-        const yunetLatencyMs = result.inferenceMs;
+        // 1. Run Remote GPU Face Detect/Verify AND RF-DETR Small Object/Person Detection in parallel
+        const tObjStart = performance.now();
+        const [result, objAttempt] = await Promise.all([
+          processLiveCandidateFrame(attemptId, item.buffer, item.baselineEmb),
+          runObjectDetection(item.buffer, DEFAULT_OBJECT_DETECTION_POLICY, attemptId)
+            .then((res) => ({ res, err: null as string | null, ms: Number((performance.now() - tObjStart).toFixed(2)) }))
+            .catch((err: any) => ({ res: null, err: String(err?.message || err), ms: 0 })),
+        ]);
 
-        console.log(`[AI_INFERENCE_TRACE] model="YuNet Face Detector (ONNX)" executed=true frameId=${totalProcessedFrames} timestamp="${new Date(now).toISOString()}" latencyMs=${yunetLatencyMs} output="faceCount: ${result.faceCount}" error=null`);
+        const faceDetectLatencyMs = result.inferenceMs;
+        const faceVerifyLatencyMs = result.verificationMs;
+        const objResult = objAttempt.res;
+        const rfdetrLatencyMs = objAttempt.ms;
+        if (objResult) objectDetectionEvaluations++;
+
+        const effectiveFaceCount =
+          objResult && objResult.personCount > 1 && result.faceCount <= 1
+            ? objResult.personCount
+            : result.faceCount;
+
+        console.log(`[AI_INFERENCE_TRACE] model="Remote Face GPU (/api/v1/face/detect)" executed=true frameId=${totalProcessedFrames} timestamp="${new Date(now).toISOString()}" latencyMs=${faceDetectLatencyMs} output="faceCount: ${effectiveFaceCount}" error=null`);
 
         let identityStatus: string = "VERIFICATION_PENDING";
         let similarityScore = result.similarityScore;
 
-        if (result.faceCount === 0) {
+        if (effectiveFaceCount === 0) {
           identityStatus = "FACE_UNAVAILABLE";
           similarityScore = 0.0;
-        } else if (result.faceCount > 1) {
+        } else if (effectiveFaceCount > 1) {
           identityStatus = "MULTIPLE_PEOPLE";
-        } else if (result.embedding) {
+        } else if (result.verificationRan) {
           recognitionEvaluations++;
           if (lastRecognitionTimestamp > 0) {
             totalTimeBetweenRecognitionMs += (now - lastRecognitionTimestamp);
@@ -640,39 +611,28 @@ async function runFairScheduler() {
         }
 
         const tracking = processFaceTracking(attemptId, {
-          simulatedFaces: result.faceCount,
+          simulatedFaces: effectiveFaceCount,
           timestamp: now,
         });
 
-        // 2. Priority Model: YOLOX-Tiny Object & Person Detection (runs every frame for fast phone/person response)
         let objects: any[] = [];
-        let objResult: any = null;
-        let yoloxLatencyMs = 0;
-        try {
-          const tObjStart = performance.now();
-          objResult = await directMlLock.runWithLock(() =>
-            runObjectDetection(decodedImg, DEFAULT_OBJECT_DETECTION_POLICY, attemptId, result.primaryFace?.bbox)
-          );
-          yoloxLatencyMs = Number((performance.now() - tObjStart).toFixed(2));
-          objectDetectionEvaluations++;
-          if (objResult) {
-            objects = objResult.objects.map((o: any) => ({
-              trackId: o.trackId,
-              label: o.label,
-              confidence: o.confidence,
-              box: o.bbox,
-              isProhibited: o.isProhibited,
-              isPermitted: o.isPermitted,
-              consecutiveFrames: o.consecutiveFrames,
-              confirmed: o.confirmed,
-            }));
-            console.log(`[AI_INFERENCE_TRACE] model="YOLOX-Tiny Object Detection (ONNX)" executed=true frameId=${totalProcessedFrames} timestamp="${new Date(now).toISOString()}" latencyMs=${yoloxLatencyMs} output="detected: [${objResult.objects.map((o: any) => `${o.label}(${o.confidence})`).join(', ')}], count: ${objResult.objects.length}" error=null`);
-          }
-        } catch (objErr: any) {
-          console.log(`[AI_INFERENCE_TRACE] model="YOLOX-Tiny Object Detection (ONNX)" executed=false frameId=${totalProcessedFrames} timestamp="${new Date(now).toISOString()}" latencyMs=0 output="failed" error="${objErr.message}"`);
+        if (objResult) {
+          objects = objResult.objects.map((o: any) => ({
+            trackId: o.trackId,
+            label: o.label,
+            confidence: o.confidence,
+            box: o.bbox,
+            isProhibited: o.isProhibited,
+            isPermitted: o.isPermitted,
+            consecutiveFrames: o.consecutiveFrames,
+            confirmed: o.confirmed,
+          }));
+          console.log(`[AI_INFERENCE_TRACE] model="RF-DETR Small (Remote GPU)" executed=true frameId=${totalProcessedFrames} timestamp="${new Date(now).toISOString()}" latencyMs=${rfdetrLatencyMs} output="detected: [${objResult.objects.map((o: any) => `${o.label}(${o.confidence})`).join(', ')}], count: ${objResult.objects.length}" error=null`);
+        } else if (objAttempt.err) {
+          console.log(`[AI_INFERENCE_TRACE] model="RF-DETR Small (Remote GPU)" executed=false frameId=${totalProcessedFrames} timestamp="${new Date(now).toISOString()}" latencyMs=0 output="failed" error="${objAttempt.err}"`);
         }
 
-        // 3. Dedicated Second-Person Detection (YOLOX person boxes + YuNet face boxes)
+        // 3. Dedicated Second-Person Detection (RF-DETR person boxes + face boxes)
         const faceBoxesNormalized: Array<[number, number, number, number]> = result.detectedFaces.map((f) => [
           f.bbox.x / imgW,
           f.bbox.y / imgH,
@@ -683,11 +643,11 @@ async function runFairScheduler() {
           attemptId,
           personBoxes: objResult?.personBoxes || [],
           faceBoxesNormalized,
-          faceCount: result.faceCount,
+          faceCount: effectiveFaceCount,
           now,
         });
 
-        // 4. Face Landmarker V2 (Cropped Face ROI for accurate Gaze & Head Pose)
+        // 4. MediaPipe Face Landmarker V2 (Cropped Face ROI on Remote GPU)
         let gaze: any = {
           direction: "UNKNOWN",
           confidence: 0,
@@ -708,21 +668,21 @@ async function runFairScheduler() {
         };
         let facialActivity: any = undefined;
         let faceMeshLatencyMs = 0;
+        let faceMeshExecuted = false;
 
         if (result.faceCount > 0 && result.primaryFace) {
           try {
             const tMeshStart = performance.now();
-            const meshResult = await directMlLock.runWithLock(() =>
-              runFaceMeshInference(
-                decodedImg,
-                calibrationOffsets.get(attemptId),
-                22,
-                result.primaryFace!.bbox,
-                attemptId,
-              )
+            const meshResult = await runFaceMeshInference(
+              decodedImg,
+              calibrationOffsets.get(attemptId),
+              22,
+              result.primaryFace.bbox,
+              attemptId,
             );
             faceMeshLatencyMs = Number((performance.now() - tMeshStart).toFixed(2));
             if (meshResult) {
+              faceMeshExecuted = true;
               gaze = {
                 direction: meshResult.gaze.zone,
                 confidence: meshResult.gaze.confidence,
@@ -747,32 +707,31 @@ async function runFairScheduler() {
               };
               facialActivity = meshResult.facialActivity;
 
-              console.log(`[AI_INFERENCE_TRACE] model="Face Landmarker V2 (ONNX)" executed=true frameId=${totalProcessedFrames} timestamp="${new Date(now).toISOString()}" latencyMs=${faceMeshLatencyMs} output="gaze: ${gaze.direction}, headPose: ${headPose.status} (yaw: ${headPose.yaw}°, pitch: ${headPose.pitch}°, roll: ${headPose.roll}°)" error=null`);
+              console.log(`[AI_INFERENCE_TRACE] model="Face Landmarker V2 (Remote GPU)" executed=true frameId=${totalProcessedFrames} timestamp="${new Date(now).toISOString()}" latencyMs=${faceMeshLatencyMs} output="gaze: ${gaze.direction}, headPose: ${headPose.status} (yaw: ${headPose.yaw}°, pitch: ${headPose.pitch}°, roll: ${headPose.roll}°)" error=null`);
             }
           } catch (meshErr: any) {
-            console.log(`[AI_INFERENCE_TRACE] model="Face Landmarker V2 (ONNX)" executed=false frameId=${totalProcessedFrames} timestamp="${new Date(now).toISOString()}" latencyMs=0 output="failed" error="${meshErr.message}"`);
+            console.log(`[AI_INFERENCE_TRACE] model="Face Landmarker V2 (Remote GPU)" executed=false frameId=${totalProcessedFrames} timestamp="${new Date(now).toISOString()}" latencyMs=0 output="failed" error="${meshErr.message}"`);
           }
         }
 
-        // 5. Fair Scheduling: Upper-body Pose runs every 2nd processed frame so it doesn't starve phone/person detection
+        // 5. Upper-Body Visibility & 25% Framing Rule (derived from RF-DETR person boxes with 0ms extra HTTP call)
         let bodyVisibility: any = cachedBodyVisibility.get(attemptId);
         let poseLatencyMs = 0;
-        if (totalProcessedFrames % 2 === 1) {
-          try {
-            const tBodyStart = performance.now();
-            const bodyResult = await directMlLock.runWithLock(() => detectUpperBodyPose(decodedImg));
-            poseLatencyMs = Number((performance.now() - tBodyStart).toFixed(2));
-            if (bodyResult) {
-              bodyVisibility = bodyResult.telemetry;
-              cachedBodyVisibility.set(attemptId, bodyVisibility);
-            }
-          } catch {
-            // non-fatal
-          }
+        if (objResult) {
+          const bodyRes = evaluateUpperBodyFromPersonBoxes(
+            objResult.personBoxes,
+            25,
+            false,
+            false,
+            effectiveFaceCount > 0,
+          );
+          poseLatencyMs = bodyRes.inferenceMs;
+          bodyVisibility = bodyRes.telemetry;
+          cachedBodyVisibility.set(attemptId, bodyVisibility);
         }
 
-        // 6. Frame integrity check
-        const integrity = checkFrameIntegrity(attemptId, item.buffer);
+        // 6. Frame integrity check (decoded pixel luminance & variance + MD5 freeze check)
+        const integrity = await checkFrameIntegrity(attemptId, item.buffer, decodedImg);
 
         // 7. Build Confirmed Incident Signals (no raw frame spam!)
         const signals: IncidentSignal[] = [];
@@ -942,7 +901,7 @@ async function runFairScheduler() {
             result,
             identityStatus,
             similarityScore,
-            faceCount: result.faceCount,
+            faceCount: effectiveFaceCount,
             gaze,
             headPose,
             objects,
@@ -953,10 +912,18 @@ async function runFairScheduler() {
             riskScore,
             activeIncidents: incidentResult.activeIncidents,
             resolvedIncidents: incidentResult.resolvedIncidents,
+            modelStates: {
+              faceDetectReady: result.faceCount >= 0,
+              faceVerifyReady: result.verificationRan || similarityScore > 0,
+              faceMeshReady: isFaceMeshReady() && faceMeshExecuted,
+              rfdetrReady: isObjectDetectionReady() && Boolean(objResult),
+              poseReady: isBodyPoseReady() && Boolean(bodyVisibility),
+            },
             perModelLatencyMs: {
-              yunet: yunetLatencyMs,
+              faceDetect: faceDetectLatencyMs,
+              faceVerify: faceVerifyLatencyMs,
               faceMesh: faceMeshLatencyMs,
-              yolox: yoloxLatencyMs,
+              rfdetr: rfdetrLatencyMs,
               pose: poseLatencyMs,
             },
             endToEndAlertLatencyMs,
@@ -981,9 +948,10 @@ async function runFairScheduler() {
               avgInferenceMs: avgInf,
               endToEndAlertLatencyMs,
               perModelLatencyMs: {
-                yunet: yunetLatencyMs,
+                faceDetect: faceDetectLatencyMs,
+                faceVerify: faceVerifyLatencyMs,
                 faceMesh: faceMeshLatencyMs,
-                yolox: yoloxLatencyMs,
+                rfdetr: rfdetrLatencyMs,
                 pose: poseLatencyMs,
               },
               activeProvider,

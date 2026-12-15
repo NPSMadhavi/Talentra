@@ -25,6 +25,37 @@ export interface ProctoringViolationReport {
   source: "PORT_MONITOR" | "BROWSER_FOCUS" | "VISION_AI" | "DISPLAY_GUARD";
 }
 
+export interface QuestionReviewItem {
+  questionId: string;
+  questionNumber: number;
+  prompt: string;
+  type: string;
+  answered: boolean;
+  submittedAnswer: string;
+  correctAnswer: string;
+  isCorrect: boolean;
+  earnedPoints: number;
+  maxPoints: number;
+  explanation?: string;
+}
+
+export interface Round1SubmissionResult {
+  autoScore?: number;
+  earnedMarks?: number;
+  totalMarks?: number;
+  totalQuestions?: number;
+  answeredCount?: number;
+  unansweredCount?: number;
+  correctCount?: number;
+  wrongCount?: number;
+  passedRound1?: boolean;
+  requiredScore?: number;
+  stage?: string;
+  holdReason?: string | null;
+  questionReviews?: QuestionReviewItem[];
+  disqualified?: boolean;
+}
+
 /** The timed, proctored question runner with live 5-violation auto-rejection rule. */
 export function AssessmentRunner({
   attempt,
@@ -35,15 +66,17 @@ export function AssessmentRunner({
   candidateEmail = "netopsysai@gmail.com",
   jobTitle = "Ai Ml",
   portMonitorOnline = false,
+  passThreshold,
 }: {
   attempt: AttemptDto;
-  onDone: (result?: { autoScore?: number; disqualified?: boolean }) => void;
+  onDone: (result?: Round1SubmissionResult) => void;
   proctor: ReturnType<typeof useProctoring>;
   candidateId?: string;
   candidateName?: string;
   candidateEmail?: string;
   jobTitle?: string;
   portMonitorOnline?: boolean;
+  passThreshold?: number;
 }) {
   const tenant = useTenantCtx();
   const { t } = useTranslation();
@@ -51,7 +84,10 @@ export function AssessmentRunner({
   const [i, setI] = useState(0);
   const [answers, setAnswers] = useState(attempt.answers);
   const [saving, setSaving] = useState(false);
-  const [confirm, setConfirm] = useState(false);
+  const [reviewMode, setReviewMode] = useState(false);
+  const [flaggedIds, setFlaggedIds] = useState<string[]>([]);
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
   // Calculate remaining seconds reliably:
   // attempt.serverNow might be missing or out of sync; compare deadline to Date.now()
@@ -463,30 +499,72 @@ export function AssessmentRunner({
   const finish = useCallback(async () => {
     if (finished.current) return;
     finished.current = true;
-    await flushAnswers();
-    await proctoringLab.stop();
-    await proctor.stop();
-    await submit.mutateAsync().catch(() => undefined);
-    let autoScore: number | undefined;
+    setSubmitting(true);
+    setSubmitError(null);
+
     try {
+      await flushAnswers();
       const res = await fetch(`/api/t/${tenant.slug}/workflow/applications/${candidateId}/round1/submit`, {
         method: "POST",
+        credentials: "include",
         headers: { "Content-Type": "application/json", "x-verity-csrf": "1" },
         body: JSON.stringify({
           answers,
           proctoringReports: violationReports,
           disqualified: isDisqualified,
           questionsSnapshot: attempt.questions,
+          ...(typeof passThreshold === "number" ? { passThreshold } : {}),
         }),
       });
-      if (res.ok) {
-        const data = await res.json();
-        if (typeof data.autoScore === "number") autoScore = data.autoScore;
+
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data?.ok === false) {
+        const errObj = data?.error;
+        const msg =
+          (typeof errObj === "object" && errObj !== null ? errObj.message || errObj.code : undefined) ||
+          data?.message ||
+          (typeof errObj === "string" ? errObj : undefined) ||
+          `Assessment submission failed (HTTP ${res.status}). Your answers are preserved — please retry.`;
+        setSubmitError(msg);
+        setReviewMode(true);
+        finished.current = false;
+        setSubmitting(false);
+        return;
       }
-    } catch { }
-    if (document.fullscreenElement) await document.exitFullscreen().catch(() => undefined);
-    onDone({ autoScore, disqualified: isDisqualified });
-  }, [answers, attempt.questions, candidateId, flushAnswers, isDisqualified, onDone, proctor, violationReports, submit, tenant.slug]);
+
+      const resultPayload: Round1SubmissionResult = {
+        autoScore: typeof data.autoScore === "number" ? data.autoScore : undefined,
+        earnedMarks: typeof data.earnedMarks === "number" ? data.earnedMarks : data.earnedPoints,
+        totalMarks: typeof data.totalMarks === "number" ? data.totalMarks : data.totalPoints,
+        totalQuestions: typeof data.totalQuestions === "number" ? data.totalQuestions : attempt.questions.length,
+        answeredCount: typeof data.answeredCount === "number" ? data.answeredCount : undefined,
+        unansweredCount: typeof data.unansweredCount === "number" ? data.unansweredCount : undefined,
+        correctCount: typeof data.correctCount === "number" ? data.correctCount : undefined,
+        wrongCount: typeof data.wrongCount === "number" ? data.wrongCount : undefined,
+        passedRound1: typeof data.passedRound1 === "boolean" ? data.passedRound1 : undefined,
+        requiredScore: typeof data.requiredScore === "number" ? data.requiredScore : undefined,
+        stage: typeof data.stage === "string" ? data.stage : undefined,
+        holdReason: typeof data.holdReason === "string" ? data.holdReason : null,
+        questionReviews: Array.isArray(data.questionReviews) ? data.questionReviews : undefined,
+        disqualified: isDisqualified,
+      };
+
+      await proctoringLab.stop();
+      await proctor.stop();
+      if (document.fullscreenElement) await document.exitFullscreen().catch(() => undefined);
+      setSubmitting(false);
+      onDone(resultPayload);
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error && err.message
+          ? `Submission error: ${err.message}. Your answers are preserved — please retry.`
+          : "Network error while submitting assessment. Your answers are preserved — please retry.";
+      setSubmitError(msg);
+      setReviewMode(true);
+      finished.current = false;
+      setSubmitting(false);
+    }
+  }, [answers, attempt.questions, candidateId, flushAnswers, isDisqualified, onDone, passThreshold, proctor, proctoringLab, tenant.slug, violationReports]);
 
   const finishRef = useRef(finish);
   finishRef.current = finish;
@@ -512,6 +590,21 @@ export function AssessmentRunner({
     pending.current[qid] = v;
     window.clearTimeout(saveTimer.current);
     saveTimer.current = window.setTimeout(() => void flushAnswers(), 800);
+  };
+
+  const toggleFlag = (qid: string) => {
+    setFlaggedIds((prev) => (prev.includes(qid) ? prev.filter((id) => id !== qid) : [...prev, qid]));
+  };
+
+  const formatAnswerPreview = (question: AttemptDto["questions"][number], val: number[] | string | undefined) => {
+    if (question.type === "TEXT") {
+      const text = typeof val === "string" ? val.trim() : "";
+      return text ? (text.length > 120 ? `${text.slice(0, 120)}...` : text) : "Unanswered";
+    }
+    if (Array.isArray(val) && val.length > 0) {
+      return val.map((idx) => question.options[idx] ?? `Option ${idx + 1}`).join(", ");
+    }
+    return "Unanswered";
   };
 
   // DISQUALIFICATION / ON HOLD VIEW
@@ -641,83 +734,214 @@ export function AssessmentRunner({
       {proctor.screenWarning && <Notice tone="warn">{t("assessment.shareWholeScreen")}</Notice>}
 
       <div className="flex flex-wrap items-start gap-6">
-        {/* Main Question Panel */}
+        {/* Main Question / Review Panel */}
         <section className="card flex min-w-0 flex-[999_1_560px] flex-col gap-5 md:p-8" aria-labelledby="q-h">
-          <div className="flex items-center justify-between border-b border-line-soft pb-3">
-            <span className="label-caps">{t("assessment.questionN", { n: i + 1, total: attempt.questions.length })}</span>
-            <span className="text-xs text-ink-muted">Single Answer Required</span>
-          </div>
-
-          <h2 id="q-h" className="whitespace-pre-line font-sans text-lg font-semibold leading-relaxed tracking-normal">
-            {q.prompt}
-          </h2>
-
-          {q.type === "TEXT" ? (
-            <textarea
-              aria-labelledby="q-h"
-              rows={8}
-              className="rounded-xl border border-line-2 p-3.5 text-[15px] leading-relaxed focus:border-brand focus:outline-none"
-              placeholder={t("assessment.typeAnswer")}
-              value={typeof value === "string" ? value : ""}
-              onChange={(e) => set(q.id, e.target.value)}
-            />
-          ) : (
-            <fieldset className="flex flex-col gap-2.5">
-              <legend className="mb-1 text-[13px] text-ink-muted">
-                {q.type === "SINGLE_CHOICE" ? t("assessment.chooseOne") : t("assessment.chooseMany")}
-              </legend>
-              {q.options.map((opt, idx) => {
-                const chosen = Array.isArray(value) && value.includes(idx);
-                return (
-                  <label
-                    key={idx}
-                    className={clsx(
-                      "flex min-h-[52px] cursor-pointer items-center gap-3 rounded-xl border px-4 text-[15px] transition-all",
-                      chosen ? "border-brand bg-brand-soft ring-1 ring-brand" : "border-line-2 hover:bg-canvas"
-                    )}
-                  >
-                    <input
-                      type={q.type === "SINGLE_CHOICE" ? "radio" : "checkbox"}
-                      name={q.id}
-                      className="h-4 w-4 accent-[rgb(var(--brand))]"
-                      checked={chosen}
-                      onChange={() => {
-                        const cur = Array.isArray(value) ? value : [];
-                        set(q.id, q.type === "SINGLE_CHOICE" ? [idx] : chosen ? cur.filter((x) => x !== idx) : [...cur, idx]);
-                      }}
-                    />
-                    <span className="leading-snug">{opt}</span>
-                  </label>
-                );
-              })}
-            </fieldset>
-          )}
-
-          <div className="flex flex-wrap justify-between gap-3 border-t border-line-soft pt-5">
-            <Button variant="ghost" disabled={i === 0} onClick={() => setI(i - 1)}>
-              {t("assessment.prev")}
-            </Button>
-            {i < attempt.questions.length - 1 ? (
-              <Button onClick={() => setI(i + 1)}>{t("assessment.next")}</Button>
-            ) : (
-              <Button onClick={() => setConfirm(true)}>{t("assessment.submit")}</Button>
-            )}
-          </div>
-
-          {confirm && (
-            <div className="flex flex-col gap-3 rounded-2xl border border-line bg-[#F7F9FC] p-4">
-              <p className="text-sm font-semibold">{t("assessment.submitConfirm")}</p>
-              {unanswered > 0 && <p className="text-[13px] text-warn-ink">{t("assessment.unanswered", { count: unanswered })}</p>}
-              <div className="flex gap-2">
-                <Button loading={submit.isPending} onClick={() => void finish()}>
-                  {t("assessment.submit")}
-                </Button>
-                <Button variant="ghost" onClick={() => setConfirm(false)}>
-                  {t("common.cancel")}
+          {reviewMode ? (
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line-soft pb-3">
+                <div>
+                  <span className="label-caps">Final Review</span>
+                  <h2 id="q-h" className="mt-1 text-xl font-bold text-ink">
+                    Review Your Answers Before Submitting
+                  </h2>
+                </div>
+                <Button variant="ghost" disabled={submitting} onClick={() => setReviewMode(false)}>
+                  Back to Questions
                 </Button>
               </div>
+
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                <div className="rounded-xl border border-line bg-canvas p-3">
+                  <div className="text-[11px] font-semibold text-ink-muted">Total Questions</div>
+                  <div className="mt-0.5 text-lg font-bold text-ink">{attempt.questions.length}</div>
+                </div>
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-3">
+                  <div className="text-[11px] font-semibold text-emerald-700">Answered</div>
+                  <div className="mt-0.5 text-lg font-bold text-emerald-800">
+                    {attempt.questions.length - unanswered}
+                  </div>
+                </div>
+                <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-3">
+                  <div className="text-[11px] font-semibold text-amber-800">Unanswered</div>
+                  <div className="mt-0.5 text-lg font-bold text-amber-900">{unanswered}</div>
+                </div>
+                <div className="rounded-xl border border-sky-200 bg-sky-50/60 p-3">
+                  <div className="text-[11px] font-semibold text-[#007EA7]">Flagged</div>
+                  <div className="mt-0.5 text-lg font-bold text-[#0B1B48]">{flaggedIds.length}</div>
+                </div>
+              </div>
+
+              {unanswered > 0 && (
+                <Notice tone="warn">
+                  {t("assessment.unanswered", { count: unanswered })} Click any unanswered question below to jump back and
+                  complete it, or submit as-is if you are ready.
+                </Notice>
+              )}
+
+              <div className="max-h-[420px] space-y-2.5 overflow-y-auto pr-1">
+                {attempt.questions.map((item, idx) => {
+                  const ansVal = answers[item.id];
+                  const isAnswered =
+                    ansVal !== undefined && (Array.isArray(ansVal) ? ansVal.length > 0 : ansVal.trim() !== "");
+                  const isFlagged = flaggedIds.includes(item.id);
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        setI(idx);
+                        setReviewMode(false);
+                      }}
+                      className={clsx(
+                        "w-full rounded-xl border p-3.5 text-left transition hover:border-brand",
+                        !isAnswered
+                          ? "border-amber-200 bg-amber-50/40"
+                          : isFlagged
+                            ? "border-sky-200 bg-sky-50/30"
+                            : "border-line bg-white",
+                      )}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-ink">Question {idx + 1}</span>
+                        <div className="flex items-center gap-2">
+                          {isFlagged && (
+                            <span className="rounded-full bg-sky-100 px-2 py-0.5 text-[10px] font-bold text-[#007EA7]">
+                              Flagged
+                            </span>
+                          )}
+                          <span
+                            className={clsx(
+                              "rounded-full px-2 py-0.5 text-[10px] font-bold",
+                              isAnswered ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800",
+                            )}
+                          >
+                            {isAnswered ? "Answered" : "Unanswered"}
+                          </span>
+                          <span className="text-[11px] font-semibold text-brand">Edit →</span>
+                        </div>
+                      </div>
+                      <p className="mt-1.5 line-clamp-2 text-xs font-medium text-ink">{item.prompt}</p>
+                      <p className="mt-1 text-[11px] text-ink-muted">
+                        Selected: <strong className="text-ink-2">{formatAnswerPreview(item, ansVal)}</strong>
+                      </p>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {submitError && (
+                <div
+                  role="alert"
+                  className="rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-800"
+                >
+                  {submitError}
+                </div>
+              )}
               <InlineError error={submit.error} />
-            </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line-soft pt-5">
+                <Button variant="ghost" disabled={submitting} onClick={() => setReviewMode(false)}>
+                  Back to Questions
+                </Button>
+                <Button
+                  loading={submitting || submit.isPending}
+                  disabled={submitting || submit.isPending}
+                  onClick={() => void finish()}
+                >
+                  {submitError ? "Retry Submit Assessment" : "Submit Assessment"}
+                </Button>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="flex items-center justify-between gap-3 border-b border-line-soft pb-3">
+                <span className="label-caps">
+                  {t("assessment.questionN", { n: i + 1, total: attempt.questions.length })}
+                </span>
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => toggleFlag(q.id)}
+                    className={clsx(
+                      "rounded-full border px-2.5 py-0.5 text-[11px] font-semibold transition",
+                      flaggedIds.includes(q.id)
+                        ? "border-sky-300 bg-sky-50 text-[#007EA7]"
+                        : "border-line bg-white text-ink-muted hover:text-ink",
+                    )}
+                  >
+                    {flaggedIds.includes(q.id) ? "Flagged for Review" : "Flag for Review"}
+                  </button>
+                  <span className="text-xs text-ink-muted">Single Answer Required</span>
+                </div>
+              </div>
+
+              <h2 id="q-h" className="whitespace-pre-line font-sans text-lg font-semibold leading-relaxed tracking-normal">
+                {q.prompt}
+              </h2>
+
+              {q.type === "TEXT" ? (
+                <textarea
+                  aria-labelledby="q-h"
+                  rows={8}
+                  className="rounded-xl border border-line-2 p-3.5 text-[15px] leading-relaxed focus:border-brand focus:outline-none"
+                  placeholder={t("assessment.typeAnswer")}
+                  value={typeof value === "string" ? value : ""}
+                  onChange={(e) => set(q.id, e.target.value)}
+                />
+              ) : (
+                <fieldset className="flex flex-col gap-2.5">
+                  <legend className="mb-1 text-[13px] text-ink-muted">
+                    {q.type === "SINGLE_CHOICE" ? t("assessment.chooseOne") : t("assessment.chooseMany")}
+                  </legend>
+                  {q.options.map((opt, idx) => {
+                    const chosen = Array.isArray(value) && value.includes(idx);
+                    return (
+                      <label
+                        key={idx}
+                        className={clsx(
+                          "flex min-h-[52px] cursor-pointer items-center gap-3 rounded-xl border px-4 text-[15px] transition-all",
+                          chosen ? "border-brand bg-brand-soft ring-1 ring-brand" : "border-line-2 hover:bg-canvas"
+                        )}
+                      >
+                        <input
+                          type={q.type === "SINGLE_CHOICE" ? "radio" : "checkbox"}
+                          name={q.id}
+                          className="h-4 w-4 accent-[rgb(var(--brand))]"
+                          checked={chosen}
+                          onChange={() => {
+                            const cur = Array.isArray(value) ? value : [];
+                            set(q.id, q.type === "SINGLE_CHOICE" ? [idx] : chosen ? cur.filter((x) => x !== idx) : [...cur, idx]);
+                          }}
+                        />
+                        <span className="leading-snug">{opt}</span>
+                      </label>
+                    );
+                  })}
+                </fieldset>
+              )}
+
+              <div className="flex flex-wrap justify-between gap-3 border-t border-line-soft pt-5">
+                <Button variant="ghost" disabled={i === 0} onClick={() => setI(i - 1)}>
+                  {t("assessment.prev")}
+                </Button>
+                <div className="flex items-center gap-2">
+                  {i < attempt.questions.length - 1 ? (
+                    <>
+                      <Button variant="ghost" onClick={() => setReviewMode(true)}>
+                        Review Answers
+                      </Button>
+                      <Button onClick={() => setI(i + 1)}>
+                        {t("assessment.next")}
+                      </Button>
+                    </>
+                  ) : (
+                    <Button onClick={() => setReviewMode(true)}>
+                      Review Answers &amp; Submit
+                    </Button>
+                  )}
+                </div>
+              </div>
+            </>
           )}
         </section>
 
@@ -734,15 +958,24 @@ export function AssessmentRunner({
               {attempt.questions.map((x, idx) => {
                 const a = answers[x.id];
                 const done = a !== undefined && (Array.isArray(a) ? a.length > 0 : a !== "");
+                const isFlagged = flaggedIds.includes(x.id);
                 return (
                   <button
                     key={x.id}
                     type="button"
-                    onClick={() => setI(idx)}
-                    aria-current={idx === i ? "step" : undefined}
+                    onClick={() => {
+                      setI(idx);
+                      setReviewMode(false);
+                    }}
+                    aria-current={!reviewMode && idx === i ? "step" : undefined}
                     className={clsx(
                       "h-10 rounded-lg text-sm font-semibold transition-all",
-                      idx === i ? "bg-ink text-white shadow-xs" : done ? "bg-ok-soft text-ok-ink" : "bg-line-soft text-ink-3 hover:bg-line"
+                      !reviewMode && idx === i
+                        ? "bg-ink text-white shadow-xs"
+                        : done
+                          ? "bg-ok-soft text-ok-ink"
+                          : "bg-line-soft text-ink-3 hover:bg-line",
+                      isFlagged && "ring-2 ring-[#007EA7]",
                     )}
                   >
                     {idx + 1}
@@ -750,6 +983,13 @@ export function AssessmentRunner({
                 );
               })}
             </div>
+            <Button
+              variant="primary"
+              onClick={() => setReviewMode(true)}
+              className="w-full text-xs font-bold mt-1"
+            >
+              Review &amp; Submit ({attempt.questions.length - unanswered}/{attempt.questions.length})
+            </Button>
           </nav>
 
           {/* Essential Live Camera & Screen Share View */}

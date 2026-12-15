@@ -30,14 +30,14 @@ export const qk = {
 
 /** Refresh everything that depends on an application's state. */
 export function invalidateApplication(qc: QueryClient, slug: string, appId?: string) {
-  void qc.invalidateQueries({ queryKey: qk.apps(slug) });
-  void qc.invalidateQueries({ queryKey: qk.notifications(slug) });
+  void qc.invalidateQueries({ queryKey: qk.apps(slug), refetchType: "all" });
+  void qc.invalidateQueries({ queryKey: qk.notifications(slug), refetchType: "all" });
   if (appId) {
     for (const key of [qk.overview(slug, appId), qk.assessments(slug, appId), qk.interviews(slug, appId), qk.offer(slug, appId), qk.onboarding(slug, appId), qk.draft(slug, appId)]) {
-      void qc.invalidateQueries({ queryKey: key });
+      void qc.invalidateQueries({ queryKey: key, refetchType: "all" });
     }
-    void qc.invalidateQueries({ queryKey: ["interview", slug] });
-    void qc.invalidateQueries({ queryKey: ["assessment", slug] });
+    void qc.invalidateQueries({ queryKey: ["interview", slug], refetchType: "all" });
+    void qc.invalidateQueries({ queryKey: ["assessment", slug], refetchType: "all" });
   }
 }
 

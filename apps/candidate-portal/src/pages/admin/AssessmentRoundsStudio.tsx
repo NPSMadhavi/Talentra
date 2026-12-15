@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from "react";
+import { api } from "@/lib/api";
 import { Button } from "@/components/ui/Button";
 import { Card, Pill } from "@/components/ui/Card";
 import { Modal } from "@/components/ui/feedback";
@@ -931,31 +932,217 @@ export function AssessmentRoundsStudio({ jobs, applications, tenant }: Assessmen
   const [currentPage, setCurrentPage] = useState<number>(1);
   const PAGE_SIZE = 5;
 
-  // Sync rounds when selected job changes
+  // 3-Tier Round 1 MCQ Bank State (100 Generated -> Select 70 in bottom list -> Randomised N per candidate)
+  const [allBankQuestions, setAllBankQuestions] = useState<McqQuestion[]>([]);
+  const [selectedBankIds, setSelectedBankIds] = useState<string[]>([]);
+  const [selectionMode, setSelectionMode] = useState<boolean>(false);
+  const [bankGenerating, setBankGenerating] = useState(false);
+  const [questionsModalOpen, setQuestionsModalOpen] = useState(false);
+  const [modalQuestionSearch, setModalQuestionSearch] = useState("");
+
+  useEffect(() => {
+    if (selectedJobId === "default" && jobs[0]?.id) {
+      setSelectedJobId(jobs[0].id);
+    }
+  }, [jobs, selectedJobId]);
+
+  const effectiveJobId = selectedJobId !== "default" ? selectedJobId : jobs[0]?.id || "";
+
+  // Sync rounds and load/initialize the 100 -> 70 MCQ bank whenever the selected job changes
   useEffect(() => {
     const savedForJob = readStoredRounds(`bh_assessment_rounds_${selectedJobId}`, selectedJob.title);
-    const savedDefault = selectedJobId === "default"
-      ? null
-      : readStoredRounds("bh_assessment_rounds_default", selectedJob.title);
+    const savedDefault =
+      selectedJobId === "default" ? null : readStoredRounds("bh_assessment_rounds_default", selectedJob.title);
     const fresh = savedForJob || savedDefault || getDefaultRounds(selectedJob.title);
     setRounds(fresh);
     setActiveRoundTab(fresh[0]?.id || "round-1");
     setCurrentPage(1);
-  }, [selectedJobId, selectedJob.id, selectedJob.title]);
+    setAllBankQuestions([]);
+    setSelectedBankIds([]);
+    setSelectionMode(false);
+
+    if (!effectiveJobId) return;
+    let cancelled = false;
+    setBankGenerating(true);
+    api<{ ok: boolean; bank: any }>(`/t/${tenant.slug}/jobs/${effectiveJobId}/mcq-bank`)
+      .then((res) => {
+        if (cancelled || !res.bank) return;
+        const bankQs = Array.isArray(res.bank.questions) ? res.bank.questions : [];
+        if (bankQs.length > 0) {
+          const mappedAll: McqQuestion[] = bankQs.map((q: any) => ({
+            id: q.id,
+            prompt: q.prompt,
+            options: q.options,
+            correctOptionIndex: q.correctOptionIndex,
+            category: q.category || "Technical",
+            difficulty: "MEDIUM" as const,
+            points: q.points || 10,
+          }));
+          setAllBankQuestions(mappedAll);
+          const selIds = bankQs.filter((q: any) => q.selected).map((q: any) => String(q.id));
+          const initialSel = selIds.length > 0 ? selIds : mappedAll.slice(0, 70).map((q) => q.id);
+          setSelectedBankIds(initialSel);
+          const isConfirmed = res.bank.confirmed !== false;
+          setSelectionMode(!isConfirmed);
+          const drawCount =
+            typeof res.bank.candidateDrawCount === "number" && res.bank.candidateDrawCount > 0
+              ? res.bank.candidateDrawCount
+              : 30;
+          const bankDuration =
+            typeof res.bank.durationMinutes === "number" && res.bank.durationMinutes > 0
+              ? res.bank.durationMinutes
+              : undefined;
+          const displayQs = isConfirmed ? mappedAll.filter((q) => initialSel.includes(q.id)) : mappedAll;
+          setRounds((prev) =>
+            prev.map((r) =>
+              r.type === "TECHNICAL_MCQ"
+                ? {
+                    ...r,
+                    ...(bankDuration ? { durationMinutes: bankDuration } : {}),
+                    mcqQuestionCount: drawCount,
+                    mcqQuestions: displayQs,
+                  }
+                : r,
+            ),
+          );
+        }
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (!cancelled) setBankGenerating(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedJobId, effectiveJobId, selectedJob.title, tenant.slug]);
+
+  const handleGenerate100Mcqs = async (roundId: string) => {
+    const drawCount = Math.max(5, Math.min(70, Number(currentRound.mcqQuestionCount) || 30));
+    setBankGenerating(true);
+    try {
+      if (!effectiveJobId) {
+        const qs = synthesizeQuestionsForRole(selectedJob.title, 100);
+        setAllBankQuestions(qs);
+        const top70 = qs.slice(0, 70).map((q) => q.id);
+        setSelectedBankIds(top70);
+        setSelectionMode(true);
+        handleUpdateRound(roundId, { mcqQuestions: qs, mcqQuestionCount: drawCount });
+        setSaveConfirmation("Generated 100 MCQs. Select 70 below and click Confirm Selection.");
+        setTimeout(() => setSaveConfirmation(""), 3500);
+        return;
+      }
+
+      const res = await api<{ ok: boolean; bank: any }>(`/t/${tenant.slug}/jobs/${effectiveJobId}/mcq-bank/generate`, {
+        method: "POST",
+        json: { curatedTargetCount: 70, candidateDrawCount: drawCount },
+      });
+      if (res.bank?.questions) {
+        const bankQs = res.bank.questions;
+        const mappedAll: McqQuestion[] = bankQs.map((q: any) => ({
+          id: q.id,
+          prompt: q.prompt,
+          options: q.options,
+          correctOptionIndex: q.correctOptionIndex,
+          category: q.category || "Technical",
+          difficulty: "MEDIUM" as const,
+          points: q.points || 10,
+        }));
+        const selIds = bankQs.filter((q: any) => q.selected).map((q: any) => String(q.id));
+        setAllBankQuestions(mappedAll);
+        setSelectedBankIds(selIds.length > 0 ? selIds : mappedAll.slice(0, 70).map((q) => q.id));
+        setSelectionMode(true);
+        setRounds((prev) =>
+          prev.map((r) =>
+            r.id === roundId
+              ? {
+                  ...r,
+                  mcqQuestionCount: drawCount,
+                  mcqQuestions: mappedAll,
+                }
+              : r,
+          ),
+        );
+        setCurrentPage(1);
+        setSaveConfirmation(`Generated ${mappedAll.length} MCQs. Review selection below and click Confirm Selection.`);
+        setTimeout(() => setSaveConfirmation(""), 4000);
+      }
+    } finally {
+      setBankGenerating(false);
+    }
+  };
+
+  const handleConfirmMcqSelection = async (roundId: string) => {
+    const sourceList = allBankQuestions.length > 0 ? allBankQuestions : currentRound.mcqQuestions || [];
+    const selSet = new Set(selectedBankIds);
+    const confirmedQs = sourceList.filter((q) => selSet.has(q.id));
+    const finalQs = confirmedQs.length > 0 ? confirmedQs : sourceList.slice(0, 70);
+    const drawCount = Math.max(5, Math.min(finalQs.length || 70, Number(currentRound.mcqQuestionCount) || 30));
+
+    setSelectionMode(false);
+    handleUpdateRound(roundId, {
+      mcqQuestions: finalQs,
+      mcqQuestionCount: drawCount,
+    });
+
+    if (effectiveJobId) {
+      await api(`/t/${tenant.slug}/jobs/${effectiveJobId}/mcq-bank/curate`, {
+        method: "PUT",
+        json: {
+          selectedIds: finalQs.map((q) => q.id),
+          curatedTargetCount: finalQs.length,
+          candidateDrawCount: drawCount,
+          confirmed: true,
+          questions: sourceList.map((q) => ({
+            id: q.id,
+            prompt: q.prompt,
+            options: q.options,
+            correctOptionIndex: q.correctOptionIndex,
+            category: q.category || "Technical",
+            points: q.points || 10,
+            selected: finalQs.some((f) => f.id === q.id),
+          })),
+        },
+      }).catch(() => undefined);
+    }
+
+    setSaveConfirmation(`Confirmed ${finalQs.length} active questions (unselected removed).`);
+    setTimeout(() => setSaveConfirmation(""), 3500);
+  };
 
   // Current active round
   const currentRound: AssessmentRoundItem =
     rounds.find((r) => r.id === activeRoundTab) || rounds[0] || getDefaultRounds(selectedJob.title)[0]!;
   const pendingDeleteRound = rounds.find((round) => round.id === pendingDeleteRoundId);
 
-  // Helper: Save all rounds
+  // Helper: Save all rounds + persist active MCQ bank in one unified action
   const handleSaveAllRounds = () => {
     const syncedRounds = normalizeRoundOrder(
       rounds.map((r) => {
         if (r.type !== "TECHNICAL_MCQ") return r;
-        const count = Math.max(5, Math.min(50, Number(r.mcqQuestionCount) || r.mcqQuestions?.length || 20));
-        const qs = synthesizeQuestionsForRole(selectedJob.title, count, r.mcqQuestions);
-        return { ...r, mcqQuestionCount: count, mcqQuestions: qs };
+        const drawCount = Math.max(5, Math.min(70, Number(r.mcqQuestionCount) || 30));
+        const qs = r.mcqQuestions && r.mcqQuestions.length > 0 ? r.mcqQuestions : synthesizeQuestionsForRole(selectedJob.title, 70);
+        if (effectiveJobId) {
+          void api(`/t/${tenant.slug}/jobs/${effectiveJobId}/mcq-bank/curate`, {
+            method: "PUT",
+            json: {
+              selectedIds: qs.map((q) => q.id),
+              curatedTargetCount: qs.length,
+              candidateDrawCount: drawCount,
+              durationMinutes: Number(r.durationMinutes) || 60,
+              confirmed: true,
+              questions: qs.map((q) => ({
+                id: q.id,
+                prompt: q.prompt,
+                options: q.options,
+                correctOptionIndex: q.correctOptionIndex,
+                category: q.category || "Technical",
+                points: q.points || 10,
+                selected: true,
+              })),
+            },
+          }).catch(() => undefined);
+        }
+        return { ...r, mcqQuestionCount: drawCount, mcqQuestions: qs };
       }),
     );
     const storageKey = `bh_assessment_rounds_${selectedJobId}`;
@@ -1100,7 +1287,7 @@ export function AssessmentRoundsStudio({ jobs, applications, tenant }: Assessmen
           candidateName: selectedCandidate.candidateName,
           candidateResume: resumeContext,
           questionCount: targetCount,
-          difficulty: taskDifficulty,
+          ...(round.type === "LIVE_CODING" ? { difficulty: taskDifficulty } : {}),
         }),
       });
 
@@ -1611,9 +1798,9 @@ SESSION DETAILS:
           {rounds.map((round) => {
             const isActive = activeRoundTab === round.id;
             const roundSummary = round.type === "TECHNICAL_MCQ"
-              ? `${round.mcqQuestionCount || round.mcqQuestions?.length || 20} questions · ${round.durationMinutes} min`
+              ? `${round.mcqQuestionCount || round.mcqQuestions?.length || 30} questions · ${round.durationMinutes} min`
               : round.type === "LIVE_CODING"
-                ? `${(round.selectedDifficulty || "MEDIUM").toLowerCase().replace(/^./, (letter) => letter.toUpperCase())} · ${round.durationMinutes} min`
+                ? `Live Task · ${round.durationMinutes} min`
                 : `${round.durationMinutes} min · Video call`;
 
             return (
@@ -1831,56 +2018,23 @@ SESSION DETAILS:
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2 text-sm font-semibold text-ink">
                       <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#E7F0EC] text-brand"><Sparkle size={14} /></span>
-                      MCQ Configuration &amp; Experience Calibration
+                      MCQ Configuration
                     </div>
                     <Button
                       type="button"
                       variant="ghost"
-                      loading={isGeneratingAi}
-                      onClick={() => void handleTriggerAiGeneration(currentRound)}
+                      loading={bankGenerating}
+                      onClick={() => void handleGenerate100Mcqs(currentRound.id)}
                       className="text-xs font-semibold text-brand"
                     >
                       Regenerate MCQs
                     </Button>
                   </div>
 
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <span className="text-sm font-medium text-ink-2">
-                      Difficulty ({selectedJob.experience || "Role default"})
-                    </span>
-                    <div className="flex items-center rounded-lg bg-[#EAF0ED] p-0.5">
-                      {(
-                        [
-                          { level: "EASY", label: "Easy (73%)", pct: 73 },
-                          { level: "MEDIUM", label: "Medium (83%)", pct: 83 },
-                          { level: "HARD", label: "Hard (93%)", pct: 93 },
-                        ] as const
-                      ).map((opt) => {
-                        const selected =
-                          (currentRound.selectedDifficulty || resolveExperienceTier(selectedJob.experience).difficulty) === opt.level;
-                        return (
-                          <button
-                            key={opt.level}
-                            type="button"
-                            onClick={() =>
-                              handleUpdateRound(currentRound.id, {
-                                selectedDifficulty: opt.level,
-                                passPercentage: opt.pct,
-                              })
-                            }
-                            className={`rounded-md px-2.5 py-1.5 text-xs font-semibold transition-colors ${
-                              selected ? "bg-white text-ink shadow-sm" : "text-ink-muted hover:text-ink"
-                            }`}
-                          >
-                            {opt.label}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
                   <div className="flex items-center justify-between gap-3">
-                    <label htmlFor={`round-question-count-${currentRound.id}`} className="text-sm font-medium text-ink-2">Questions</label>
+                    <label htmlFor={`round-question-count-${currentRound.id}`} className="text-sm font-medium text-ink-2">
+                      Questions
+                    </label>
                     <div className="flex h-10 w-24 items-center rounded-xl border border-[#DDE7E2] bg-white px-2.5">
                       <input
                         id={`round-question-count-${currentRound.id}`}
@@ -1889,13 +2043,12 @@ SESSION DETAILS:
                         value={questionCount === 0 ? "" : String(questionCount)}
                         onChange={(event) => {
                           const digits = event.target.value.replace(/\D/g, "");
-                          handleUpdateRound(currentRound.id, {
-                            mcqQuestionCount: digits === "" ? 0 : Math.min(50, Number(digits)),
-                          });
+                          const nextCount = digits === "" ? 0 : Math.min(70, Number(digits));
+                          handleUpdateRound(currentRound.id, { mcqQuestionCount: nextCount });
                         }}
                         onBlur={() => {
                           if (questionCount < 1) {
-                            handleUpdateRound(currentRound.id, { mcqQuestionCount: 20 });
+                            handleUpdateRound(currentRound.id, { mcqQuestionCount: 30 });
                           } else if (questionCount < 5) {
                             handleUpdateRound(currentRound.id, { mcqQuestionCount: 5 });
                           }
@@ -1937,80 +2090,232 @@ SESSION DETAILS:
                   </div>
                 </div>
 
-                {/* Editable MCQ Questions List */}
-                <div className="rounded-2xl border border-line bg-white p-4 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold uppercase tracking-wider text-ink-muted">
-                      Editable Questions ({currentRound.mcqQuestions?.length || 0})
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => handleAddMcqQuestion(currentRound.id)}
-                      className="text-xs font-semibold text-brand hover:underline"
-                    >
-                      + Add question
-                    </button>
+                {/* Compact Summary Bar + "See all selected questions" Modal Trigger */}
+                <div className="rounded-2xl border border-line bg-white px-5 py-4 flex flex-wrap items-center justify-between gap-3">
+                  <div className="space-y-0.5">
+                    <div className="text-sm font-bold text-ink">
+                      {selectionMode
+                        ? `${allBankQuestions.length || currentRound.mcqQuestions?.length || 0} JD-Relevant Questions Generated`
+                        : `${currentRound.mcqQuestions?.length || 0} Selected Questions Active`}
+                    </div>
+                    <p className="text-xs text-ink-muted">
+                      {selectionMode
+                        ? `Selected ${selectedBankIds.length} of ${allBankQuestions.length || currentRound.mcqQuestions?.length || 0}. Open to select 70 and confirm.`
+                        : `Candidates receive ${currentRound.mcqQuestionCount || 30} randomized questions from this ${currentRound.mcqQuestions?.length || 70}-question bank.`}
+                    </p>
                   </div>
-                  <div className="max-h-[340px] space-y-3 overflow-y-auto pr-1">
-                    {(currentRound.mcqQuestions || []).slice(0, 20).map((q, qIdx) => (
-                      <div key={q.id || qIdx} className="rounded-xl border border-line bg-canvas p-3 space-y-2 text-xs">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-bold text-ink">Q{qIdx + 1}</span>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              handleUpdateRound(currentRound.id, {
-                                mcqQuestions: (currentRound.mcqQuestions || []).filter((_, i) => i !== qIdx),
-                              })
-                            }
-                            className="text-[11px] font-semibold text-rose-600 hover:underline"
-                          >
-                            Remove
-                          </button>
-                        </div>
-                        <input
-                          type="text"
-                          value={q.prompt}
-                          onChange={(e) => {
-                            const next = [...(currentRound.mcqQuestions || [])];
-                            next[qIdx] = { ...q, prompt: e.target.value };
-                            handleUpdateRound(currentRound.id, { mcqQuestions: next });
-                          }}
-                          className="w-full rounded-lg border border-line bg-white px-2.5 py-1.5 text-xs font-medium text-ink focus:border-brand focus:outline-none"
-                        />
-                        <div className="grid gap-1.5 sm:grid-cols-2">
-                          {(q.options || []).map((opt, oIdx) => (
-                            <div key={oIdx} className="flex items-center gap-1.5">
-                              <input
-                                type="radio"
-                                name={`correct-${currentRound.id}-${q.id || qIdx}`}
-                                checked={q.correctOptionIndex === oIdx}
-                                onChange={() => {
-                                  const next = [...(currentRound.mcqQuestions || [])];
-                                  next[qIdx] = { ...q, correctOptionIndex: oIdx };
-                                  handleUpdateRound(currentRound.id, { mcqQuestions: next });
-                                }}
-                                title="Mark as correct answer"
-                              />
-                              <input
-                                type="text"
-                                value={opt}
-                                onChange={(e) => {
-                                  const nextOpts = [...(q.options || [])];
-                                  nextOpts[oIdx] = e.target.value;
-                                  const next = [...(currentRound.mcqQuestions || [])];
-                                  next[qIdx] = { ...q, options: nextOpts };
-                                  handleUpdateRound(currentRound.id, { mcqQuestions: next });
-                                }}
-                                className="w-full rounded-md border border-line bg-white px-2 py-1 text-[11px] text-ink focus:border-brand focus:outline-none"
-                              />
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    ))}
+                  <div className="flex items-center gap-2.5">
+                    <Button
+                      type="button"
+                      variant={selectionMode ? "primary" : "ghost"}
+                      size="sm"
+                      onClick={() => {
+                        setModalQuestionSearch("");
+                        setQuestionsModalOpen(true);
+                      }}
+                      className="text-xs font-semibold"
+                    >
+                      {selectionMode
+                        ? `Select & Confirm (${selectedBankIds.length}/${allBankQuestions.length || 100})`
+                        : `See all selected questions (${currentRound.mcqQuestions?.length || 0})`}
+                    </Button>
                   </div>
                 </div>
+
+                {/* Modal / Popup for All Selected / Generated Questions */}
+                {questionsModalOpen && (
+                  <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
+                    <div className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-line bg-white shadow-2xl">
+                      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line bg-slate-50 px-6 py-4">
+                        <div>
+                          <h3 className="text-base font-bold text-ink">
+                            {selectionMode
+                              ? `Select 70 Questions — ${selectedJob.title} (${selectedBankIds.length} / ${allBankQuestions.length || currentRound.mcqQuestions?.length || 0})`
+                              : `All Selected Questions — ${selectedJob.title} (${currentRound.mcqQuestions?.length || 0})`}
+                          </h3>
+                          <p className="text-xs text-ink-muted">
+                            Tailored to {selectedJob.title} JD • Candidates draw {currentRound.mcqQuestionCount || 30} randomized questions ({currentRound.durationMinutes} min)
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setQuestionsModalOpen(false)}
+                          className="rounded-lg border border-line bg-white px-2.5 py-1 text-xs font-semibold text-ink-muted hover:text-ink"
+                        >
+                          Close
+                        </button>
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-6 py-3">
+                        <input
+                          type="text"
+                          value={modalQuestionSearch}
+                          onChange={(e) => setModalQuestionSearch(e.target.value)}
+                          placeholder="Search questions or options..."
+                          className="w-full sm:w-72 rounded-xl border border-line bg-white px-3 py-1.5 text-xs text-ink focus:border-brand focus:outline-none"
+                        />
+                        <div className="flex flex-wrap items-center gap-3">
+                          {selectionMode ? (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setSelectedBankIds(
+                                    (allBankQuestions.length > 0 ? allBankQuestions : currentRound.mcqQuestions || [])
+                                      .slice(0, 70)
+                                      .map((q) => q.id),
+                                  )
+                                }
+                                className="text-xs font-semibold text-ink-muted hover:text-ink"
+                              >
+                                Select top 70
+                              </button>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="primary"
+                                onClick={() => void handleConfirmMcqSelection(currentRound.id)}
+                                className="text-xs font-bold"
+                              >
+                                Confirm Selection ({selectedBankIds.length})
+                              </Button>
+                            </>
+                          ) : (
+                            <>
+                              {allBankQuestions.length > (currentRound.mcqQuestions?.length || 0) && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectionMode(true);
+                                    handleUpdateRound(currentRound.id, { mcqQuestions: allBankQuestions });
+                                  }}
+                                  className="text-xs font-semibold text-ink-muted hover:text-ink"
+                                >
+                                  Edit selection ({currentRound.mcqQuestions?.length || 0}/{allBankQuestions.length})
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => handleAddMcqQuestion(currentRound.id)}
+                                className="text-xs font-semibold text-brand hover:underline"
+                              >
+                                + Add question
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex-1 space-y-3 overflow-y-auto p-6">
+                        {(currentRound.mcqQuestions || [])
+                          .map((q, qIdx) => ({ q, qIdx }))
+                          .filter(({ q }) => {
+                            const needle = modalQuestionSearch.trim().toLowerCase();
+                            if (!needle) return true;
+                            return (
+                              q.prompt.toLowerCase().includes(needle) ||
+                              (q.options || []).some((o) => o.toLowerCase().includes(needle))
+                            );
+                          })
+                          .map(({ q, qIdx }) => {
+                            const isChecked = selectedBankIds.includes(q.id);
+                            return (
+                              <div
+                                key={q.id || qIdx}
+                                className={`rounded-xl border p-3.5 space-y-2 text-xs ${
+                                  selectionMode && isChecked
+                                    ? "border-[#008EC4]/40 bg-sky-50/30"
+                                    : "border-line bg-canvas"
+                                }`}
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <div className="flex items-center gap-2">
+                                    {selectionMode && (
+                                      <input
+                                        type="checkbox"
+                                        checked={isChecked}
+                                        onChange={() =>
+                                          setSelectedBankIds((prev) =>
+                                            prev.includes(q.id) ? prev.filter((id) => id !== q.id) : [...prev, q.id],
+                                          )
+                                        }
+                                        className="h-4 w-4 rounded border-line text-[#008EC4] cursor-pointer"
+                                      />
+                                    )}
+                                    <span className="font-bold text-ink">Q{qIdx + 1}</span>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      handleUpdateRound(currentRound.id, {
+                                        mcqQuestions: (currentRound.mcqQuestions || []).filter((_, i) => i !== qIdx),
+                                      })
+                                    }
+                                    className="text-[11px] font-semibold text-rose-600 hover:underline"
+                                  >
+                                    Remove
+                                  </button>
+                                </div>
+                                <input
+                                  type="text"
+                                  value={q.prompt}
+                                  onChange={(e) => {
+                                    const next = [...(currentRound.mcqQuestions || [])];
+                                    next[qIdx] = { ...q, prompt: e.target.value };
+                                    handleUpdateRound(currentRound.id, { mcqQuestions: next });
+                                  }}
+                                  className="w-full rounded-lg border border-line bg-white px-2.5 py-1.5 text-xs font-medium text-ink focus:border-brand focus:outline-none"
+                                />
+                                <div className="grid gap-1.5 sm:grid-cols-2">
+                                  {(q.options || []).map((opt, oIdx) => (
+                                    <div key={oIdx} className="flex items-center gap-1.5">
+                                      <input
+                                        type="radio"
+                                        name={`correct-modal-${currentRound.id}-${q.id || qIdx}`}
+                                        checked={q.correctOptionIndex === oIdx}
+                                        onChange={() => {
+                                          const next = [...(currentRound.mcqQuestions || [])];
+                                          next[qIdx] = { ...q, correctOptionIndex: oIdx };
+                                          handleUpdateRound(currentRound.id, { mcqQuestions: next });
+                                        }}
+                                        title="Mark as correct answer"
+                                      />
+                                      <input
+                                        type="text"
+                                        value={opt}
+                                        onChange={(e) => {
+                                          const nextOpts = [...(q.options || [])];
+                                          nextOpts[oIdx] = e.target.value;
+                                          const next = [...(currentRound.mcqQuestions || [])];
+                                          next[qIdx] = { ...q, options: nextOpts };
+                                          handleUpdateRound(currentRound.id, { mcqQuestions: next });
+                                        }}
+                                        className="w-full rounded-md border border-line bg-white px-2 py-1 text-[11px] text-ink focus:border-brand focus:outline-none"
+                                      />
+                                    </div>
+                                  ))}
+                                </div>
+                              </div>
+                            );
+                          })}
+                      </div>
+
+                      <div className="flex items-center justify-end gap-2.5 border-t border-line bg-slate-50 px-6 py-3.5">
+                        <Button
+                          type="button"
+                          variant="primary"
+                          size="sm"
+                          onClick={() => {
+                            handleSaveAllRounds();
+                            setQuestionsModalOpen(false);
+                          }}
+                        >
+                          Save &amp; Close
+                        </Button>
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 
@@ -2623,19 +2928,6 @@ SESSION DETAILS:
                             placeholder="Category"
                             className="rounded-md border border-line bg-canvas px-2 py-0.5 text-xs font-semibold text-ink-2 w-36"
                           />
-                          <select
-                            value={q.difficulty || "MEDIUM"}
-                            onChange={(e) =>
-                              handleUpdateMcqQuestion(currentRound.id, q.id, {
-                                difficulty: e.target.value as any,
-                              })
-                            }
-                            className="rounded-md border border-line bg-surface px-2 py-0.5 text-xs font-semibold text-ink"
-                          >
-                            <option value="EASY">Easy</option>
-                            <option value="MEDIUM">Medium</option>
-                            <option value="HARD">Hard</option>
-                          </select>
                         </div>
 
                         <div className="flex items-center gap-3 text-xs">

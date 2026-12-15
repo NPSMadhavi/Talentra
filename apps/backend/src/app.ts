@@ -12,6 +12,8 @@ import { apiLimiter } from "./middlewares/rateLimit.middleware.js";
 import { apiRouter } from "./routes/index.js";
 import { authRoutes } from "./routes/auth.routes.js";
 import { labRoutes } from "./routes/lab.routes.js";
+import { publicCareersRoutes } from "./routes/publicCareers.routes.js";
+import { serveEmbedScript } from "./controllers/publicCareers.controller.js";
 import { logger } from "./utils/logger.js";
 
 export function createApp() {
@@ -38,6 +40,9 @@ export function createApp() {
   app.use(pinoHttp({ logger, autoLogging: { ignore: (req) => req.url === "/api/health" } }));
   app.use(express.json({ limit: "1mb" }));
   app.use(cookieParser());
+  // Public External Career Page API & embeddable widget (X-API-Key authenticated, no CSRF cookie)
+  app.use("/api/public/v1/careers", publicCareersRoutes);
+  app.get("/embed/careers.js", serveEmbedScript);
   app.use("/api", apiLimiter, loadSession, csrfGuard);
 
   app.use("/api", apiRouter);

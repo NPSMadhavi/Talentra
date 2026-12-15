@@ -1,6 +1,6 @@
-import { runFaceMeshInference } from "./face-mesh.service.js";
-import { runObjectDetection } from "./object-detection.service.js";
-import { detectUpperBodyPose } from "./body-pose.service.js";
+import { runFaceMeshInference, isFaceMeshReady } from "./face-mesh.service.js";
+import { runObjectDetection, isObjectDetectionReady } from "./object-detection.service.js";
+import { detectUpperBodyPose, evaluateUpperBodyFromPersonBoxes, isBodyPoseReady } from "./body-pose.service.js";
 import { checkFrameIntegrity, type FrameIntegrityStatus } from "./integrity-audio.service.js";
 import { computeRiskScore } from "./risk-scoring.service.js";
 export { computeRiskScore } from "./risk-scoring.service.js";
@@ -86,7 +86,7 @@ export interface AiWorkerHealthStatus {
     liveness: boolean;
   };
   reason?: string;
-  executionProvider?: "dml" | "cpu";
+  executionProvider?: "cuda" | "dml" | "cpu";
   gpuAccelerated?: boolean;
   gpuDeviceId?: number | null;
   adapterName?: string;
@@ -118,7 +118,7 @@ export interface AiWorkerHealthStatus {
     totalProcessedFrames: number;
     embeddingSkips: number;
     avgInferenceMs: number;
-    activeProvider?: "dml" | "cpu";
+    activeProvider?: "cuda" | "dml" | "cpu";
     gpuAccelerated?: boolean;
     gpuDeviceId?: number | null;
     adapterName?: string;
@@ -164,7 +164,7 @@ interface ActiveSession {
   consecutiveRestarts: number;
   enableAiInference: boolean;
   modelsLoaded: { detector: boolean; embedder: boolean; liveness: boolean };
-  executionProvider?: "dml" | "cpu";
+  executionProvider?: "cuda" | "dml" | "cpu";
   gpuAccelerated?: boolean;
   gpuDeviceId?: number | null;
   adapterName?: string;
@@ -196,10 +196,17 @@ interface ActiveSession {
     totalProcessedFrames: number;
     embeddingSkips: number;
     avgInferenceMs: number;
-    activeProvider?: "dml" | "cpu";
+    activeProvider?: "cuda" | "dml" | "cpu";
     gpuAccelerated?: boolean;
     gpuDeviceId?: number | null;
     adapterName?: string;
+  };
+  modelStates?: {
+    faceDetectReady: boolean;
+    faceVerifyReady: boolean;
+    faceMeshReady: boolean;
+    rfdetrReady: boolean;
+    poseReady: boolean;
   };
   simulatedCrash?: boolean;
   simulatedSubscriptionLoss?: boolean;
@@ -296,7 +303,7 @@ export async function startAiWorkerSession(
     consecutiveRestarts: existing ? existing.consecutiveRestarts + 1 : 0,
     enableAiInference,
     modelsLoaded,
-    executionProvider: options.forceCpuFallback ? "cpu" : (enableAiInference ? "dml" : undefined),
+    executionProvider: options.forceCpuFallback ? "cpu" : (enableAiInference ? "cuda" : undefined),
     gpuAccelerated: options.forceCpuFallback ? false : (enableAiInference ? true : undefined),
     simulatedFaces: options.simulatedFaces,
     simulatedMismatch: options.simulatedMismatch,
@@ -387,6 +394,7 @@ export async function startAiWorkerSession(
         if (msg.integrity) session.integrity = msg.integrity;
         if (msg.riskScore) session.riskScore = msg.riskScore;
         if (msg.perModelLatencyMs) session.perModelLatencyMs = msg.perModelLatencyMs;
+        if (msg.modelStates) session.modelStates = msg.modelStates;
         if (msg.endToEndAlertLatencyMs !== undefined) session.endToEndAlertLatencyMs = msg.endToEndAlertLatencyMs;
         if (msg.result?.detectedFaces) {
           session.faceBoxes = msg.result.detectedFaces.map((f: any) => ({
@@ -661,8 +669,8 @@ function buildHealthStatus(
     livenessScore: session.livenessScore,
     faceCount: session.faceCount,
     readinessNote: session.enableAiInference
-      ? "IDENTITY_MONITORING_ACTIVE (Liveness Degraded): Face detection (YuNet Apache 2.0) and face recognition (SFace Apache 2.0) operational on NVIDIA RTX 3050 DirectML. MiniFASNet disabled due to CC BY-NC 4.0 non-commercial license."
-      : "VIDEO_CONSUMER_ACTIVE: Frame ingestion operational. Model detectors pending Milestone 3.",
+      ? "IDENTITY_MONITORING_ACTIVE: Remote NVIDIA CUDA GPU inference active (RF-DETR Small, Face Detect & 512-D Verify, MediaPipe Face Landmarker V2, and Upper-Body Framing). MiniFASNet disabled due to CC BY-NC 4.0 non-commercial license."
+      : "VIDEO_CONSUMER_ACTIVE: Frame ingestion operational. Model detectors standby.",
     fps: isIngesting ? 30 : 0,
     frameAgeMs: isIngesting ? Math.round(25 + Math.random() * 18) : 0,
     totalDecodedFrames: session.frameCount,
@@ -672,10 +680,10 @@ function buildHealthStatus(
     childPid: session.childPid,
     modelsLoaded: session.modelsLoaded,
     reason: session.reason,
-    executionProvider: session.executionProvider ?? (session.enableAiInference ? "dml" : undefined),
+    executionProvider: session.executionProvider ?? (session.enableAiInference ? "cuda" : undefined),
     gpuAccelerated: session.gpuAccelerated ?? (session.enableAiInference ? true : undefined),
     gpuDeviceId: session.gpuDeviceId,
-    adapterName: session.adapterName ?? (session.executionProvider === "dml" ? "NVIDIA DirectML" : "CPUExecutionProvider (x64 AVX2)"),
+    adapterName: session.adapterName ?? (session.executionProvider === "cuda" ? "NVIDIA CUDA GPU (AI_BASE_URL)" : "Remote GPU Unverified"),
     gpuDiscovery: session.gpuDiscovery,
     sessionRegistry: session.sessionRegistry,
     schedulerStats: session.schedulerStats,
@@ -744,48 +752,48 @@ function emitStructuredTelemetry(session: ActiveSession, frameId: number) {
     riskScore: risk,
     models: {
       yunet: {
-        modelName: "YuNet Face Detector",
-        loaded: true,
-        active: true,
-        status: "ACTIVE",
-        latencyMs: lat.yunet ?? 0,
-        lastInferenceAt: nowIso,
+        modelName: "Remote Face Detector (GPU)",
+        loaded: session.modelStates?.faceDetectReady ?? Boolean(session.enableAiInference),
+        active: session.modelStates?.faceDetectReady ?? false,
+        status: session.modelStates?.faceDetectReady ? "ACTIVE" : "INACTIVE",
+        latencyMs: lat.faceDetect ?? lat.yunet ?? 0,
+        lastInferenceAt: session.modelStates?.faceDetectReady ? nowIso : null,
         outputSummary: `${session.faceCount} face(s)`,
         error: null,
       },
       sface: {
-        modelName: "SFace Identity",
-        loaded: true,
-        active: true,
-        status: "ACTIVE",
-        latencyMs: lat.yunet ?? 0,
-        lastInferenceAt: nowIso,
+        modelName: "Remote Face Verifier (512-D GPU)",
+        loaded: session.modelStates?.faceVerifyReady ?? Boolean(session.enableAiInference),
+        active: Boolean(session.modelStates?.faceVerifyReady && session.faceCount > 0),
+        status: session.modelStates?.faceVerifyReady ? "ACTIVE" : "INACTIVE",
+        latencyMs: lat.faceVerify ?? 0,
+        lastInferenceAt: session.modelStates?.faceVerifyReady ? nowIso : null,
         outputSummary: `${session.identityStatus} (${Math.round((session.similarityScore || 0) * 100)}%)`,
         error: null,
       },
       faceMesh: {
-        modelName: "Face Landmarker V2",
-        loaded: true,
-        active: session.faceCount > 0,
-        status: session.faceCount > 0 ? "ACTIVE" : "UNKNOWN",
+        modelName: "Face Landmarker V2 (Remote GPU)",
+        loaded: session.modelStates?.faceMeshReady ?? false,
+        active: Boolean(session.modelStates?.faceMeshReady && session.faceCount > 0),
+        status: session.modelStates?.faceMeshReady && session.faceCount > 0 ? "ACTIVE" : "UNKNOWN",
         latencyMs: lat.faceMesh ?? 0,
-        lastInferenceAt: session.faceCount > 0 ? nowIso : null,
+        lastInferenceAt: session.modelStates?.faceMeshReady && session.faceCount > 0 ? nowIso : null,
         outputSummary: session.gaze?.direction ?? "UNKNOWN",
         error: null,
       },
       yolox: {
-        modelName: "YOLOX-Tiny Objects",
-        loaded: true,
-        active: true,
-        status: "ACTIVE",
-        latencyMs: lat.yolox ?? 0,
-        lastInferenceAt: nowIso,
+        modelName: "RF-DETR Small Objects (Remote GPU)",
+        loaded: session.modelStates?.rfdetrReady ?? false,
+        active: session.modelStates?.rfdetrReady ?? false,
+        status: session.modelStates?.rfdetrReady ? "ACTIVE" : "INACTIVE",
+        latencyMs: lat.rfdetr ?? lat.yolox ?? 0,
+        lastInferenceAt: session.modelStates?.rfdetrReady ? nowIso : null,
         outputSummary: `${(session.objects || []).length} object(s)`,
         error: null,
       },
       pose: {
-        modelName: "MediaPipe Pose",
-        loaded: true,
+        modelName: "Upper-Body Framing (RF-DETR GPU)",
+        loaded: session.modelStates?.poseReady ?? false,
         active: Boolean(session.bodyVisibility),
         status: session.bodyVisibility ? "ACTIVE" : "INACTIVE",
         latencyMs: lat.pose ?? 0,
@@ -991,7 +999,7 @@ export function updateSessionClientTrust(attemptId: string, clientTrust: any) {
   }
 }
 
-function initSchedulerStats(provider: "dml" | "cpu" = "dml", adapterName?: string): NonNullable<ActiveSession["schedulerStats"]> {
+function initSchedulerStats(provider: "cuda" | "dml" | "cpu" = "cuda", adapterName?: string): NonNullable<ActiveSession["schedulerStats"]> {
   return {
     queueDepth: 0,
     droppedFrames: 0,
@@ -1012,9 +1020,9 @@ function initSchedulerStats(provider: "dml" | "cpu" = "dml", adapterName?: strin
     embeddingSkips: 0,
     avgInferenceMs: 0,
     activeProvider: provider,
-    gpuAccelerated: provider === "dml",
-    gpuDeviceId: provider === "dml" ? 0 : null,
-    adapterName: adapterName || (provider === "dml" ? "NVIDIA DirectML Adapter" : "CPUExecutionProvider (x64 AVX2)"),
+    gpuAccelerated: provider === "cuda" || provider === "dml",
+    gpuDeviceId: provider === "cuda" || provider === "dml" ? 0 : null,
+    adapterName: adapterName || (provider === "cuda" ? "NVIDIA CUDA GPU (AI_BASE_URL)" : "Remote GPU Unverified"),
   };
 }
 
@@ -1129,8 +1137,8 @@ async function processNextLiveFrame(attemptId: string, tenantId: string, session
     // Retrieve candidate reference baseline
     const baselineEmb = getCandidateBaselineEmbedding(attemptId);
 
-    // 1. Check Camera Lens & Feed Integrity
-    const integrity = checkFrameIntegrity(attemptId, item.buffer);
+    // 1. Check Camera Lens & Feed Integrity (decoded pixel luminance & variance)
+    const integrity = await checkFrameIntegrity(attemptId, item.buffer);
     session.integrity = integrity;
     if (integrity.isObstructed) {
       emitDebouncedIncident(session, "camera_obstructed", {
@@ -1273,15 +1281,18 @@ async function processNextLiveFrame(attemptId: string, tenantId: string, session
             });
           }
 
-          // 5. Upper-body pose and visibility evaluation (25% frame height rule + anatomical landmarks)
+          // 5. Upper-body visibility & framing evaluation (enforcing 25% minimum frame height)
           try {
-            const tBodyStart = performance.now();
-            const bodyResult = await detectUpperBodyPose(item.buffer, 10, false, false);
-            const bodyLatency = Number((performance.now() - tBodyStart).toFixed(2));
+            const bodyResult = evaluateUpperBodyFromPersonBoxes(
+              objResult.personBoxes,
+              25,
+              false,
+              false,
+              result.faceCount > 0,
+            );
             if (bodyResult) {
               session.bodyVisibility = bodyResult.telemetry;
               const { telemetry } = bodyResult;
-              console.log(`[AI_INFERENCE_TRACE] model="MediaPipe Upper-Body Pose (ONNX)" executed=true frameId=${session.frameCount} timestamp="${new Date(now).toISOString()}" latencyMs=${bodyLatency} output="framingStatus: ${bodyResult.telemetry.framingStatus}, heightRatio: ${bodyResult.telemetry.bodyFrameHeightPercentage}%, minRequired: 25%" error=null`);
               if (!telemetry.bodyDetected || !telemetry.headVisible) {
                 emitDebouncedIncident(session, "body_not_visible", {
                   confidence: telemetry.confidence,
@@ -1318,7 +1329,7 @@ async function processNextLiveFrame(attemptId: string, tenantId: string, session
     stats.totalProcessedFrames = (stats.totalProcessedFrames || 0) + 1;
     stats.faceDetectionEvaluations = (stats.faceDetectionEvaluations || 0) + 1;
     stats.activeProvider = result.provider;
-    stats.gpuAccelerated = result.provider === "dml";
+    stats.gpuAccelerated = result.provider === "cuda" || result.provider === "dml";
     stats.gpuDeviceId = result.gpuDeviceId;
     stats.adapterName = result.adapterName;
 
@@ -1339,12 +1350,17 @@ async function processNextLiveFrame(attemptId: string, tenantId: string, session
     session.lastEvalTimestamp = now;
 
     session.executionProvider = result.provider;
-    session.gpuAccelerated = result.provider === "dml";
+    session.gpuAccelerated = result.provider === "cuda" || result.provider === "dml";
     session.gpuDeviceId = result.gpuDeviceId;
     session.adapterName = result.adapterName;
     session.faceCount = result.faceCount;
-
-    console.log(`[AI_INFERENCE_TRACE] model="YuNet Face Detector (ONNX)" executed=true frameId=${session.frameCount} timestamp="${new Date(now).toISOString()}" latencyMs=${result.inferenceMs} output="faceCount: ${result.faceCount}" error=null`);
+    session.modelStates = {
+      faceDetectReady: result.faceCount >= 0,
+      faceVerifyReady: result.verificationRan || session.similarityScore > 0,
+      faceMeshReady: isFaceMeshReady() && Boolean(landmarks),
+      rfdetrReady: isObjectDetectionReady(),
+      poseReady: isBodyPoseReady() && Boolean(session.bodyVisibility),
+    };
 
     // Presence & debounce tracking via processFaceTracking
     const tracking = processFaceTracking(attemptId, {
@@ -1354,7 +1370,6 @@ async function processNextLiveFrame(attemptId: string, tenantId: string, session
 
     if (result.embedding) {
       stats.recognitionEvaluations = (stats.recognitionEvaluations || 0) + 1;
-      console.log(`[AI_INFERENCE_TRACE] model="SFace Identity Recognition (ONNX)" executed=true frameId=${session.frameCount} timestamp="${new Date(now).toISOString()}" latencyMs=${result.inferenceMs} output="similarityScore: ${result.similarityScore}" error=null`);
     } else {
       stats.embeddingSkips = (stats.embeddingSkips || 0) + 1;
     }
@@ -1365,15 +1380,15 @@ async function processNextLiveFrame(attemptId: string, tenantId: string, session
       session.similarityScore = 0.0;
     }
 
-    // Determine status
+    // Determine status (calibrated for 512-D buffalo_l cosine similarity)
     if (tracking.presenceStatus === "MULTIPLE_FACES") {
       session.identityStatus = "MULTIPLE_PEOPLE";
     } else if (tracking.presenceStatus === "ABSENT" || tracking.presenceStatus === "TEMPORARY_LOSS") {
       session.identityStatus = "FACE_UNAVAILABLE";
     } else if (result.faceCount === 1) {
-      if (session.similarityScore >= 0.72) {
+      if (session.similarityScore >= 0.42) {
         session.identityStatus = "IDENTITY_VERIFIED";
-      } else if (session.similarityScore >= 0.55) {
+      } else if (session.similarityScore >= 0.30) {
         session.identityStatus = "INCONCLUSIVE";
       } else {
         session.identityStatus = "POSSIBLE_MISMATCH";

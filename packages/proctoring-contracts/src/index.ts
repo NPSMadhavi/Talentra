@@ -269,7 +269,7 @@ export interface ModelSchedulerMetrics {
   avgInferenceMs: number;
   endToEndAlertLatencyMs: number;
   perModelLatencyMs: Record<string, number>;
-  activeProvider: "dml" | "cpu";
+  activeProvider: "cuda" | "dml" | "cpu";
   gpuAccelerated: boolean;
   adapterName?: string;
 }
@@ -396,7 +396,7 @@ export interface ProctoringTelemetryPayload {
     avgInferenceMs: number;
     endToEndAlertLatencyMs?: number;
     perModelLatencyMs?: Record<string, number>;
-    activeProvider: "dml" | "cpu";
+    activeProvider: "cuda" | "dml" | "cpu";
     gpuAccelerated: boolean;
     adapterName?: string;
   };

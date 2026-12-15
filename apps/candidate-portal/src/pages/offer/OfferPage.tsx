@@ -8,7 +8,7 @@ import { useAcceptOffer, useDeclineOffer, useMe, useOffer, useOverview } from "@
 import { useTenantCtx } from "@/components/layout/TenantContext";
 import { Button, ButtonAnchor, ButtonLink } from "@/components/ui/Button";
 import { Pill } from "@/components/ui/Card";
-import { InlineError, PageLoader } from "@/components/ui/feedback";
+import { ErrorState, InlineError, PageLoader } from "@/components/ui/feedback";
 import { Checkbox, Field, Input, Textarea } from "@/components/ui/form";
 import { Check, Download, File as FileIcon, Mail } from "@/components/ui/icons";
 import { Avatar } from "@/components/ui/misc";
@@ -28,8 +28,6 @@ export function OfferPage() {
   const accept = useAcceptOffer(tenant.slug, appId);
   const decline = useDeclineOffer(tenant.slug, appId);
   const [mode, setMode] = useState<"idle" | "sign" | "decline">("idle");
-  const [localAccepted, setLocalAccepted] = useState(false);
-  const [localSignature, setLocalSignature] = useState("");
 
   const signForm = useForm<AcceptOfferInput>({
     resolver: zodResolver(acceptOfferSchema),
@@ -43,67 +41,24 @@ export function OfferPage() {
     if (rawTerms) customTerms = JSON.parse(rawTerms);
   } catch {}
 
-  const fallbackOffer = {
-    id: "off-101",
-    status: (localAccepted ? "ACCEPTED" : "SENT") as "SENT" | "ACCEPTED" | "DECLINED" | "EXPIRED",
-    respondBy: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
-    signatureName: localSignature || null,
-    respondedAt: localAccepted ? new Date().toISOString() : null,
-    terms: [
-      { label: "Position", value: customTerms?.jobTitle || "Software Developer" },
-      { label: "Annual Base Salary", value: customTerms?.baseSalary || "S$ 120,000 / year" },
-      { label: "Joining Bonus", value: customTerms?.bonus || "S$ 12,000" },
-      { label: "Equity Grant", value: customTerms?.equity || "5,000 RSUs (4-year vesting)" },
-      { label: "Workplace & Location", value: customTerms?.location || "Singapore (Hybrid)" },
-      { label: "Start Date", value: customTerms?.startDate || "1st of next month" },
-    ],
-    message:
-      customTerms?.message ||
-      "We were thoroughly impressed by your performance in the assessment and technical interview rounds. We are delighted to extend this formal offer to join our engineering organization at TalentraAI.",
-    letter: {
-      id: "formal-offer-letter",
-      name: "TalentraAI_Official_Offer_Letter.pdf",
-      sizeBytes: 184520,
-    },
-    recruiter: {
-      name: "Tanuja HR",
-      email: "hr@brutallyhired.com",
-      title: "HR Director & Administrator",
-    },
-  };
-
-  const o = offer.data || fallbackOffer;
-  if (localAccepted) {
-    o.status = "ACCEPTED";
-    o.signatureName = localSignature;
-    o.respondedAt = new Date().toISOString();
-  }
-
   const handleSignSubmit = async (v: AcceptOfferInput) => {
-    try {
-      await accept.mutateAsync(v);
-    } catch {
-      // Graceful local progression
-    }
-    setLocalAccepted(true);
-    setLocalSignature(v.signatureName);
+    await accept.mutateAsync(v);
     setMode("idle");
 
-    // Advance candidate to HIRED in localStorage
     try {
       const rawApps = localStorage.getItem("bh_admin_applications");
-      let candidateEmail = "netopsysai@gmail.com";
-      let candidateName = v.signatureName || "praveen Nobi";
-      let jobTitle = "Ai Ml";
+      let candidateEmail = me.data?.email || "";
+      let candidateName = v.signatureName || me.data?.displayName || "Candidate";
+      let jobTitle = overview.data?.job.title || "Role";
       if (rawApps) {
         const parsed = JSON.parse(rawApps);
         if (Array.isArray(parsed)) {
           const updated = parsed.map((a: any) => {
-            if (a.id === appId || a.stage === "OFFER") {
+            if (a.id === appId) {
               candidateEmail = a.candidateEmail || a.email || candidateEmail;
               candidateName = a.candidateName || candidateName;
               jobTitle = a.jobTitle || jobTitle;
-              return { ...a, stage: "HIRED" };
+              return { ...a, stage: "ONBOARDING" };
             }
             return a;
           });
@@ -111,21 +66,32 @@ export function OfferPage() {
         }
       }
 
-      // Dispatch Welcome to the Team / Hired email!
-      await sendEmailNotification({
-        to: candidateEmail,
-        recipientName: candidateName,
-        stage: "HIRED",
-        jobTitle,
-        portalPath: `/${tenant.slug}/applications/${appId}/onboarding`,
-        tenantSlug: tenant.slug,
-      });
+      if (candidateEmail) {
+        await sendEmailNotification({
+          to: candidateEmail,
+          recipientName: candidateName,
+          stage: "HIRED",
+          jobTitle,
+          portalPath: `/${tenant.slug}/applications/${appId}/onboarding`,
+          tenantSlug: tenant.slug,
+        });
+      }
     } catch (err) {
-      console.warn("Failed to advance to HIRED post-offer:", err);
+      console.warn("Post-acceptance sync warning:", err);
     }
   };
 
   if (offer.isPending && !offer.data) return <PageLoader />;
+  if (offer.isError) return <ErrorState error={offer.error} onRetry={() => void offer.refetch()} />;
+  if (!offer.data) {
+    return (
+      <div className="card mx-auto max-w-lg p-8 text-center space-y-2">
+        <h2 className="text-xl font-bold text-ink">No Offer Issued Yet</h2>
+        <p className="text-sm text-ink-muted">Your offer letter will appear here once finalized and sent by the hiring team.</p>
+      </div>
+    );
+  }
+  const o = offer.data;
   const firstName = me.data?.displayName?.split(" ")[0];
   const daysLeft = f.daysUntil(o.respondBy);
 

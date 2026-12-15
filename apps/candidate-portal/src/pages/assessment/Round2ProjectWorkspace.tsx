@@ -412,7 +412,13 @@ export function Round2ProjectWorkspace({
       });
       const data = await res.json();
       if (!res.ok) {
-        throw new Error(data?.error || "Failed to submit Round 2 project.");
+        const errObj = data?.error;
+        const msg =
+          (typeof errObj === "object" && errObj !== null ? errObj.message || errObj.code : undefined) ||
+          data?.message ||
+          (typeof errObj === "string" ? errObj : undefined) ||
+          `Failed to submit Round 2 project (HTTP ${res.status}).`;
+        throw new Error(msg);
       }
       await proctoringLab.stop();
       proctor.stop();

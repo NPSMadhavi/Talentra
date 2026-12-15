@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { api } from "@/lib/api";
 import { Button } from "@/components/ui/Button";
 import { Card, Pill } from "@/components/ui/Card";
 import {
@@ -29,6 +30,9 @@ export interface ScreeningQuestion {
   points: number;
   category?: string;
   required?: boolean;
+  isAiGenerated?: boolean;
+  isManuallyEdited?: boolean;
+  jdSnapshotHash?: string;
 }
 
 export interface RoleThresholdPolicy {
@@ -369,10 +373,51 @@ export function BrutallyScoreModule({ jobs, tenant, applications = [] }: Brutall
   });
 
   const [questionsNotice, setQuestionsNotice] = useState<string>("");
+  const [questionsLoading, setQuestionsLoading] = useState<boolean>(false);
+  const [regeneratingAi, setRegeneratingAi] = useState<boolean>(false);
 
-  // Load or generate role-specific screening questions when selected role changes
+  // Load or auto-generate 5 JD-driven AI screening questions from backend when selected role changes
   useEffect(() => {
     const roleKey = `bh_role_screening_questions_${selectedJob.id}`;
+    let cancelled = false;
+
+    if (selectedJob.id && selectedJob.id !== "default") {
+      setQuestionsLoading(true);
+      api<{ ok: boolean; questions: ScreeningQuestion[]; policy?: Partial<RoleThresholdPolicy> }>(
+        `/t/${tenant.slug}/jobs/${selectedJob.id}/screening-questions`,
+      )
+        .then((res) => {
+          if (cancelled) return;
+          if (Array.isArray(res.questions) && res.questions.length > 0) {
+            setScreeningQuestions(res.questions);
+            localStorage.setItem(roleKey, JSON.stringify(res.questions));
+            localStorage.setItem("bh_global_screening_questions", JSON.stringify(res.questions));
+          }
+          if (res.policy) {
+            if (typeof res.policy.screeningScoreThreshold === "number") {
+              setScreeningThreshold(res.policy.screeningScoreThreshold);
+            }
+            if (typeof res.policy.screeningDeadlineDays === "number") {
+              setScreeningDeadlineDays(res.policy.screeningDeadlineDays);
+            }
+            if (typeof res.policy.autoShortlistOnPass === "boolean") {
+              setAutoShortlist(res.policy.autoShortlistOnPass);
+            }
+          }
+        })
+        .catch(() => {
+          if (cancelled) return;
+          const fallback = buildRoleScreeningQuestions(selectedJob);
+          setScreeningQuestions(fallback);
+        })
+        .finally(() => {
+          if (!cancelled) setQuestionsLoading(false);
+        });
+      return () => {
+        cancelled = true;
+      };
+    }
+
     const savedRole = localStorage.getItem(roleKey);
     let nextQuestions: ScreeningQuestion[];
     if (savedRole) {
@@ -385,36 +430,22 @@ export function BrutallyScoreModule({ jobs, tenant, applications = [] }: Brutall
     } else {
       nextQuestions = buildRoleScreeningQuestions(selectedJob);
     }
-
-    // Always keep Expected CTC & Total Experience synced to the role's configured budget & experience
-    const roleLpa = extractMaxLpaFromRange((selectedJob as JobItem).compensationRange);
-    const expCfg = buildExperienceConfig((selectedJob as JobItem).experience);
-    nextQuestions = nextQuestions.map((q) => {
-      if (q.id === "q-expected-ctc" && roleLpa !== undefined) {
-        return {
-          ...q,
-          placeholder: `e.g. ${roleLpa}`,
-          maxExpectedValue: roleLpa,
-          expectedAnswer: `Up to S$${roleLpa} SGD (matching role budget)`,
-        };
-      }
-      if (q.id === "q-total-experience" && (selectedJob as JobItem).experience) {
-        return {
-          ...q,
-          options: expCfg.options,
-          correctOptionIndex: expCfg.correctOptionIndex,
-          expectedAnswer: expCfg.expectedAnswer,
-        };
-      }
-      return q;
-    });
-
     setScreeningQuestions(nextQuestions);
     localStorage.setItem(roleKey, JSON.stringify(nextQuestions));
     localStorage.setItem("bh_global_screening_questions", JSON.stringify(nextQuestions));
-  }, [selectedJob.id, (selectedJob as JobItem).compensationRange, (selectedJob as JobItem).experience]);
+  }, [selectedJob.id, tenant.slug]);
 
-  const handleSaveScreeningQuestions = () => {
+  const buildCurrentPolicyPayload = () => ({
+    jobId: selectedJob.id,
+    jobTitle: selectedJob.title,
+    resumeScoreThreshold: resumeThreshold,
+    screeningScoreThreshold: screeningThreshold,
+    screeningDeadlineDays,
+    autoShortlistOnPass: autoShortlist,
+    strictProctoring,
+  });
+
+  const handleSaveScreeningQuestions = async () => {
     const emptyPrompt = screeningQuestions.find((q) => !q.prompt.trim());
     if (emptyPrompt) {
       dispatchToast("Every screening question must have a prompt.", "error");
@@ -425,23 +456,88 @@ export function BrutallyScoreModule({ jobs, tenant, applications = [] }: Brutall
       dispatchToast("Question points must be at least 1.", "error");
       return;
     }
-    localStorage.setItem(`bh_role_screening_questions_${selectedJob.id}`, JSON.stringify(screeningQuestions));
-    localStorage.setItem("bh_global_screening_questions", JSON.stringify(screeningQuestions));
+
+    if (selectedJob.id && selectedJob.id !== "default") {
+      try {
+        const res = await api<{ ok: boolean; questions: ScreeningQuestion[] }>(
+          `/t/${tenant.slug}/jobs/${selectedJob.id}/screening-questions`,
+          {
+            method: "PUT",
+            json: {
+              questions: screeningQuestions,
+              policy: buildCurrentPolicyPayload(),
+            },
+          },
+        );
+        if (Array.isArray(res.questions)) {
+          setScreeningQuestions(res.questions);
+          localStorage.setItem(`bh_role_screening_questions_${selectedJob.id}`, JSON.stringify(res.questions));
+          localStorage.setItem("bh_global_screening_questions", JSON.stringify(res.questions));
+        }
+      } catch (err: any) {
+        dispatchToast(err?.message || "Failed to save screening questions to server.", "error");
+        return;
+      }
+    } else {
+      localStorage.setItem(`bh_role_screening_questions_${selectedJob.id}`, JSON.stringify(screeningQuestions));
+      localStorage.setItem("bh_global_screening_questions", JSON.stringify(screeningQuestions));
+    }
+
     const msg = `Saved ${screeningQuestions.length} screening questions for ${selectedJob.title}.`;
     setQuestionsNotice("Saved");
     dispatchToast(msg, "success");
     setTimeout(() => setQuestionsNotice(""), 3000);
   };
 
-  const handleResetScreeningQuestions = () => {
-    const synced = buildRoleScreeningQuestions(selectedJob);
-    setScreeningQuestions(synced);
-    localStorage.setItem(`bh_role_screening_questions_${selectedJob.id}`, JSON.stringify(synced));
-    localStorage.setItem("bh_global_screening_questions", JSON.stringify(synced));
-    const msg = `Generated JD-based screening questions for ${selectedJob.title}.`;
-    setQuestionsNotice("Updated");
+  const handleResetScreeningQuestions = async () => {
+    if (selectedJob.id && selectedJob.id !== "default") {
+      setRegeneratingAi(true);
+      try {
+        const res = await api<{ ok: boolean; questions: ScreeningQuestion[] }>(
+          `/t/${tenant.slug}/jobs/${selectedJob.id}/screening-questions/regenerate`,
+          { method: "POST", json: { preserveManual: false } },
+        );
+        if (Array.isArray(res.questions) && res.questions.length > 0) {
+          setScreeningQuestions(res.questions);
+          localStorage.setItem(`bh_role_screening_questions_${selectedJob.id}`, JSON.stringify(res.questions));
+          localStorage.setItem("bh_global_screening_questions", JSON.stringify(res.questions));
+        }
+      } catch (err: any) {
+        dispatchToast(err?.message || "Failed to regenerate AI screening questions.", "error");
+        setRegeneratingAi(false);
+        return;
+      } finally {
+        setRegeneratingAi(false);
+      }
+    } else {
+      const synced = buildRoleScreeningQuestions(selectedJob);
+      setScreeningQuestions(synced);
+      localStorage.setItem(`bh_role_screening_questions_${selectedJob.id}`, JSON.stringify(synced));
+      localStorage.setItem("bh_global_screening_questions", JSON.stringify(synced));
+    }
+
+    const msg = `Regenerated 5 JD-based AI screening questions for ${selectedJob.title}.`;
+    setQuestionsNotice("AI Regenerated");
     dispatchToast(msg, "success");
     setTimeout(() => setQuestionsNotice(""), 3000);
+  };
+
+  const handleRevertQuestionToAi = async (questionId: string) => {
+    if (!selectedJob.id || selectedJob.id === "default") return;
+    try {
+      const res = await api<{ ok: boolean; questions: ScreeningQuestion[] }>(
+        `/t/${tenant.slug}/jobs/${selectedJob.id}/screening-questions/${questionId}/revert`,
+        { method: "POST", json: {} },
+      );
+      if (Array.isArray(res.questions)) {
+        setScreeningQuestions(res.questions);
+        localStorage.setItem(`bh_role_screening_questions_${selectedJob.id}`, JSON.stringify(res.questions));
+        localStorage.setItem("bh_global_screening_questions", JSON.stringify(res.questions));
+      }
+      dispatchToast("Question reverted to Auto-AI JD generation.", "success");
+    } catch (err: any) {
+      dispatchToast(err?.message || "Failed to revert question to AI.", "error");
+    }
   };
 
   const persistQuestions = (updated: ScreeningQuestion[]) => {
@@ -459,8 +555,10 @@ export function BrutallyScoreModule({ jobs, tenant, applications = [] }: Brutall
       placeholder: "Enter placeholder text...",
       expectedAnswer: "Candidate response details",
       points: 20,
-      category: "General",
+      category: "Custom",
       required: true,
+      isAiGenerated: false,
+      isManuallyEdited: true,
     };
     persistQuestions([...screeningQuestions, newQ]);
   };
@@ -473,7 +571,7 @@ export function BrutallyScoreModule({ jobs, tenant, applications = [] }: Brutall
     persistQuestions(
       screeningQuestions.map((q) => {
         if (q.id !== id) return q;
-        const next = { ...q, ...updates };
+        const next = { ...q, ...updates, isManuallyEdited: true };
         if (typeof updates.correctOptionIndex === "number" && next.options[updates.correctOptionIndex]) {
           next.expectedAnswer = next.options[updates.correctOptionIndex];
         }
@@ -682,9 +780,14 @@ export function BrutallyScoreModule({ jobs, tenant, applications = [] }: Brutall
       {/* ────────────────────────────────────────────────────────── */}
       <section className="space-y-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <h2 className="text-base font-bold text-ink">Screening questions</h2>
+          <div>
+            <h2 className="text-base font-bold text-ink">Screening questions</h2>
+            <p className="text-xs text-ink-muted">
+              5 role-specific questions auto-generated from the Job Description. Edit any item anytime or let AI evaluate autonomously.
+            </p>
+          </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {questionsNotice && (
               <span className="flex items-center gap-1 text-xs font-bold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200">
                 <Check size={13} />
@@ -694,11 +797,13 @@ export function BrutallyScoreModule({ jobs, tenant, applications = [] }: Brutall
             <Button
               variant="ghost"
               onClick={handleResetScreeningQuestions}
+              disabled={regeneratingAi || questionsLoading}
               className="flex items-center gap-1.5 text-xs font-semibold"
-              title="Reset questions"
-              aria-label="Reset questions"
+              title="Regenerate 5 questions from Job Description with AI"
+              aria-label="Regenerate with AI"
             >
               <Sparkle size={13} className="text-brand" />
+              <span>{regeneratingAi ? "Generating..." : "Regenerate with AI"}</span>
             </Button>
             <Button
               variant="ghost"
@@ -719,6 +824,12 @@ export function BrutallyScoreModule({ jobs, tenant, applications = [] }: Brutall
             </Button>
           </div>
         </div>
+
+        {questionsLoading && (
+          <div className="rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-xs font-medium text-sky-800">
+            Generating / syncing AI screening questions from Job Description...
+          </div>
+        )}
 
         {/* Screening Questions List */}
         <div className="space-y-4">
@@ -754,8 +865,29 @@ export function BrutallyScoreModule({ jobs, tenant, applications = [] }: Brutall
                     value={q.category || "General"}
                     onChange={(e) => handleUpdateScreeningQuestion(q.id, { category: e.target.value })}
                     placeholder="Category"
-                    className="rounded-md border border-line-soft bg-canvas px-2 py-0.5 text-[11px] font-semibold text-ink-2 w-28 focus:border-brand focus:outline-none"
+                    className="rounded-md border border-line-soft bg-canvas px-2 py-0.5 text-[11px] font-semibold text-ink-2 w-32 focus:border-brand focus:outline-none"
                   />
+
+                  {q.isManuallyEdited ? (
+                    <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                      Human Edited
+                      {selectedJob.id !== "default" && !q.id.startsWith("q-custom-") && (
+                        <button
+                          type="button"
+                          onClick={() => void handleRevertQuestionToAi(q.id)}
+                          className="ml-1 underline hover:text-amber-950"
+                          title="Revert this question back to Auto-AI JD generation"
+                        >
+                          Revert to AI
+                        </button>
+                      )}
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[10px] font-bold text-sky-700">
+                      <Sparkle size={10} />
+                      Auto-AI
+                    </span>
+                  )}
                 </div>
 
                 <div className="flex items-center gap-3 text-xs">

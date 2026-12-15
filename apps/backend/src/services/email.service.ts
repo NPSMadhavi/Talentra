@@ -95,7 +95,7 @@ export async function sendTemplate(opts: SendOptions): Promise<{ sent: boolean; 
   const heading = opts.heading || (t ? fill(t.heading, vars) : `Notification from ${tenantName}`);
   const body = opts.body || (t ? fill(t.body, vars) : "");
   const highlight = t?.highlight ? fill(t.highlight, vars) : null;
-  const url = opts.path ? new URL(opts.path, env.WEB_ORIGIN).toString() : null;
+  const url = opts.path ? new URL(opts.path.replace(/^\/brutallyhired(\/|$)/i, "/talentra$1"), env.WEB_ORIGIN).toString() : null;
 
   const isWarningTemplate =
     opts.template === "screening_on_hold" ||
@@ -219,8 +219,9 @@ export async function sendTemplate(opts: SendOptions): Promise<{ sent: boolean; 
 </html>`;
   const text = [heading, "", body, highlight ?? "", url ?? ""].filter(Boolean).join("\n");
 
+  const fromHeader = (env.EMAIL_FROM || '"Talentra AI" <noreply@talentra.sg>').replace(/Brutallyhired/gi, "Talentra AI");
   try {
-    const info = await transport.sendMail({ from: env.EMAIL_FROM, to: opts.to, subject, html, text, attachments: opts.attachments });
+    const info = await transport.sendMail({ from: fromHeader, to: opts.to, subject, html, text, attachments: opts.attachments });
     return { sent: true, messageId: info?.messageId };
   } catch (err: any) {
     // Email failures must not break the user's action unless throwOnError is requested.

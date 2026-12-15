@@ -90,7 +90,7 @@ export function useClientVisionProctor({
     const resolvedSlug =
       tenantSlug ||
       (typeof window !== "undefined" ? window.location.pathname.split("/").filter(Boolean)[0] : "") ||
-      "brutallyhired";
+      "talentra";
 
     let yoloInFlight = false;
     let lastYoloCallMs = 0;

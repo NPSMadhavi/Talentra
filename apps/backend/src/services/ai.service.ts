@@ -22,6 +22,38 @@ export interface AiChatOptions {
   timeoutMs?: number;
 }
 
+function stripOuterQuotes(val: string): string {
+  const t = val.trim();
+  if ((t.startsWith('"') && t.endsWith('"')) || (t.startsWith("'") && t.endsWith("'"))) {
+    return t.slice(1, -1).trim();
+  }
+  return t;
+}
+
+/** Centralized AI Gateway configuration loaded from validated env config. */
+export function getAiGatewayConfig(): { baseUrl: string; apiKey: string; model: string } {
+  const baseUrl = stripOuterQuotes(env.AI_BASE_URL || "").replace(/\/+$/, "");
+  const apiKey = stripOuterQuotes(env.AI_API_KEY || "");
+  const model = stripOuterQuotes(env.AI_MODEL || "qwen3.5:9b");
+  return { baseUrl, apiKey, model };
+}
+
+/** Returns a safe masked preview of an API key (prefix...suffix + length), never the full secret. */
+export function maskApiKey(apiKey: string): string {
+  if (!apiKey) return "(unset)";
+  if (apiKey.length <= 8) return `*** (len:${apiKey.length})`;
+  return `${apiKey.slice(0, 4)}...${apiKey.slice(-4)} (len:${apiKey.length})`;
+}
+
+/** Centralized AI Gateway auth headers (`x-api-key`). */
+export function buildAiGatewayHeaders(extraHeaders: Record<string, string> = {}): Record<string, string> {
+  const { apiKey } = getAiGatewayConfig();
+  return {
+    ...(apiKey ? { "x-api-key": apiKey } : {}),
+    ...extraHeaders,
+  };
+}
+
 /**
  * Universal caller for AI gateway / OpenAI-compatible / Qwen LLM server.
  * Supports Central AI Platform Gateway (/api/v1/chat) and OpenAI (/chat/completions).
@@ -34,30 +66,19 @@ export async function callAiChat({
 }: AiChatOptions): Promise<string | null> {
   if (!aiEnabled || !env.AI_BASE_URL) return null;
 
-  const baseUrl = env.AI_BASE_URL.replace(/\/$/, "");
-  const apiKey = env.AI_API_KEY || "";
-  const model = env.AI_MODEL || "qwen3.5:9b";
+  const { baseUrl, model } = getAiGatewayConfig();
+  const headers = buildAiGatewayHeaders({ "content-type": "application/json" });
 
-  const headers: Record<string, string> = {
-    "content-type": "application/json",
-    ...(apiKey ? { "x-api-key": apiKey, authorization: `Bearer ${apiKey}` } : {}),
-  };
-
-  const combinedMessage = systemPrompt
-    ? `${systemPrompt}\n\nTask / Input:\n${message}`
-    : message;
-
-  // 1. Try Central AI Platform Gateway /api/v1/chat
+  // 1. Try Central AI Platform Gateway /api/v1/chat (OpenAPI 3.1.0 ChatRequest)
   try {
     const res = await fetch(`${baseUrl}/api/v1/chat`, {
       method: "POST",
       headers,
       signal: AbortSignal.timeout(timeoutMs),
       body: JSON.stringify({
-        message: combinedMessage,
-        prompt: combinedMessage,
+        message: message.slice(0, 20000),
         model,
-        stream: false,
+        temperature,
         ...(systemPrompt ? { system_prompt: systemPrompt } : {}),
       }),
     });
@@ -455,7 +476,7 @@ export async function generateCandidateAssessmentQuestions(input: {
   candidateRole?: string;
   count?: number;
 }): Promise<GeneratedAssessment | null> {
-  const count = Math.max(1, Math.min(50, input.count || 30));
+  const count = Math.max(1, Math.min(100, input.count || 30));
   const skills = (input.candidateSkills || []).slice(0, 15);
   const jobSkills = (input.jobRequiredSkills || []).slice(0, 15);
   const experience = input.candidateExperience || "1-3 years";

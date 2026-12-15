@@ -66,6 +66,51 @@ export const MODEL_MANIFEST: Record<string, ModelProvenance> = {
   // ---------------------------------------------------------------------------
   // OBJECT & PROHIBITED ITEM DETECTION (YOLOX-TINY)
   // ---------------------------------------------------------------------------
+  // ---------------------------------------------------------------------------
+  // OBJECT & PROHIBITED ITEM DETECTION (RF-DETR SMALL / NANO VIA REMOTE GPU)
+  // ---------------------------------------------------------------------------
+  object_detection_rfdetr_small: {
+    modelId: "rfdetr-small",
+    architecture: "RF-DETR Small (Roboflow Real-Time Detection Transformer, DINOv2 backbone)",
+    task: "OBJECT_DETECTION",
+    repository: "https://github.com/roboflow/rf-detr",
+    revision: "official-roboflow-checkpoint",
+    downloadUrl: "remote://AI_BASE_URL/api/v1/proctoring/infer/rfdetr-small",
+    fileName: "rfdetr-small (Remote GPU)",
+    fileSizeBytes: 121741066,
+    sha256: "remote-gpu-hosted",
+    inputShape: [1, 3, 512, 512],
+    outputShape: [1, 300, 91],
+    codeLicense: "Apache 2.0",
+    weightsLicense: "Apache 2.0",
+    trainingDatasetProvenance: "MS COCO 2017 Dataset (91-class DETR indexing).",
+    commercialUsabilityStatus: "APPROVED_FOR_COMMERCIAL_USE",
+    commercialCleared: true,
+    licensingNotes:
+      "Primary object & multi-person detector running on remote NVIDIA CUDA GPU via AI_BASE_URL. Replaces local yolox_s.onnx.",
+  },
+
+  object_detection_rfdetr_nano: {
+    modelId: "rfdetr-nano",
+    architecture: "RF-DETR Nano (Roboflow Real-Time Detection Transformer, DINOv2 backbone)",
+    task: "OBJECT_DETECTION",
+    repository: "https://github.com/roboflow/rf-detr",
+    revision: "official-roboflow-checkpoint",
+    downloadUrl: "remote://AI_BASE_URL/api/v1/proctoring/infer/rfdetr-nano",
+    fileName: "rfdetr-nano (Remote GPU)",
+    fileSizeBytes: 114576771,
+    sha256: "remote-gpu-hosted",
+    inputShape: [1, 3, 384, 384],
+    outputShape: [1, 300, 91],
+    codeLicense: "Apache 2.0",
+    weightsLicense: "Apache 2.0",
+    trainingDatasetProvenance: "MS COCO 2017 Dataset (91-class DETR indexing).",
+    commercialUsabilityStatus: "APPROVED_FOR_COMMERCIAL_USE",
+    commercialCleared: true,
+    licensingNotes:
+      "Optional lower-latency fallback detector running on remote NVIDIA CUDA GPU via AI_BASE_URL.",
+  },
+
   object_detection_yolox: {
     modelId: "yolox_tiny_coco",
     architecture: "YOLOX-Tiny (High-performance anchor-free object detector)",

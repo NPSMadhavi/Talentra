@@ -2,6 +2,7 @@ import { prisma } from "@verity/db";
 import { ACCEPTED_DOCUMENT_MIME } from "@verity/shared";
 import { onboardingDto } from "../serializers/candidate.serializer.js";
 import { ownedApplication } from "../services/access.service.js";
+import { autoPopulateEmployeePayroll } from "../services/employeeAutofill.service.js";
 import { storeUpload } from "../services/file.service.js";
 import { internalEvent } from "../services/notification.service.js";
 import { ah, conflict, HttpError, notFound } from "../utils/errors.js";
@@ -41,5 +42,6 @@ export const uploadOnboardingDocument = ah(async (req, res) => {
     data: { status: "SUBMITTED", fileId: file.id, submittedAt: new Date(), reviewerNote: null },
   });
   await internalEvent(task.applicationId, "onboarding_document_submitted", { taskId: task.id }, userOf(req).id);
+  void autoPopulateEmployeePayroll(task.applicationId, { trigger: "document_submission" }).catch(() => undefined);
   res.status(201).json({ ok: true });
 });

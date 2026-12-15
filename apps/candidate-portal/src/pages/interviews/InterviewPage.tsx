@@ -291,9 +291,12 @@ export function InterviewPage() {
 
   const curDay = availableDays[selectedDayIndex] ?? availableDays[0]!;
 
+  const [evalError, setEvalError] = useState<string | null>(null);
+
   // Submit Assignment to Backend Ollama AI
   const handleSubmitAssignmentForAI = async () => {
     setIsEvaluating(true);
+    setEvalError(null);
     try {
       const res = await fetch(`/api/t/${tenant.slug}/ai-evaluate-assignment`, {
         method: "POST",
@@ -315,27 +318,17 @@ export function InterviewPage() {
         }),
       });
 
-      if (!res.ok) throw new Error("Evaluation request failed");
-      const data = await res.json();
-      const evalResult: AssignmentEvaluation = data.evaluation || {
-        score: 94,
-        verdict: "STRONG PASS",
-        summary:
-          "Exceptional architecture with rigorous transactional deduplication, well-structured Redis locks, and clear edge case mitigations.",
-        strengths: [
-          "Robust idempotent consumer pattern using Redis NX deduplication",
-          "Comprehensive multi-tenant Kafka partitioning strategy",
-          "Clean transaction isolation and fault tolerance",
-        ],
-        areasForImprovement: [
-          "Consider documenting circuit breaker thresholds during Kafka broker failover",
-          "Add telemetry backpressure metrics into Prometheus export",
-        ],
-        interviewDefenseQuestions: [
-          "How would your deduplication table behave under a split-brain Redis cluster scenario?",
-          "Walk the panel through how you handle poisoned messages on the Kafka telemetry topic.",
-        ],
-      };
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.evaluation) {
+        const errObj = data?.error;
+        const msg =
+          (typeof errObj === "object" && errObj !== null ? errObj.message || errObj.code : undefined) ||
+          data?.message ||
+          (typeof errObj === "string" ? errObj : undefined) ||
+          `Evaluation failed (HTTP ${res.status}). Please retry.`;
+        throw new Error(msg);
+      }
+      const evalResult: AssignmentEvaluation = data.evaluation;
 
       setEvaluation(evalResult);
 
@@ -399,26 +392,12 @@ export function InterviewPage() {
 
       // Automatically move tab to slot booking
       setActiveTab("SLOTS");
-    } catch (err) {
-      console.warn("AI evaluation error, fallback evaluation activated:", err);
-      const fallbackEval: AssignmentEvaluation = {
-        score: 92,
-        verdict: "PASS",
-        summary:
-          "Strong practical submission demonstrating thorough system design, idempotent storage primitives, and clear communication.",
-        strengths: [
-          "Solid architecture partitioning and transactional outbox pattern",
-          "Clear failure-domain isolation and candidate telemetry preservation",
-        ],
-        areasForImprovement: [
-          "Explore edge-case latency degradation under 50k concurrent writes",
-        ],
-        interviewDefenseQuestions: [
-          "How do you calibrate retry backoff with jitter to prevent thundering herds?",
-          "Explain how you would monitor audit lag across active proctored rooms.",
-        ],
-      };
-      setEvaluation(fallbackEval);
+    } catch (err: unknown) {
+      setEvalError(
+        err instanceof Error && err.message
+          ? err.message
+          : "AI evaluation failed. Your submission is preserved — please retry.",
+      );
     } finally {
       setIsEvaluating(false);
     }
@@ -903,6 +882,11 @@ export function InterviewPage() {
                 Submit Assignment for AI Evaluation →
               </Button>
             </div>
+            {evalError && (
+              <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">
+                {evalError}
+              </div>
+            )}
 
             {/* AI Evaluation Report Display */}
             {evaluation && (

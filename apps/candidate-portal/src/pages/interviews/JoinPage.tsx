@@ -849,7 +849,7 @@ export function JoinPage() {
                 {[
                   { n: 1, label: "Camera", done: camReady },
                   { n: 2, label: "Screen", done: screenReady },
-                  { n: 3, label: "Look check", done: gazeReady },
+                  { n: 3, label: "Gaze test", done: gazeReady },
                   { n: 4, label: "Join", done: false },
                 ].map((s) => (
                   <span
@@ -911,13 +911,13 @@ export function JoinPage() {
                 {precheckStep === 3 && (
                   <div className="space-y-3">
                     <p className="text-sm font-semibold text-ink">
-                      Step 3: Complete the 5-point eye gaze look check.
+                      Step 3: Complete the 5-point eye gaze test.
                     </p>
                     <Button
                       onClick={() => void proctoringLab.startCalibration()}
                       className="bg-[#007EA7] text-white font-bold text-xs"
                     >
-                      Start Look Check
+                      Start Gaze Test
                     </Button>
                   </div>
                 )}

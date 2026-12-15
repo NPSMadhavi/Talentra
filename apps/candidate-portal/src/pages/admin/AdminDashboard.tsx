@@ -45,6 +45,7 @@ import {
 import { Avatar, ScoreBadge, StagePill } from "@/components/ui/misc";
 import { ResumeDocViewer } from "@/components/common/ResumeDocViewer";
 import { applyBrand } from "@/lib/brand";
+import { TalentraLogo } from "@/components/layout/BrandMark";
 import { api, ApiError, tp } from "@/lib/api";
 import { pushSharedAdminState } from "@/lib/sharedStateSync";
 import { useLogout, useMe } from "@/api/hooks";
@@ -58,6 +59,10 @@ import { InterviewSlotsModule } from "./InterviewSlotsModule";
 import { InterviewsModule } from "./InterviewsModule";
 import { OfferModule } from "./OfferModule";
 import { OnboardingModule } from "./OnboardingModule";
+import { DocumentChecklistModule } from "./DocumentChecklistModule";
+import { PayrollModule } from "./PayrollModule";
+import { CareerApiIntegrationPanel } from "./CareerApiIntegrationPanel";
+import { CandidateCtcApprovalBox } from "./CandidateCtcApprovalBox";
 import {
   sendEmailNotification,
   getSentEmails,
@@ -113,6 +118,7 @@ interface AdminApplicationRecord {
   assessmentInvites?: Array<{
     id: string;
     status: string;
+    hrReviewStatus?: string | null;
     attempt?: { id: string; startedAt?: string | null; submittedAt?: string | null; autoScore?: number | null } | null;
   }>;
   user: {
@@ -194,6 +200,10 @@ function mapAdminApplication(application: AdminApplicationRecord): ApplicationIt
   const isInProgress =
     application.stage === "ASSESSMENT" &&
     (latestInvite?.status === "IN_PROGRESS" || Boolean(latestInvite?.attempt && !latestInvite.attempt.submittedAt));
+  const r1Score = typeof latestInvite?.attempt?.autoScore === "number" ? latestInvite.attempt.autoScore : undefined;
+  const stagePassedR1 = ["INTERVIEW", "OFFER", "ONBOARDING", "HIRED"].includes(application.stage);
+  const round1Submitted = latestInvite?.status === "SUBMITTED" || stagePassedR1;
+  const round1Passed = latestInvite?.hrReviewStatus === "APPROVED" || stagePassedR1;
 
   return {
     id: application.id,
@@ -211,6 +221,9 @@ function mapAdminApplication(application: AdminApplicationRecord): ApplicationIt
     screeningAiReason: typeof sr?.reason === "string" ? sr.reason : undefined,
     screeningAnswers: Array.isArray(sr?.answers) ? sr.answers : undefined,
     round1InProgress: isInProgress,
+    round1Submitted,
+    round1Passed,
+    round1Score: r1Score,
     assessmentStatus: latestInvite?.status || (application.stage === "ASSESSMENT" ? "INVITED" : undefined),
     proctoringReports: Array.isArray(sr?.proctoringReports) ? sr.proctoringReports : undefined,
     score,
@@ -530,7 +543,12 @@ export function AdminDashboard() {
   const navigate = useNavigate();
   const me = useMe();
   const logout = useLogout();
-  const staffMembership = me.data?.staffOf.find((membership) => membership.tenantSlug === tenant.slug);
+  const staffMembership = me.data?.staffOf.find(
+    (membership) =>
+      membership.tenantSlug === tenant.slug ||
+      (tenant.slug === "talentra" && membership.tenantSlug === "brutallyhired") ||
+      (tenant.slug === "brutallyhired" && membership.tenantSlug === "talentra"),
+  );
   const hasStaffAccess = Boolean(staffMembership);
 
   const handleSignOut = () => {
@@ -541,7 +559,7 @@ export function AdminDashboard() {
 
   // Active navigation tab
   const [activeTab, setActiveTab] = useState<
-    "dashboard" | "candidates" | "jobs" | "assessments" | "interviews" | "interviewSlots" | "brutallyScore" | "offers" | "onboarding" | "staff" | "settings"
+    "dashboard" | "candidates" | "jobs" | "assessments" | "interviews" | "interviewSlots" | "brutallyScore" | "offers" | "documents" | "onboarding" | "payroll" | "integrations" | "staff" | "settings"
   >("dashboard");
   const [visitedTabs, setVisitedTabs] = useState<Set<string>>(() => new Set(["dashboard"]));
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -1012,7 +1030,7 @@ export function AdminDashboard() {
           assessmentTerminated: false,
           rejectionReason: undefined,
           activeRound: 2,
-          score: Math.max(a.score || 0, 94),
+          score: a.round1Score ?? a.score ?? 0,
           notes: "Candidate selected for Round 1 / overridden by Admin. Round 2 unlocked & emailed.",
         }
         : a
@@ -1127,6 +1145,31 @@ export function AdminDashboard() {
     };
   }, []);
 
+  const [dismissedAdminNotifIds, setDismissedAdminNotifIds] = useState<string[]>(() => {
+    try {
+      const saved = localStorage.getItem("bh_admin_dismissed_notifs");
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const shortAlertName = (raw?: string | null) => {
+    const s = String(raw || "Candidate").trim();
+    if (s.includes("@")) return s.split("@")[0] || "Candidate";
+    const parts = s.split(/\s+/).filter(Boolean);
+    if (parts.length <= 1) return parts[0] || "Candidate";
+    return `${parts[0]} ${parts[1]!.charAt(0).toUpperCase()}.`;
+  };
+
+  const shortRoundLabel = (raw?: string | null) => {
+    const s = String(raw || "Interview").trim();
+    if (/round\s*1/i.test(s)) return "Round 1 MCQ";
+    if (/round\s*2/i.test(s)) return "Round 2";
+    if (/round\s*3/i.test(s)) return "Round 3";
+    return s.length > 18 ? `${s.slice(0, 16)}…` : s;
+  };
+
   const dashboardNotifications = useMemo(() => {
     const items: Array<{
       id: string;
@@ -1139,11 +1182,12 @@ export function AdminDashboard() {
     }> = [];
 
     for (const ln of lobbyNotifs.slice(0, 8)) {
+      const timeStr = ln.joinedAt || "Just now";
       items.push({
         id: `lobby-${ln.id}`,
-        title: `${ln.candidateName || "Candidate"} waiting in ${ln.roundLabel || "Interview Lobby"}`,
-        detail: `${ln.jobTitle || "Role"} • Joined at ${ln.joinedAt || "now"}`,
-        time: ln.joinedAt || "Just now",
+        title: `${shortAlertName(ln.candidateName)} • ${shortRoundLabel(ln.roundLabel)}`,
+        detail: `${ln.jobTitle || "Role"} • ${timeStr}`,
+        time: timeStr,
         tone: ln.admitted ? "success" : "warn",
         targetTab: "interviews",
         appId: ln.candidateId,
@@ -1151,12 +1195,14 @@ export function AdminDashboard() {
     }
 
     for (const app of applications.slice(0, 12)) {
+      const timeStr = formatAppliedTime(app.submittedAt);
+      const who = shortAlertName(app.candidateName || app.email);
       if (app.assessmentTerminated) {
         items.push({
           id: `term-${app.id}`,
-          title: `Proctoring Alert: ${app.candidateName || app.email} placed on hold`,
-          detail: `${app.jobTitle} • 5 integrity alerts recorded (pending review)`,
-          time: formatAppliedTime(app.submittedAt),
+          title: `${who} • Proctoring Hold`,
+          detail: `${app.jobTitle} • 5 alerts • ${timeStr}`,
+          time: timeStr,
           tone: "warn",
           targetTab: "candidates",
           appId: app.id,
@@ -1164,9 +1210,9 @@ export function AdminDashboard() {
       } else if (app.round1Passed && app.stage === "INTERVIEW") {
         items.push({
           id: `r1pass-${app.id}`,
-          title: `${app.candidateName || app.email} shortlisted for Interview`,
-          detail: `${app.jobTitle} • Round 1 passed (${app.round1Score ?? app.score}/100)`,
-          time: formatAppliedTime(app.submittedAt),
+          title: `${who} • Interview Ready`,
+          detail: `${app.jobTitle} • ${app.round1Score ?? app.score}/100 • ${timeStr}`,
+          time: timeStr,
           tone: "success",
           targetTab: "interviews",
           appId: app.id,
@@ -1174,9 +1220,9 @@ export function AdminDashboard() {
       } else if (app.stage === "OFFER" || app.stage === "HIRED") {
         items.push({
           id: `offer-${app.id}`,
-          title: `${app.candidateName || app.email} in ${app.stage} stage`,
-          detail: `${app.jobTitle}${app.finalCtc ? ` • CTC: S$${app.finalCtc}` : ""}`,
-          time: formatAppliedTime(app.submittedAt),
+          title: `${who} • ${app.stage === "HIRED" ? "Hired" : "Offer Stage"}`,
+          detail: `${app.jobTitle}${app.finalCtc ? ` • S$${app.finalCtc}` : ""} • ${timeStr}`,
+          time: timeStr,
           tone: "info",
           targetTab: "offers",
           appId: app.id,
@@ -1184,17 +1230,17 @@ export function AdminDashboard() {
       } else if (app.stage === "SUBMITTED" || app.stage === "IN_REVIEW") {
         items.push({
           id: `newapp-${app.id}`,
-          title: `New application: ${app.candidateName || app.email}`,
-          detail: `${app.jobTitle} • Talentra Score ${app.score}/100`,
-          time: formatAppliedTime(app.submittedAt),
+          title: `${who} • New Application`,
+          detail: `${app.jobTitle} • ${app.score}/100 • ${timeStr}`,
+          time: timeStr,
           tone: "info",
           targetTab: "candidates",
           appId: app.id,
         });
       }
     }
-    return items;
-  }, [applications, lobbyNotifs]);
+    return items.filter((item) => !dismissedAdminNotifIds.includes(item.id));
+  }, [applications, lobbyNotifs, dismissedAdminNotifIds]);
 
   const unreadNotifCount = useMemo(
     () => dashboardNotifications.filter((n) => !readAdminNotifIds.includes(n.id)).length,
@@ -1202,10 +1248,22 @@ export function AdminDashboard() {
   );
 
   const handleMarkAllAdminNotifsRead = () => {
-    const allIds = dashboardNotifications.map((n) => n.id);
+    const allIds = Array.from(new Set([...readAdminNotifIds, ...dashboardNotifications.map((n) => n.id)]));
     setReadAdminNotifIds(allIds);
     try {
       localStorage.setItem("bh_admin_read_notifs", JSON.stringify(allIds));
+    } catch { }
+  };
+
+  const handleClearAllAdminNotifs = () => {
+    const nextDismissed = Array.from(
+      new Set([...dismissedAdminNotifIds, ...dashboardNotifications.map((n) => n.id)])
+    );
+    setDismissedAdminNotifIds(nextDismissed);
+    setLobbyNotifs([]);
+    try {
+      localStorage.setItem("bh_admin_dismissed_notifs", JSON.stringify(nextDismissed));
+      localStorage.setItem("bh_interview_lobby_notifications", JSON.stringify([]));
     } catch { }
   };
   const [offerApp, setOfferApp] = useState<ApplicationItem | null>(null);
@@ -1327,7 +1385,9 @@ export function AdminDashboard() {
               }))
           : [];
       if (appRes.status === "fulfilled") {
-        setApplications([...mappedApps, ...extraCandidates]);
+        const mergedApps = [...mappedApps, ...extraCandidates];
+        setApplications(mergedApps);
+        setActiveReviewApp((prev) => (prev ? mergedApps.find((a) => a.id === prev.id) || prev : null));
       }
       if (interviewRes.status === "fulfilled") {
         setInterviews(interviewRes.value.items);
@@ -1354,8 +1414,22 @@ export function AdminDashboard() {
     if (!hasStaffAccess) return;
     void reloadDatabaseData(false);
     const onFocus = () => void reloadDatabaseData(true);
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") void reloadDatabaseData(true);
+    };
+    const onAppUpdated = () => void reloadDatabaseData(true);
     window.addEventListener("focus", onFocus);
-    return () => window.removeEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("bh_application_updated", onAppUpdated);
+    const pollId = window.setInterval(() => {
+      if (document.visibilityState === "visible") void reloadDatabaseData(true);
+    }, 8000);
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("bh_application_updated", onAppUpdated);
+      window.clearInterval(pollId);
+    };
   }, [hasStaffAccess, reloadDatabaseData]);
 
   const loggedInAdmin = useMemo(() => {
@@ -2960,7 +3034,7 @@ export function AdminDashboard() {
             <div className="flex items-center pl-1.5 pt-2">
               {sidebarOpen ? (
                 <div className="min-w-0 space-y-1">
-                  <img src="/talentra-logo.png" alt="Talentra AI" className="h-11 w-auto object-contain -ml-1" />
+                  <TalentraLogo height={30} />
                   <div className="text-[10px] font-bold uppercase tracking-wider text-ink-muted">
                     Admin Command Center
                   </div>
@@ -2985,8 +3059,11 @@ export function AdminDashboard() {
               { id: "brutallyScore", label: "Talentra Score", icon: <Sparkle size={17} />, badge: 0 },
               { id: "interviews", label: "Interviews", icon: <Video size={17} />, badge: interviews.length },
               { id: "interviewSlots", label: "Interview Slots", icon: <Calendar size={17} />, badge: 0 },
-              { id: "offers", label: "Offers", icon: <File size={17} />, badge: 0 },
-              { id: "onboarding", label: "Onboarding", icon: <Check size={17} />, badge: 0 },
+              { id: "offers", label: "Offer Management", icon: <File size={17} />, badge: 0 },
+              { id: "documents", label: "Document Checklist", icon: <Shield size={17} />, badge: 0 },
+              { id: "onboarding", label: "Onboarding Tracker", icon: <Check size={17} />, badge: 0 },
+              { id: "payroll", label: "HR Payroll", icon: <Briefcase size={17} />, badge: 0 },
+              { id: "integrations", label: "API & Careers", icon: <Globe size={17} />, badge: 0 },
               { id: "staff", label: "Team", icon: <Users size={17} />, badge: staff.length },
               { id: "settings", label: "My Profile", icon: <User size={17} />, badge: 0 },
             ].map((tab) => {
@@ -3112,7 +3189,7 @@ export function AdminDashboard() {
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 min-w-0">
               <div className="min-w-0 space-y-0.5">
-                <img src="/talentra-logo.png" alt="Talentra AI" className="h-9 w-auto object-contain -ml-1" />
+                <TalentraLogo height={26} />
                 <div className="text-[10px] font-bold uppercase tracking-wider text-ink-muted truncate">
                   Admin Command Center
                 </div>
@@ -3142,8 +3219,11 @@ export function AdminDashboard() {
               { id: "brutallyScore", label: "Talentra Score" },
               { id: "interviews", label: `Interviews (${interviews.length})` },
               { id: "interviewSlots", label: "Interview Slots" },
-              { id: "offers", label: "Offers" },
-              { id: "onboarding", label: "Onboarding" },
+              { id: "offers", label: "Offer Management" },
+              { id: "documents", label: "Document Checklist" },
+              { id: "onboarding", label: "Onboarding Tracker" },
+              { id: "payroll", label: "HR Payroll" },
+              { id: "integrations", label: "API & Careers" },
               { id: "staff", label: `Team (${staff.length})` },
               { id: "settings", label: "My Profile" },
             ].map((tab) => (
@@ -3169,6 +3249,7 @@ export function AdminDashboard() {
           unreadCount={unreadNotifCount}
           readIds={readAdminNotifIds}
           onMarkAllRead={handleMarkAllAdminNotifsRead}
+          onClearAll={handleClearAllAdminNotifs}
           onSelectNotification={(n) => {
             if (!readAdminNotifIds.includes(n.id)) {
               const next = [...readAdminNotifIds, n.id];
@@ -3176,6 +3257,10 @@ export function AdminDashboard() {
               localStorage.setItem("bh_admin_read_notifs", JSON.stringify(next));
             }
             switchTab(n.targetTab);
+            if (n.appId) {
+              const target = applications.find((a) => a.id === n.appId);
+              if (target && n.targetTab === "candidates") setActiveReviewApp(target);
+            }
           }}
           onSelectCandidate={(appId) => {
             const target = applications.find((a) => a.id === appId);
@@ -3564,10 +3649,6 @@ export function AdminDashboard() {
                   </span>
                   <Sparkline data={[1, 2, 2, 3, 4, Math.max(2, applications.length)]} />
                 </div>
-                <div className="flex flex-wrap items-center gap-2 text-xs text-ink-muted">
-                  <span className="rounded-full bg-[#E2F5EF] px-2 py-0.5 font-bold text-brand">Live</span>
-                  <span>{applications.filter((a) => a.stage === "HIRED" || a.stage === "OFFER").length} offered or hired</span>
-                </div>
               </button>
 
               <button
@@ -3589,9 +3670,6 @@ export function AdminDashboard() {
                     <CountUp value={applications.filter((a) => a.stage === "IN_REVIEW" || a.stage === "SUBMITTED").length} />
                   </span>
                 </div>
-                <div className="text-xs text-ink-muted">
-                  {applications.filter((a) => a.score < threshold).length} scoring below {threshold} threshold
-                </div>
               </button>
 
               <button
@@ -3610,7 +3688,6 @@ export function AdminDashboard() {
                     <CountUp value={jobs.filter((j) => j.status === "OPEN").length} />
                   </span>
                 </div>
-                <div className="text-xs text-ink-muted">{jobs.length} total requisitions</div>
               </button>
 
               <button
@@ -3629,123 +3706,101 @@ export function AdminDashboard() {
                     <CountUp value={interviews.length} />
                   </span>
                 </div>
-                <div className="text-xs text-ink-muted">LiveKit rooms ready</div>
               </button>
             </div>
 
-            {/* Full-Width Recent Candidates Table (matching preview) */}
-            <Card className="space-y-4">
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div>
-                  <h3 className="text-[17px] font-bold text-ink">Recent candidates</h3>
-                  <p className="text-xs text-ink-muted">Automated screening against job requirements</p>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <div className="relative">
-                    <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-muted" />
-                    <input
-                      type="text"
-                      placeholder="Search candidate..."
-                      value={searchQuery}
-                      onChange={(e) => setSearchQuery(e.target.value)}
-                      className="h-9 w-48 rounded-xl border border-line-2 bg-white pl-8 pr-3 text-xs text-ink placeholder:text-ink-muted focus:border-brand focus:outline-none"
-                    />
-                  </div>
-
-                  <select
-                    value={stageFilter}
-                    onChange={(e) => setStageFilter(e.target.value)}
-                    className="h-9 rounded-xl border border-line-2 bg-white px-3 text-xs font-medium text-ink focus:border-brand focus:outline-none"
-                  >
-                    <option value="ALL">All Stages</option>
-                    <option value="IN_REVIEW">In Review</option>
-                    <option value="INTERVIEW">Interview</option>
-                    <option value="ASSESSMENT">Assessment</option>
-                    <option value="LOW_SCORE">Below Threshold (&lt;{threshold})</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-sm">
-                  <thead>
-                    <tr className="border-b border-line text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
-                      <th className="pb-3 pl-2">Candidate</th>
-                      <th className="pb-3">Role</th>
-                      <th className="pb-3">AI Score</th>
-                      <th className="pb-3">Stage</th>
-                      <th className="pb-3">Applied</th>
-                      <th className="pb-3 pr-2 text-right">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-line/60 stagger">
-                    {filteredApps.length === 0 ? (
-                      <tr>
-                        <td colSpan={6} className="py-8 text-center text-xs text-ink-muted">
-                          No candidates yet. Applicants will appear here once they apply.
-                        </td>
+            {/* Full-Width Recent Candidates Table */}
+            <div className="space-y-3">
+              <h3 className="text-[17px] font-bold text-ink">Recent candidates</h3>
+              <Card className="p-0 overflow-hidden">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-line bg-canvas/50 text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
+                        <th className="py-3.5 pl-6 pr-4">Candidate</th>
+                        <th className="py-3.5 px-4">Role</th>
+                        <th className="py-3.5 px-4">AI Score</th>
+                        <th className="py-3.5 px-4">Stage</th>
+                        <th className="py-3.5 px-4">Applied</th>
+                        <th className="py-3.5 pr-6 text-right">Actions</th>
                       </tr>
-                    ) : (
-                      filteredApps.slice(0, 5).map((app) => (
-                        <tr
-                          key={app.id}
-                          onClick={() => {
-                            setActiveReviewApp(app);
-                            setActiveTab("candidates");
-                          }}
-                          className="hover:bg-canvas/50 transition-colors cursor-pointer"
-                        >
-                          <td className="py-3.5 pl-2">
-                            <div className="flex items-center gap-3">
-                              <Avatar name={app.candidateName || app.email} size={34} />
-                              <div className="min-w-0">
-                                <span className="font-bold text-ink text-xs block truncate">
-                                  {app.candidateName || app.email.split("@")[0]}
-                                </span>
-                                <span className="text-[11px] text-ink-muted block truncate">
-                                  {app.email}
-                                </span>
-                              </div>
-                            </div>
-                          </td>
-                          <td className="py-3.5 text-xs text-ink-2 font-medium">{app.jobTitle}</td>
-                          <td className="py-3.5">
-                            <ScoreBadge score={app.score} threshold={threshold} />
-                          </td>
-                          <td className="py-3.5">
-                            <div className="space-y-0.5">
-                              <StagePill stage={app.stage} />
-                              {app.holdReason && (
-                                <span className="block text-[10px] text-amber-700 max-w-[180px] truncate">
-                                  {app.holdReason}
-                                </span>
-                              )}
-                            </div>
-                          </td>
-                          <td className="py-3.5 text-xs text-ink-muted whitespace-nowrap">{formatAppliedTime(app.submittedAt)}</td>
-                          <td className="py-3.5 pr-2 text-right" onClick={(e) => e.stopPropagation()}>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setActiveReviewApp(app);
-                                setActiveTab("candidates");
-                              }}
-                              aria-label={`Review ${app.candidateName || app.email}`}
-                              title="Review"
-                              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-line bg-white text-ink hover:border-brand hover:text-brand transition-colors cursor-pointer"
-                            >
-                              <Eye size={15} />
-                            </button>
+                    </thead>
+                    <tbody className="divide-y divide-line-soft stagger">
+                      {applications.length === 0 ? (
+                        <tr>
+                          <td colSpan={6} className="py-8 text-center text-xs text-ink-muted">
+                            No candidates yet. Applicants will appear here once they apply.
                           </td>
                         </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
+                      ) : (
+                        applications.slice(0, 5).map((app) => (
+                          <tr
+                            key={app.id}
+                            onClick={() => {
+                              setActiveReviewApp(app);
+                              setActiveTab("candidates");
+                            }}
+                            className="hover:bg-canvas/50 transition-colors cursor-pointer group"
+                          >
+                            <td className="py-3.5 pl-6 pr-4">
+                              <div className="flex items-center gap-3">
+                                <Avatar name={app.candidateName || app.email} size={34} />
+                                <div className="min-w-0">
+                                  <span className="font-bold text-ink block truncate group-hover:text-brand transition-colors">
+                                    {app.candidateName || app.email.split("@")[0]}
+                                  </span>
+                                  <span className="text-[11px] text-ink-muted truncate block">
+                                    {app.email}
+                                  </span>
+                                </div>
+                              </div>
+                            </td>
+                            <td className="py-3.5 px-4 font-medium text-ink">
+                              {app.jobTitle}
+                            </td>
+                            <td className="py-3.5 px-4">
+                              <ScoreBadge score={app.score} threshold={threshold} />
+                            </td>
+                            <td className="py-3.5 px-4">
+                              <div className="space-y-0.5">
+                                <StagePill stage={app.stage} />
+                                {app.rejectionReason && (
+                                  <span className="block text-[10px] text-rose-600 font-medium truncate max-w-[180px]" title={app.rejectionReason}>
+                                    {app.rejectionReason}
+                                  </span>
+                                )}
+                                {app.holdReason && (
+                                  <span className="block text-[10px] text-amber-700 font-medium truncate max-w-[180px]" title={app.holdReason}>
+                                    {app.holdReason}
+                                  </span>
+                                )}
+                              </div>
+                            </td>
+                            <td className="py-3.5 px-4 text-ink-muted whitespace-nowrap">
+                              {formatAppliedTime(app.submittedAt)}
+                            </td>
+                            <td className="py-3.5 pr-6 text-right" onClick={(e) => e.stopPropagation()}>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setActiveReviewApp(app);
+                                  setActiveTab("candidates");
+                                }}
+                                aria-label={`Review ${app.candidateName || app.email}`}
+                                title="Review"
+                                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-line bg-white text-ink hover:border-brand hover:text-brand transition-colors cursor-pointer"
+                              >
+                                <Eye size={15} />
+                              </button>
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
               </div>
 
-              <div className="flex justify-end border-t border-line pt-3">
+              <div className="flex justify-end border-t border-line px-6 py-3">
                 <button
                   type="button"
                   onClick={() => setActiveTab("candidates")}
@@ -3754,15 +3809,13 @@ export function AdminDashboard() {
                   See all candidates →
                 </button>
               </div>
-            </Card>
+              </Card>
+            </div>
 
-            {/* Upcoming Interviews Card (matching Screenshot 1) */}
+            {/* Upcoming Interviews Card */}
             <Card className="space-y-4">
               <div className="flex items-center justify-between">
-                <div>
-                  <h3 className="text-[17px] font-bold text-ink">Upcoming interviews</h3>
-                  <p className="text-xs text-ink-muted">LiveKit video room schedules</p>
-                </div>
+                <h3 className="text-[17px] font-bold text-ink">Upcoming interviews</h3>
                 <span className="rounded-full bg-indigo-50 border border-indigo-200 px-2.5 py-1 text-[11px] font-semibold text-indigo-700 tabular-nums">
                   {interviews.length} Scheduled
                 </span>
@@ -3842,8 +3895,8 @@ export function AdminDashboard() {
                     return false;
                   }
                 })()));
-          const isPassed = ["INTERVIEW", "OFFER", "HIRED"].includes(activeReviewApp.stage);
-          const r1Score = isDisqualified ? 0 : Math.max(activeReviewApp.score || 0, 92);
+          const isPassed = ["INTERVIEW", "OFFER", "ONBOARDING", "HIRED"].includes(activeReviewApp.stage);
+          const r1Score = isDisqualified ? 0 : (activeReviewApp.round1Score ?? activeReviewApp.score ?? 0);
 
   return (
             <div className="space-y-6">
@@ -4642,10 +4695,10 @@ export function AdminDashboard() {
                           jobTitle: activeReviewApp.jobTitle,
                           department: activeReviewApp.department || "Engineering",
                           reportingManager: loggedInAdmin.name,
-                          companyName: tenant.name || "Brutallyhired",
+                          companyName: tenant.name || "Talentra AI",
                           companyAddress: "Technology Park, Cyber City",
-                          companyEmail: "hr@brutallyhired.com",
-                          companyWebsite: "https://brutallyhired.com",
+                          companyEmail: "hr@talentra.sg",
+                          companyWebsite: "https://talentra.sg",
                           contactNumber: "+91 800-555-0199",
                           offerDate,
                           referenceNo: `BH/${new Date().getFullYear()}/${activeReviewApp.id.slice(-4).toUpperCase()}`,
@@ -4692,6 +4745,24 @@ export function AdminDashboard() {
                   </Button>
                   </div>
                 </div>
+
+                <CandidateCtcApprovalBox
+                  tenantSlug={tenant.slug}
+                  applicationId={activeReviewApp.id}
+                  candidateName={activeReviewApp.candidateName || activeReviewApp.email}
+                  ctcInput={round3CtcInput}
+                  joiningDateInput={round3JoiningDateInput}
+                  locationInput={round3WorkLocInput}
+                  onOfferSent={() => {
+                    const updatedApps = applications.map((a) =>
+                      a.id === activeReviewApp.id ? { ...a, stage: "OFFER" as const } : a,
+                    );
+                    setApplications(updatedApps);
+                    localStorage.setItem("bh_admin_applications", JSON.stringify(updatedApps));
+                    setActiveReviewApp((prev) => (prev ? { ...prev, stage: "OFFER" } : prev));
+                    showFeedback("Offer Letter approved & emailed to candidate!", "success");
+                  }}
+                />
               </div>
                 );
               })()}
@@ -5000,26 +5071,66 @@ export function AdminDashboard() {
                                 </span>
                               </td>
                               <td className="py-4 px-4">
-                                <span
-                                  className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold ${
-                                    isOpen
-                                      ? "bg-[#E2F5EF] text-brand"
-                                      : "bg-amber-50 text-amber-800"
-                                  }`}
-                                >
+                                <div className="flex flex-wrap items-center gap-1.5">
                                   <span
-                                    className={`h-1.5 w-1.5 rounded-full ${
-                                      isOpen ? "bg-emerald-500" : "bg-amber-500"
+                                    className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold ${
+                                      isOpen
+                                        ? "bg-[#E6F7FC] text-[#0B4F6C]"
+                                        : "bg-amber-50 text-amber-800"
                                     }`}
-                                  />
-                                  {isOpen ? "Open" : j.status}
-                                </span>
+                                  >
+                                    <span
+                                      className={`h-1.5 w-1.5 rounded-full ${
+                                        isOpen ? "bg-[#00A8CE]" : "bg-amber-500"
+                                      }`}
+                                    />
+                                    {isOpen ? "Published" : j.status}
+                                  </span>
+                                  {isOpen && (
+                                    <span className="inline-flex items-center gap-1 rounded-full border border-[#00A8CE]/40 bg-white px-2 py-0.5 text-[10px] font-bold text-[#008EC4]">
+                                      <Globe size={10} />
+                                      Live on Career API
+                                    </span>
+                                  )}
+                                </div>
                               </td>
                               <td className="py-4 px-4 text-right font-semibold text-ink tabular-nums">
                                 {j.applicantCount}
                               </td>
                               <td className="py-4 pr-6 text-right" onClick={(e) => e.stopPropagation()}>
                                 <div className="flex items-center justify-end gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={async () => {
+                                      const nextPub = !isOpen;
+                                      const res = await fetch(`/api/t/${tenant.slug}/jobs/${j.id}/publish-toggle`, {
+                                        method: "POST",
+                                        headers: { "Content-Type": "application/json", "x-verity-csrf": "1" },
+                                        credentials: "include",
+                                        body: JSON.stringify({ publish: nextPub }),
+                                      }).catch(() => null);
+                                      if (res?.ok) {
+                                        setJobs((prev) =>
+                                          prev.map((item) =>
+                                            item.id === j.id ? { ...item, status: nextPub ? "OPEN" : "CLOSED" } : item,
+                                          ),
+                                        );
+                                        showFeedback(
+                                          nextPub
+                                            ? `"${j.title}" is now Live on Career API!`
+                                            : `"${j.title}" unpublished from Career API.`,
+                                          "success",
+                                        );
+                                      }
+                                    }}
+                                    className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition-colors cursor-pointer ${
+                                      isOpen
+                                        ? "border border-line bg-white text-ink-2 hover:text-rose-600"
+                                        : "bg-[#0B1F4D] text-white hover:bg-[#163475]"
+                                    }`}
+                                  >
+                                    {isOpen ? "Unpublish" : "Publish"}
+                                  </button>
                                   <button
                                     type="button"
                                     onClick={() => setViewJobModal(j)}
@@ -5486,7 +5597,7 @@ export function AdminDashboard() {
                           <button
                             type="button"
                             onClick={() => {
-                              alert(`Secure candidate exam link copied: https://${tenant.slug}.brutallyhired.com/exam/${session.id}`);
+                              alert(`Secure candidate exam link copied: ${window.location.origin}/exam/${session.id}`);
                             }}
                             className="font-semibold text-brand hover:underline"
                           >
@@ -5611,6 +5722,17 @@ export function AdminDashboard() {
               onUpdateApplications={(updated) => setApplications(updated as any)}
               tenant={tenant}
               onNavigateToOnboarding={() => switchTab("onboarding")}
+              onNavigateToDocuments={() => switchTab("documents")}
+            />
+          </div>
+        )}
+
+        {/* TAB: DOCUMENT CHECKLIST & VERIFICATION */}
+        {(activeTab === "documents" || visitedTabs.has("documents")) && (
+          <div className={activeTab === "documents" ? "block" : "hidden"}>
+            <DocumentChecklistModule
+              tenant={tenant}
+              onNavigateToOnboarding={() => switchTab("onboarding")}
             />
           </div>
         )}
@@ -5623,7 +5745,22 @@ export function AdminDashboard() {
               jobs={jobs}
               tenant={tenant}
               onNavigateToOffers={() => switchTab("offers")}
+              onNavigateToPayroll={() => switchTab("payroll")}
             />
+          </div>
+        )}
+
+        {/* TAB: HR PAYROLL MODULE */}
+        {(activeTab === "payroll" || visitedTabs.has("payroll")) && (
+          <div className={activeTab === "payroll" ? "block" : "hidden"}>
+            <PayrollModule tenant={tenant} />
+          </div>
+        )}
+
+        {/* TAB: API & CAREER INTEGRATION */}
+        {(activeTab === "integrations" || visitedTabs.has("integrations")) && (
+          <div className={activeTab === "integrations" ? "block" : "hidden"}>
+            <CareerApiIntegrationPanel tenant={tenant} />
           </div>
         )}
 
@@ -6433,7 +6570,7 @@ export function AdminDashboard() {
                 <div className="flex items-center justify-between">
                   <span className="font-bold text-teal-950 text-sm">Round 1 Practical Result Verified</span>
                   <span className="rounded-full bg-teal-200 text-teal-900 font-bold px-2.5 py-0.5 text-[11px]">
-                    94/100 (Passed)
+                    {target?.round1Score ?? target?.score ?? 0}/100 (Passed)
                   </span>
                 </div>
                 <p className="text-teal-900/80 text-[11px]">

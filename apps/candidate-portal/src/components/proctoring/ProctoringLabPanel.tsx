@@ -120,7 +120,7 @@ export function GazeCalibrationModal({
       <div className="absolute top-5 left-1/2 z-20 -translate-x-1/2 flex items-center gap-3 rounded-full border border-white/15 bg-[#101c19]/95 px-4 py-1.5 shadow-2xl">
         <span className="flex items-center gap-1.5 text-xs font-semibold text-emerald-300">
           <span className="h-2 w-2 rounded-full bg-emerald-400" />
-          Look check
+          Gaze test
         </span>
         <div className="flex items-center gap-1">
           {Array.from({ length: total }).map((_, idx) => (
@@ -329,9 +329,6 @@ export function GazeCalibrationModal({
           <div className="absolute bottom-5 left-1/2 z-20 -translate-x-1/2 flex flex-col items-center gap-1.5">
             <div className="overflow-hidden rounded-xl border border-white/20 bg-black shadow-2xl w-36 aspect-video relative">
               <video ref={videoRef} autoPlay muted playsInline className="h-full w-full object-cover scale-x-[-1]" />
-              <span className="absolute top-1.5 left-1.5 rounded bg-black/70 px-1.5 py-0.5 text-[9px] font-bold text-rose-400">
-                ● Live
-              </span>
             </div>
             <span className="text-[11px] text-slate-400">Keep your face in view</span>
           </div>

@@ -11,6 +11,7 @@ import { notificationRoutes } from "./notification.routes.js";
 import { offerRoutes } from "./offer.routes.js";
 import { onboardingRoutes } from "./onboarding.routes.js";
 import { profileRoutes } from "./profile.routes.js";
+import { superAdminRoutes } from "./superAdmin.routes.js";
 import { tenantRoutes } from "./tenant.routes.js";
 
 /** Everything under /api/t/:tenantSlug is scoped to one hiring company. */
@@ -29,6 +30,7 @@ tenantScoped.use("/", onboardingRoutes);
 export const apiRouter = Router();
 apiRouter.get("/health", (_req, res) => res.json({ ok: true }));
 apiRouter.use("/auth", authRoutes);
+apiRouter.use("/super-admin", superAdminRoutes);
 apiRouter.use("/files", fileRoutes);
 apiRouter.use("/lab", labRoutes);
 apiRouter.use("/t/:tenantSlug", tenantScoped);

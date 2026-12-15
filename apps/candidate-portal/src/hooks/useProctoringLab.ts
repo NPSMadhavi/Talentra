@@ -442,26 +442,58 @@ export function useProctoringLab({ roundLabel, candidateName, onViolation }: Use
                 !isNonViolationInfo &&
                 (roundLabel !== "Round 2 (Coding)" || isRound2AllowedViolation);
               if (shouldForward) {
+                const detailMsg =
+                  typeof ev.metadata?.message === "string"
+                    ? ev.metadata.message
+                    : typeof (ev as any).detail?.message === "string"
+                      ? (ev as any).detail.message
+                      : undefined;
+                const detailSeverity =
+                  ev.severity || (typeof (ev as any).detail?.severity === "string" ? (ev as any).detail.severity : undefined);
                 onViolationRef.current?.(
                   evType.toLowerCase(),
-                  ev.description || `Vision AI Alert: ${evType.replaceAll("_", " ")}`,
-                  mapSeverity(ev.severity),
+                  ev.description || detailMsg || `Vision AI Alert: ${evType.replaceAll("_", " ")}`,
+                  mapSeverity(detailSeverity),
                   "VISION_AI",
                 );
               }
             }
           }
 
+          const resolvedFaceCount =
+            typeof aiStatus?.faceCount === "number"
+              ? aiStatus.faceCount
+              : typeof aiStatus?.lastFaceCount === "number"
+                ? aiStatus.lastFaceCount
+                : undefined;
+
           setTelemetry((t) => ({
             ...t,
             online: true,
-            active: true,
-            provider: aiStatus?.provider || t.provider,
+            active: aiStatus?.aiProctoringActive ?? true,
+            provider: aiStatus?.executionProvider || aiStatus?.provider || t.provider,
             fps: aiStatus?.fps ?? t.fps,
-            faceCount: typeof aiStatus?.lastFaceCount === "number" ? aiStatus.lastFaceCount : t.faceCount,
-            gazeStatus: gazeAway ? "Looking Away" : calibrated ? "Focused (Calibrated)" : "Tracking",
-            headPoseStatus: "Monitored",
-            bodyFramingOk: bodyOut ? false : t.bodyFramingOk ?? true,
+            faceCount: resolvedFaceCount !== undefined ? resolvedFaceCount : t.faceCount,
+            identityVerified:
+              aiStatus?.identityStatus === "IDENTITY_VERIFIED"
+                ? true
+                : aiStatus?.identityStatus === "POSSIBLE_MISMATCH"
+                  ? false
+                  : t.identityVerified,
+            gazeStatus: gazeAway
+              ? "Looking Away"
+              : aiStatus?.gaze?.direction
+                ? String(aiStatus.gaze.direction)
+                : calibrated
+                  ? "Focused (Calibrated)"
+                  : "Tracking",
+            headPoseStatus: aiStatus?.headPose?.status ? String(aiStatus.headPose.status) : "Monitored",
+            bodyFramingOk:
+              aiStatus?.bodyVisibility?.meetsMinHeightThreshold !== undefined
+                ? Boolean(aiStatus.bodyVisibility.meetsMinHeightThreshold)
+                : bodyOut
+                  ? false
+                  : t.bodyFramingOk ?? true,
             phoneDetected,
           }));
         } catch {

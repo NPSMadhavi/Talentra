@@ -156,7 +156,7 @@
     "body": "{{candidateName}} declined the offer for {{jobTitle}}. Reason: {{reason}}"
   },
   "staff_invited": {
-    "subject": "You’ve been added to {{tenant}} on Brutallyhired",
+    "subject": "You’ve been added to {{tenant}} on Talentra AI",
     "heading": "You’ve been added to the hiring team",
     "body": "Sign in with this email address to access {{tenant}}’s hiring workspace."
   }

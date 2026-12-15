@@ -84,6 +84,7 @@ export function AdminCommandHeader({
   unreadCount,
   readIds,
   onMarkAllRead,
+  onClearAll,
   onSelectNotification,
   onSelectCandidate,
   onSelectJob,
@@ -94,6 +95,7 @@ export function AdminCommandHeader({
   unreadCount: number;
   readIds: string[];
   onMarkAllRead: () => void;
+  onClearAll?: () => void;
   onSelectNotification: (item: CommandNotificationItem) => void;
   onSelectCandidate: (appId: string) => void;
   onSelectJob: () => void;
@@ -231,18 +233,27 @@ export function AdminCommandHeader({
 
           {notifOpen && (
             <div className="rise absolute right-0 top-[calc(100%+8px)] w-96 max-w-[92vw] overflow-hidden rounded-2xl border border-line bg-white shadow-2xl z-40">
-              <div className="flex items-center justify-between border-b border-line bg-canvas/50 px-4 py-3">
-                <span className="text-xs font-bold text-ink">
-                  Activity &amp; Alerts ({unreadCount} unread)
+              <div className="flex items-center justify-between gap-2 border-b border-line bg-canvas/50 px-4 py-3">
+                <span className="text-xs font-bold text-ink shrink-0">
+                  Alerts{unreadCount > 0 ? ` (${unreadCount})` : ""}
                 </span>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2.5 shrink-0">
                   {unreadCount > 0 && (
                     <button
                       type="button"
                       onClick={onMarkAllRead}
-                      className="text-[11px] font-semibold text-brand hover:underline cursor-pointer"
+                      className="text-[11px] font-semibold text-brand hover:underline cursor-pointer whitespace-nowrap"
                     >
                       Mark all read
+                    </button>
+                  )}
+                  {notifications.length > 0 && onClearAll && (
+                    <button
+                      type="button"
+                      onClick={onClearAll}
+                      className="text-[11px] font-semibold text-ink-muted hover:text-rose-600 hover:underline cursor-pointer whitespace-nowrap"
+                    >
+                      Clear all
                     </button>
                   )}
                   <button
@@ -256,7 +267,7 @@ export function AdminCommandHeader({
               </div>
               <ul className="max-h-[340px] overflow-y-auto divide-y divide-line/60">
                 {notifications.length === 0 ? (
-                  <li className="px-4 py-6 text-center text-xs text-ink-muted">Nothing new right now.</li>
+                  <li className="px-4 py-6 text-center text-xs text-ink-muted">No alerts</li>
                 ) : (
                   notifications.map((n) => {
                     const isUnread = !readIds.includes(n.id);

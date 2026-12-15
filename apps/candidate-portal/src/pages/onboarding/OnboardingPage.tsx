@@ -1,6 +1,6 @@
 import { ACCEPTED_DOCUMENT_MIME, type OnboardingDto } from "@verity/shared";
 import { clsx } from "clsx";
-import { useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useParams } from "react-router-dom";
 import { useOnboarding, useUploadOnboardingFile } from "@/api/hooks";
@@ -46,7 +46,23 @@ function TaskRow({ task, appId }: { task: OnboardingDto["tasks"][number]; appId:
             <Button variant="ghost" icon={<Upload size={16} />} loading={upload.isPending} onClick={() => input.current?.click()}>{t("common.upload")}</Button>
             <input
               ref={input} type="file" className="sr-only" tabIndex={-1} accept={[...ACCEPTED_DOCUMENT_MIME, ".pdf", ".jpg", ".jpeg", ".png"].join(",")}
-              onChange={(e) => { const file = e.target.files?.[0]; if (file) upload.mutate({ taskId: task.id, file }); e.target.value = ""; }}
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) {
+                  upload.mutate({ taskId: task.id, file });
+                  const form = new FormData();
+                  form.append("taskId", task.id);
+                  form.append("applicationId", appId);
+                  form.append("file", file);
+                  void fetch(`/api/t/${tenant.slug}/lifecycle/documents/upload`, {
+                    method: "POST",
+                    headers: { "x-verity-csrf": "1" },
+                    credentials: "include",
+                    body: form,
+                  }).catch(() => undefined);
+                }
+                e.target.value = "";
+              }}
             />
           </>
         )}
@@ -63,6 +79,62 @@ export function OnboardingPage() {
   const f = useFormat();
   const { appId = "" } = useParams();
   const q = useOnboarding(tenant.slug, appId);
+  const [lifecycleJoining, setLifecycleJoining] = useState<any>(null);
+  const [negotiations, setNegotiations] = useState<any[]>([]);
+  const [payrollInfo, setPayrollInfo] = useState<any>(null);
+  const [changeDateMode, setChangeDateMode] = useState(false);
+  const [requestedDate, setRequestedDate] = useState("");
+  const [changeReason, setChangeReason] = useState("");
+  const [dateBusy, setDateBusy] = useState(false);
+  const [dateNotice, setDateNotice] = useState<string | null>(null);
+
+  const loadLifecycle = async () => {
+    try {
+      const res = await fetch(`/api/t/${tenant.slug}/lifecycle/state`, { credentials: "include" });
+      if (res.ok) {
+        const data = await res.json();
+        const matched = (Array.isArray(data.applications) ? data.applications : []).find((a: any) => a.id === appId);
+        if (matched) {
+          setLifecycleJoining(matched.joiningDetails || null);
+          setNegotiations(Array.isArray(matched.negotiations) ? matched.negotiations : []);
+          setPayrollInfo(matched.payroll || null);
+        }
+      }
+    } catch {}
+  };
+
+  useEffect(() => {
+    void loadLifecycle();
+  }, [tenant.slug, appId]);
+
+  const handleCandidateDateAction = async (action: "ACCEPT" | "REQUEST_CHANGE") => {
+    if (action === "REQUEST_CHANGE" && !requestedDate) return;
+    setDateBusy(true);
+    try {
+      const res = await fetch(`/api/t/${tenant.slug}/lifecycle/onboarding/${appId}/candidate-date-action`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-verity-csrf": "1" },
+        credentials: "include",
+        body: JSON.stringify({
+          action,
+          requestedDate: action === "REQUEST_CHANGE" ? requestedDate : undefined,
+          reason: action === "REQUEST_CHANGE" ? changeReason : undefined,
+        }),
+      });
+      if (res.ok) {
+        setChangeDateMode(false);
+        setDateNotice(
+          action === "ACCEPT"
+            ? "Joining date confirmed! You are now Onboarded."
+            : "Your joining date change request has been sent to HR.",
+        );
+        await loadLifecycle();
+        void q.refetch();
+      }
+    } finally {
+      setDateBusy(false);
+    }
+  };
 
   let tasks: OnboardingDto["tasks"] = q.data?.tasks || [];
   let joining: OnboardingDto["joining"] = q.data?.joining || null;
@@ -173,6 +245,92 @@ export function OnboardingPage() {
               {kv(<User size={20} />, t("onboarding.contact"), [joining.contactName, joining.contactTitle].filter(Boolean).join(" · ") || null)}
               {kv(<Bag size={20} />, t("onboarding.bring"), joining.whatToBring)}
               {joining.notes && <p className="whitespace-pre-line rounded-2xl bg-[#F7F9FC] p-4 text-[13px] leading-relaxed text-ink-2">{joining.notes}</p>}
+
+              {/* Joining Date Confirmation & Change Request */}
+              <div className="border-t border-line-soft pt-4 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold uppercase tracking-wider text-ink-muted">Joining Date Status</span>
+                  <span
+                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                      lifecycleJoining?.negotiationStatus === "ONBOARDED" || payrollInfo
+                        ? "bg-[#E6F7FC] text-[#0B4F6C]"
+                        : lifecycleJoining?.negotiationStatus === "CANDIDATE_REQUESTED"
+                        ? "bg-amber-100 text-amber-900"
+                        : "bg-blue-50 text-blue-700"
+                    }`}
+                  >
+                    {lifecycleJoining?.negotiationStatus === "ONBOARDED" || payrollInfo
+                      ? `Onboarded (${payrollInfo?.employeeId || "Confirmed"})`
+                      : lifecycleJoining?.negotiationStatus === "CANDIDATE_REQUESTED"
+                      ? "Date Change Requested"
+                      : lifecycleJoining?.negotiationStatus === "HR_COUNTERED"
+                      ? "HR Proposed New Date"
+                      : "Pending Your Confirmation"}
+                  </span>
+                </div>
+
+                {dateNotice && (
+                  <p className="rounded-xl bg-[#E6F7FC] border border-[#00A8CE]/40 px-3 py-2 text-xs font-semibold text-[#0B4F6C]">
+                    {dateNotice}
+                  </p>
+                )}
+
+                {lifecycleJoining?.negotiationStatus !== "ONBOARDED" && !payrollInfo && (
+                  <div className="space-y-2.5">
+                    <div className="flex flex-wrap gap-2">
+                      <Button
+                        size="sm"
+                        loading={dateBusy}
+                        onClick={() => void handleCandidateDateAction("ACCEPT")}
+                        className="bg-[#0B1F4D] hover:bg-[#163475] text-white"
+                      >
+                        Accept Joining Date
+                      </Button>
+                      <Button size="sm" variant="ghost" onClick={() => setChangeDateMode((v) => !v)}>
+                        {changeDateMode ? "Cancel" : "Request Joining Date Change"}
+                      </Button>
+                    </div>
+
+                    {changeDateMode && (
+                      <div className="rounded-xl border border-line bg-canvas p-3 space-y-2">
+                        <input
+                          type="date"
+                          value={requestedDate}
+                          onChange={(e) => setRequestedDate(e.target.value)}
+                          className="w-full rounded-lg border border-line bg-white px-2.5 py-1.5 text-xs"
+                        />
+                        <input
+                          type="text"
+                          placeholder="Reason for requesting a different joining date"
+                          value={changeReason}
+                          onChange={(e) => setChangeReason(e.target.value)}
+                          className="w-full rounded-lg border border-line bg-white px-2.5 py-1.5 text-xs"
+                        />
+                        <Button
+                          size="sm"
+                          block
+                          loading={dateBusy}
+                          onClick={() => void handleCandidateDateAction("REQUEST_CHANGE")}
+                        >
+                          Submit Date Change Request
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {negotiations.length > 0 && (
+                  <div className="space-y-1 pt-2 border-t border-line-soft">
+                    <span className="text-[10px] font-bold uppercase text-ink-muted block">Date Negotiation Log</span>
+                    {negotiations.map((n) => (
+                      <div key={n.id} className="text-[11px] text-ink-2">
+                        <strong>{n.actor}</strong> ({n.action}): {new Date(n.proposedDate).toLocaleDateString()}
+                        {n.reason ? ` — ${n.reason}` : ""}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             </>
           ) : (
             <p className="text-sm text-ink-muted">{t("onboarding.detailsSoon")}</p>

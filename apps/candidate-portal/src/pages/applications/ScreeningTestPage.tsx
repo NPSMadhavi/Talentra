@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useMe, useOverview } from "@/api/hooks";
+import { api } from "@/lib/api";
 import { useTenantCtx } from "@/components/layout/TenantContext";
 import { Button, ButtonLink } from "@/components/ui/Button";
 import { Pill } from "@/components/ui/Card";
@@ -55,7 +56,23 @@ export function ScreeningTestPage() {
   const me = useMe();
   const overview = useOverview(tenant.slug, appId);
 
-  const questions = loadQuestionsForApplication(appId);
+  const [questions, setQuestions] = useState<ScreeningQuestion[]>(() => loadQuestionsForApplication(appId));
+
+  useEffect(() => {
+    const jobId = (overview.data as any)?.application?.job?.id;
+    if (!jobId) return;
+    let cancelled = false;
+    api<{ ok: boolean; questions: ScreeningQuestion[] }>(`/t/${tenant.slug}/jobs/${jobId}/screening-questions`)
+      .then((res) => {
+        if (!cancelled && Array.isArray(res.questions) && res.questions.length > 0) {
+          setQuestions(res.questions);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [(overview.data as any)?.application?.job?.id, tenant.slug]);
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [evaluating, setEvaluating] = useState(false);

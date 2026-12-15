@@ -1,0 +1,262 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "../generated/company"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("COMPANY_DATABASE_URL")
+}
+
+enum AdminRole {
+  COMPANY_OWNER
+  ADMIN
+  RECRUITER
+  INTERVIEWER
+}
+
+enum JobStatus {
+  DRAFT
+  OPEN
+  PAUSED
+  CLOSED
+}
+
+enum ApplicationStage {
+  DRAFT
+  SUBMITTED
+  IN_REVIEW
+  SHORTLISTED
+  ASSESSMENT
+  INTERVIEW
+  OFFER
+  ONBOARDING
+  HIRED
+  REJECTED
+}
+
+enum OfferStatus {
+  DRAFT
+  PENDING_APPROVAL
+  SENT
+  ACCEPTED
+  DECLINED
+}
+
+enum DocStatus {
+  PENDING
+  SUBMITTED
+  VERIFIED
+  REJECTED
+}
+
+model Admin {
+  id           String    @id @default(cuid())
+  email        String    @unique
+  passwordHash String
+  fullName     String
+  role         AdminRole @default(ADMIN)
+  department   String?
+  designation  String?
+  isActive     Boolean   @default(true)
+  invitedById  String?
+  lastLoginAt  DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  jobsCreated    Job[]                @relation("JobCreator")
+  interviews     Interview[]          @relation("InterviewAdmin")
+  offersApproved Offer[]              @relation("OfferApprover")
+  docsVerified   OnboardingDocument[] @relation("DocVerifier")
+
+  @@map("admins")
+}
+
+model User {
+  id               String   @id @default(cuid())
+  email            String   @unique
+  passwordHash     String?
+  fullName         String
+  phone            String?
+  resumeUrl        String?
+  parsedResumeJson Json?
+  skills           String[] @default([])
+  experienceYears  Float?
+  currentLocation  String?
+  status           String   @default("ACTIVE")
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  applications Application[]
+  employees    Employee[]
+
+  @@map("users")
+}
+
+model CompanySetting {
+  id                  String   @id @default(cuid())
+  companyName         String
+  companySlug         String   @unique
+  brandColor          String   @default("#008EC4")
+  logoUrl             String?
+  careerPortalConfig  Json?
+  smtpConfig          Json?
+  offerLetterTemplate Json?
+  documentChecklist   Json?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  @@map("company_settings")
+}
+
+model ApiKey {
+  id             String    @id @default(cuid())
+  name           String
+  keyPrefix      String
+  keyHash        String    @unique
+  scopes         String[]  @default(["careers:read", "careers:apply"])
+  allowedOrigins String[]
+  isActive       Boolean   @default(true)
+  lastUsedAt     DateTime?
+  createdAt      DateTime  @default(now())
+  revokedAt      DateTime?
+
+  @@map("api_keys")
+}
+
+model Job {
+  id                    String    @id @default(cuid())
+  externalRef           String    @unique
+  title                 String
+  department            String?
+  location              String
+  employmentType        String    @default("FULL_TIME")
+  summary               String
+  requirements          Json?
+  status                JobStatus @default(DRAFT)
+  isExternallyPublished Boolean   @default(false)
+  publishedAt           DateTime?
+  createdByAdminId      String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  createdByAdmin Admin?        @relation("JobCreator", fields: [createdByAdminId], references: [id], onDelete: SetNull)
+  applications   Application[]
+
+  @@index([status, isExternallyPublished])
+  @@map("jobs")
+}
+
+model Application {
+  id              String           @id @default(cuid())
+  reference       String           @unique
+  jobId           String
+  userId          String
+  stage           ApplicationStage @default(SUBMITTED)
+  source          String           @default("PORTAL")
+  aiMatchScore    Int?
+  aiRubricSummary Json?
+  screeningResult Json?
+  holdReason      String?
+  submittedAt     DateTime         @default(now())
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  job        Job                  @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  user       User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  interviews Interview[]
+  offer      Offer?
+  documents  OnboardingDocument[]
+  employee   Employee?
+
+  @@unique([jobId, userId])
+  @@index([stage])
+  @@map("applications")
+}
+
+model Interview {
+  id                 String    @id @default(cuid())
+  applicationId      String
+  interviewerAdminId String?
+  roundNumber        Int       @default(1)
+  title              String
+  scheduledAt        DateTime?
+  status             String    @default("SCHEDULED")
+  feedback           String?
+  scorecard          Json?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  application      Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  interviewerAdmin Admin?      @relation("InterviewAdmin", fields: [interviewerAdminId], references: [id], onDelete: SetNull)
+
+  @@map("interviews")
+}
+
+model Offer {
+  id                String      @id @default(cuid())
+  applicationId     String      @unique
+  approvedByAdminId String?
+  status            OfferStatus @default(DRAFT)
+  annualCtc         Int?
+  ctcBreakdown      Json?
+  generatedText     String?
+  negotiationStatus String      @default("PROPOSED")
+  proposedJoinDate  DateTime?
+  confirmedJoinDate DateTime?
+  negotiationLogs   Json?
+  sentAt            DateTime?
+  respondedAt       DateTime?
+  createdAt         DateTime    @default(now())
+  updatedAt         DateTime    @updatedAt
+
+  application     Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  approvedByAdmin Admin?      @relation("OfferApprover", fields: [approvedByAdminId], references: [id], onDelete: SetNull)
+
+  @@map("offers")
+}
+
+model OnboardingDocument {
+  id                String    @id @default(cuid())
+  applicationId     String
+  verifiedByAdminId String?
+  title             String
+  required          Boolean   @default(true)
+  acceptedFormats   String    @default("PDF,JPG,PNG")
+  fileName          String?
+  fileUrl           String?
+  status            DocStatus @default(PENDING)
+  aiOcrSummary      String?
+  reviewerNote      String?
+  submittedAt       DateTime?
+  verifiedAt        DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  application     Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  verifiedByAdmin Admin?      @relation("DocVerifier", fields: [verifiedByAdminId], references: [id], onDelete: SetNull)
+
+  @@map("onboarding_documents")
+}
+
+model Employee {
+  id            String   @id @default(cuid())
+  userId        String
+  applicationId String   @unique
+  employeeCode  String   @unique
+  fullName      String
+  email         String
+  jobTitle      String
+  department    String
+  joiningDate   DateTime
+  annualCtc     Int
+  ctcBreakdown  Json
+  status        String   @default("ACTIVE_EMPLOYEE")
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  application Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+
+  @@map("employees")
+}

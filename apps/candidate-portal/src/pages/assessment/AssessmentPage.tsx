@@ -19,7 +19,7 @@ import { useTranslation } from "react-i18next";
 import { Link, useParams } from "react-router-dom";
 import { getSavedAssessmentRounds } from "../admin/AssessmentRoundsStudio";
 import { getScreeningCutoffThreshold } from "../admin/BrutallyScoreModule";
-import { AssessmentRunner } from "./AssessmentRunner";
+import { AssessmentRunner, type Round1SubmissionResult } from "./AssessmentRunner";
 import { Round2ProjectWorkspace, type Round2ProjectDto } from "./Round2ProjectWorkspace";
 
 function CheckLine({ icon, label, state }: { icon: React.ReactNode; label: string; state: CheckState }) {
@@ -110,6 +110,7 @@ export function AssessmentPage() {
   const [round2LinkExpired, setRound2LinkExpired] = useState(false);
   const [round2AiReport, setRound2AiReport] = useState<any>(null);
   const [round1DbInvite, setRound1DbInvite] = useState<any>(null);
+  const [round1ReviewResult, setRound1ReviewResult] = useState<Round1SubmissionResult | null>(null);
   const [finalScore, setFinalScore] = useState<number | null>(null);
   const [agreed, setAgreed] = useState(false);
   const [done, setDone] = useState(false);
@@ -256,6 +257,20 @@ export function AssessmentPage() {
             setRound1DbInvite(data.invite);
             if (data.invite.status === "SUBMITTED") {
               setFinalScore(typeof data.invite.attempt?.autoScore === "number" ? data.invite.attempt.autoScore : null);
+              const rep = data.invite.attempt?.round1Report;
+              if (rep && typeof rep === "object") {
+                setRound1ReviewResult({
+                  autoScore: typeof rep.score === "number" ? rep.score : data.invite.attempt?.autoScore,
+                  earnedMarks: rep.earnedMarks ?? rep.earnedPoints,
+                  totalMarks: rep.totalMarks ?? rep.totalPoints,
+                  totalQuestions: rep.totalQuestions,
+                  answeredCount: rep.answeredCount,
+                  unansweredCount: rep.unansweredCount,
+                  correctCount: rep.correctCount,
+                  wrongCount: rep.wrongCount,
+                  questionReviews: Array.isArray(rep.questionReviews) ? rep.questionReviews : undefined,
+                });
+              }
             }
           }
         })
@@ -374,15 +389,36 @@ export function AssessmentPage() {
     </Link>
   );
 
-  const handleExamDone = async (result?: { autoScore?: number; disqualified?: boolean }) => {
+  const handleExamDone = async (result?: Round1SubmissionResult) => {
     const computedScore = typeof result?.autoScore === "number" ? result.autoScore : undefined;
     if (computedScore !== undefined) setFinalScore(computedScore);
-    const requiredThreshold = getScreeningCutoffThreshold(candidateApp?.jobId);
-    const passedRound1Auto = !isRound2 && !result?.disqualified && (computedScore ?? 85) >= requiredThreshold;
+    if (result && !isRound2) setRound1ReviewResult(result);
+    const requiredThreshold =
+      typeof result?.requiredScore === "number"
+        ? result.requiredScore
+        : getScreeningCutoffThreshold(candidateApp?.jobId);
+    const passedRound1Auto =
+      !isRound2 &&
+      !result?.disqualified &&
+      (typeof result?.passedRound1 === "boolean"
+        ? result.passedRound1
+        : (computedScore ?? 0) >= requiredThreshold);
+    const resolvedStage =
+      typeof result?.stage === "string" && result.stage
+        ? result.stage
+        : result?.disqualified
+          ? "IN_REVIEW"
+          : passedRound1Auto
+            ? "INTERVIEW"
+            : "IN_REVIEW";
+    if (!isRound2) {
+      setRound1DbInvite((prev: any) => (prev ? { ...prev, status: "SUBMITTED" } : prev));
+    }
+    setAttempt(null);
     setDone(true);
     try {
       const rawApps = localStorage.getItem("bh_admin_applications");
-      let candidateEmail = candidateApp?.email || "candidate@brutallyhired.com";
+      let candidateEmail = candidateApp?.email || "candidate@talentra.sg";
       let candidateName = candidateApp?.candidateName || "Candidate";
       let jobTitle = candidateApp?.jobTitle || "Software Developer";
       if (rawApps) {
@@ -403,7 +439,7 @@ export function AssessmentPage() {
               }
               return {
                 ...a,
-                stage: result?.disqualified ? "REJECTED" : passedRound1Auto ? "INTERVIEW" : "TEST_SUBMITTED",
+                stage: resolvedStage,
                 round1Submitted: true,
                 round1Passed: passedRound1Auto,
                 round1Selected: passedRound1Auto,
@@ -411,8 +447,9 @@ export function AssessmentPage() {
                 round2SlotsSent: passedRound1Auto,
                 testSubmittedAt: new Date().toISOString(),
                 score: computedScore !== undefined ? computedScore : a.score,
+                round1Score: computedScore !== undefined ? computedScore : a.round1Score,
                 notes: passedRound1Auto
-                  ? `Round 1 AI Evaluated (${computedScore ?? 85}/100 >= ${requiredThreshold}) — Shortlisted for Next Round. Book slot unlocked.`
+                  ? `Round 1 AI Evaluated (${computedScore ?? 0}/100 >= ${requiredThreshold}) — Shortlisted for Next Round. Book slot unlocked.`
                   : "Round 1 Assessment submitted by candidate. Ready for HR review.",
               };
             }
@@ -430,9 +467,10 @@ export function AssessmentPage() {
           (s: any) => s.candidateId === appId || s.candidateEmail === candidateEmail || s.candidateName === candidateName
         );
         const subTime = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+        const sessionScore = computedScore ?? 0;
         if (sTarget) {
           sTarget.status = "SUBMITTED";
-          sTarget.score = isRound2 ? 96 : 94;
+          sTarget.score = sessionScore;
           sTarget.submittedAt = new Date().toISOString();
           sTarget.auditTrail = [
             ...(sTarget.auditTrail || []),
@@ -458,7 +496,7 @@ export function AssessmentPage() {
             durationMins: 45,
             autosaveCheckpoints: 1,
             status: "SUBMITTED",
-            score: isRound2 ? 96 : 94,
+            score: sessionScore,
             aiSignals: { faceVisibilityPct: 99, extraPersonsCount: 0, phoneDetected: false, monitorCount: 1, focusLossCount: 0, interruptionsCount: 0 },
             riskScore: 0,
             riskLevel: "LOW",
@@ -498,12 +536,13 @@ export function AssessmentPage() {
         const rawSub = localStorage.getItem("bh_assignment_submissions");
         const parsed = rawSub ? JSON.parse(rawSub) : {};
         const roundKey = isRound2 ? "round-2" : "round-1";
+        const submissionScore = computedScore ?? 0;
         parsed[`${appId}_${roundKey}`] = {
           status: "SUBMITTED",
-          score: isRound2 ? 96 : 94,
+          score: submissionScore,
           submittedAt: new Date().toISOString(),
           evaluation: {
-            score: isRound2 ? 96 : 94,
+            score: submissionScore,
             verdict: "STRONG PASS",
             summary: isRound2
               ? "Exceptional Round 2 performance with solid distributed architecture and resilience rationale."
@@ -556,21 +595,63 @@ export function AssessmentPage() {
       console.warn("Failed to advance stage post-exam:", e);
     }
     invalidateApplication(qc, tenant.slug, appId);
+    void q.refetch();
   };
 
   if (done || inv.status === "SUBMITTED") {
+    const review = round1ReviewResult;
+    const displayScore = review?.autoScore ?? finalScore;
+    const reviews = review?.questionReviews || [];
+    const totalQ = review?.totalQuestions ?? reviews.length;
+    const answeredQ = review?.answeredCount ?? reviews.filter((r) => r.answered).length;
+    const correctQ = review?.correctCount ?? reviews.filter((r) => r.isCorrect).length;
+    const wrongQ = review?.wrongCount ?? Math.max(0, totalQ - correctQ);
+    const earnedM = review?.earnedMarks;
+    const totalM = review?.totalMarks;
+
     return (
-      <div className="mx-auto max-w-xl py-10">
-        <div className="card flex flex-col items-center gap-4 p-10 text-center bg-white border border-line rounded-2xl shadow-xs">
-          <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-slate-100 text-ink">
+      <div className="mx-auto max-w-4xl py-8 space-y-6">
+        <div className="card flex flex-col items-center gap-4 p-8 text-center bg-white border border-line rounded-2xl shadow-xs">
+          <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200">
             <Check size={22} />
           </span>
           <div className="space-y-1.5">
-            <h1 className="text-xl font-bold text-ink">Assessment submitted</h1>
-            <p className="text-xs text-ink-muted max-w-sm mx-auto leading-relaxed">
-              Submitted {f.dateTime(new Date().toISOString())}. A person on the hiring team reviews it — we&apos;ll be in touch.
+            <h1 className="text-2xl font-bold text-ink">Assessment Submitted</h1>
+            <p className="text-xs text-ink-muted max-w-md mx-auto leading-relaxed">
+              Submitted {f.dateTime(new Date().toISOString())}. Your responses have been graded and recorded for review.
             </p>
           </div>
+
+          {!isRound2 && (displayScore !== null && displayScore !== undefined || totalM !== undefined) && (
+            <div className="w-full max-w-2xl grid grid-cols-2 sm:grid-cols-5 gap-3 pt-2 text-left">
+              <div className="rounded-xl border border-line bg-canvas p-3">
+                <div className="text-[11px] font-semibold text-ink-muted">Total Marks</div>
+                <div className="text-lg font-bold text-[#0B1F4D] mt-0.5">
+                  {earnedM !== undefined && totalM !== undefined ? `${earnedM} / ${totalM}` : `${displayScore ?? 0}%`}
+                </div>
+                {displayScore !== undefined && (
+                  <div className="text-[11px] font-semibold text-[#008EC4]">{displayScore}% Score</div>
+                )}
+              </div>
+              <div className="rounded-xl border border-line bg-canvas p-3">
+                <div className="text-[11px] font-semibold text-ink-muted">Questions</div>
+                <div className="text-lg font-bold text-ink mt-0.5">{totalQ}</div>
+              </div>
+              <div className="rounded-xl border border-line bg-canvas p-3">
+                <div className="text-[11px] font-semibold text-ink-muted">Answered</div>
+                <div className="text-lg font-bold text-ink mt-0.5">{answeredQ}</div>
+              </div>
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-3">
+                <div className="text-[11px] font-semibold text-emerald-700">Correct</div>
+                <div className="text-lg font-bold text-emerald-800 mt-0.5">{correctQ}</div>
+              </div>
+              <div className="rounded-xl border border-rose-200 bg-rose-50/60 p-3">
+                <div className="text-[11px] font-semibold text-rose-700">Wrong</div>
+                <div className="text-lg font-bold text-rose-800 mt-0.5">{wrongQ}</div>
+              </div>
+            </div>
+          )}
+
           <Link
             to={`/${tenant.slug}/applications/${appId}`}
             className="mt-1 rounded-xl bg-[#007EA7] hover:opacity-95 text-white text-xs font-bold px-5 py-2.5 transition-opacity no-underline"
@@ -578,6 +659,72 @@ export function AssessmentPage() {
             Back to my application
           </Link>
         </div>
+
+        {!isRound2 && reviews.length > 0 && (
+          <div className="card bg-white border border-line rounded-2xl p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-line pb-3">
+              <div>
+                <h2 className="text-base font-bold text-ink">Quick Question-by-Question Review</h2>
+                <p className="text-xs text-ink-muted">
+                  Review your submitted answers alongside the expected answers and marks earned.
+                </p>
+              </div>
+              <span className="text-xs font-bold text-[#0B1F4D]">
+                {correctQ} / {totalQ} Correct
+              </span>
+            </div>
+
+            <div className="space-y-3">
+              {reviews.map((item) => (
+                <div
+                  key={item.questionId || item.questionNumber}
+                  className={clsx(
+                    "rounded-xl border p-4 space-y-2",
+                    item.isCorrect ? "border-emerald-200 bg-emerald-50/25" : "border-rose-200 bg-rose-50/25"
+                  )}
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="text-sm font-bold text-ink">
+                      Q{item.questionNumber}. {item.prompt}
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span
+                        className={clsx(
+                          "rounded-full px-2.5 py-0.5 text-[11px] font-bold border",
+                          item.isCorrect
+                            ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                            : "bg-rose-50 text-rose-700 border-rose-200"
+                        )}
+                      >
+                        {item.isCorrect ? "Correct" : "Wrong"}
+                      </span>
+                      <span className="text-xs font-semibold text-ink-muted">
+                        {item.earnedPoints} / {item.maxPoints} pts
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                    <div className="rounded-lg bg-white border border-line-soft p-2.5">
+                      <span className="font-semibold text-ink-muted block mb-0.5">Your Answer</span>
+                      <span className={item.isCorrect ? "text-emerald-800 font-medium" : "text-rose-800 font-medium"}>
+                        {item.submittedAnswer}
+                      </span>
+                    </div>
+                    <div className="rounded-lg bg-white border border-line-soft p-2.5">
+                      <span className="font-semibold text-ink-muted block mb-0.5">Correct Answer</span>
+                      <span className="text-ink font-medium">{item.correctAnswer}</span>
+                    </div>
+                  </div>
+
+                  {item.explanation && (
+                    <p className="text-[11px] text-ink-muted">{item.explanation}</p>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
     );
   }
@@ -683,6 +830,7 @@ export function AssessmentPage() {
         candidateEmail={candidateApp?.email || ""}
         jobTitle={candidateApp?.jobTitle || "Software Developer"}
         portMonitorOnline={portMonitorStatus.connected}
+        passThreshold={getScreeningCutoffThreshold(candidateApp?.jobId)}
         onDone={(res) => void handleExamDone(res)}
       />
     );
@@ -759,18 +907,57 @@ export function AssessmentPage() {
       return;
     }
 
-    // 1. Prioritize HR-configured Studio questions (matching configured mcqQuestionCount), then DB-backed Round 1 invite questions
+    // 1. Draw randomized N questions from the job's 70-question curated bank (with configured Duration)
     let assessmentQuestions: any[] = [];
-    if (!isRound2 && configuredRound?.mcqQuestions && configuredRound.mcqQuestions.length > 0) {
+    let resolvedDurationMins: number | undefined = configuredRound?.durationMinutes;
+    const drawTargetCount =
+      typeof configuredRound?.mcqQuestionCount === "number" && configuredRound.mcqQuestionCount > 0
+        ? configuredRound.mcqQuestionCount
+        : undefined;
+
+    if (!isRound2 && candidateApp?.jobId) {
+      try {
+        const qsParam = drawTargetCount ? `?count=${drawTargetCount}` : "";
+        const drawRes = await fetch(`/api/t/${tenant.slug}/jobs/${candidateApp.jobId}/mcq-bank/draw${qsParam}`, {
+          credentials: "include",
+        });
+        if (drawRes.ok) {
+          const drawData = await drawRes.json();
+          if (typeof drawData.durationMinutes === "number" && drawData.durationMinutes > 0 && !resolvedDurationMins) {
+            resolvedDurationMins = drawData.durationMinutes;
+          }
+          if (Array.isArray(drawData.questions) && drawData.questions.length > 0) {
+            assessmentQuestions = drawData.questions.map((q: any, idx: number) => ({
+              id: q.id || `q-${idx + 1}`,
+              order: idx + 1,
+              type: "SINGLE_CHOICE" as const,
+              prompt: String(q.prompt || "").replace(/^\[.*?\]\s*/, ""),
+              options: Array.isArray(q.options) ? q.options : [],
+              ...(typeof q.correctOptionIndex === "number" ? { correctOptionIndex: q.correctOptionIndex } : {}),
+            }));
+          }
+        }
+      } catch {}
+    }
+
+    if (!isRound2 && assessmentQuestions.length === 0 && configuredRound?.mcqQuestions && configuredRound.mcqQuestions.length > 0) {
       const targetCount = Math.max(1, Number(configuredRound.mcqQuestionCount) || configuredRound.mcqQuestions.length);
-      assessmentQuestions = configuredRound.mcqQuestions.slice(0, targetCount).map((q, idx) => ({
+      const shuffled = [...configuredRound.mcqQuestions];
+      for (let i = shuffled.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        const tmp = shuffled[i]!;
+        shuffled[i] = shuffled[j]!;
+        shuffled[j] = tmp;
+      }
+      assessmentQuestions = shuffled.slice(0, targetCount).map((q, idx) => ({
         id: q.id || `q-${idx + 1}`,
         order: idx + 1,
         type: "SINGLE_CHOICE" as const,
         prompt: q.prompt.replace(/^\[.*?\]\s*/, ""),
         options: q.options,
+        ...(typeof q.correctOptionIndex === "number" ? { correctOptionIndex: q.correctOptionIndex } : {}),
       }));
-    } else if (!isRound2 && round1DbInvite?.template?.questions?.length > 0) {
+    } else if (!isRound2 && assessmentQuestions.length === 0 && round1DbInvite?.template?.questions?.length > 0) {
       assessmentQuestions = round1DbInvite.template.questions.map((q: any, idx: number) => ({
         id: q.id || `q-${idx + 1}`,
         order: q.order || idx + 1,
@@ -890,6 +1077,7 @@ export function AssessmentPage() {
               type: "SINGLE_CHOICE" as const,
               prompt: (q.prompt || "").replace(/^\[.*?\]\s*/, ""),
               options: q.options,
+              ...(typeof q.correctOptionIndex === "number" ? { correctOptionIndex: q.correctOptionIndex } : {}),
             }));
           }
         }
@@ -898,7 +1086,7 @@ export function AssessmentPage() {
       }
     }
 
-    const durationMins = configuredRound?.durationMinutes || 45;
+    const durationMins = resolvedDurationMins || configuredRound?.durationMinutes || 45;
 
     try {
       const a = await start.mutateAsync();
@@ -1022,7 +1210,7 @@ export function AssessmentPage() {
           {[
             { num: 1, label: "Camera", done: cameraOn },
             { num: 2, label: "Screen", done: screenShared },
-            { num: 3, label: "Look check", done: lookDone },
+            { num: 3, label: "Gaze test", done: lookDone },
             { num: 4, label: "Start", done: false },
           ].map((s, idx, arr) => {
             const isCurrent = activeWizardStep === s.num;
@@ -1160,7 +1348,7 @@ export function AssessmentPage() {
                   onClick={() => void precheckLab.startCalibration()}
                   className="w-full rounded-xl bg-[#007EA7] hover:opacity-95 text-white font-bold py-3 text-xs flex items-center justify-center gap-2 transition-opacity cursor-pointer"
                 >
-                  <span>👁 Start look check</span>
+                  <span>👁 Start gaze test</span>
                 </button>
               </div>
             )}
@@ -1253,7 +1441,7 @@ export function AssessmentPage() {
                   { label: "Face in frame", ok: faceOk, icon: <Check size={14} /> },
                   { label: "Entire screen shared", ok: screenShared, icon: <Monitor size={14} /> },
                   { label: "One display", ok: singleDisplay, icon: <Monitor size={14} /> },
-                  { label: "Look check", ok: lookDone, icon: <Check size={14} /> },
+                  { label: "Gaze test", ok: lookDone, icon: <Check size={14} /> },
                 ].map((row) => (
                   <div key={row.label} className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2.5 text-ink">

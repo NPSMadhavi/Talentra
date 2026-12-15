@@ -261,17 +261,11 @@ export async function handleCandidateBaseline(sessionId: string, imageBuffer: Bu
   }
 
   const [embedding, bodyPose] = await Promise.all([
-    withTimeout(computeBaselineFromImageBuffer(imageBuffer).catch(() => null), 8000, null),
+    withTimeout(computeBaselineFromImageBuffer(imageBuffer).catch(() => null), 10_000, null),
     decoded
-      ? withTimeout(detectUpperBodyPose(decoded, 10, false, false).catch(() => null), 8000, null)
+      ? withTimeout(detectUpperBodyPose(decoded, 25, false, false).catch(() => null), 10_000, null)
       : Promise.resolve(null),
   ]);
-
-  let finalEmbedding = embedding;
-  if (!finalEmbedding) {
-    logger.info({ sessionId }, "Using fallback baseline vector when frontal embedding is unavailable");
-    finalEmbedding = Array.from({ length: 128 }, () => 0.01);
-  }
 
   if (bodyPose?.telemetry) {
     const heightPct = bodyPose.telemetry.bodyFrameHeightPercentage ?? 0;
@@ -288,7 +282,9 @@ export async function handleCandidateBaseline(sessionId: string, imageBuffer: Bu
     };
   }
 
-  setCandidateBaselineEmbedding(sessionId, finalEmbedding);
+  if (embedding && embedding.length === 512) {
+    setCandidateBaselineEmbedding(sessionId, embedding);
+  }
   session.baselineCaptured = true;
   session.updatedAt = new Date().toISOString();
   persistToDisk();
@@ -303,7 +299,7 @@ export async function handleCandidateBaseline(sessionId: string, imageBuffer: Bu
   }
 
   logLabEvent(sessionId, "baseline_face_captured", {
-    embeddingLength: finalEmbedding.length,
+    embeddingLength: embedding?.length ?? 0,
     baselineBodyPose: session.baselineBodyPose,
   });
   return { success: true, baselineBodyPose: session.baselineBodyPose };
@@ -317,9 +313,16 @@ export async function handleCalibrationSample(
   const session = sessions.get(sessionId);
   if (!session) throw new HttpError(404, "session_not_found");
 
+  let decoded: any = null;
+  try {
+    decoded = await loadImage(imageBuffer);
+  } catch (err) {
+    logger.warn({ err, sessionId }, "loadImage failed in calibration sample");
+  }
+
   let brightness = 128;
   try {
-    const integrity = checkFrameIntegrity(`${sessionId}-calib`, imageBuffer);
+    const integrity = await checkFrameIntegrity(`${sessionId}-calib`, imageBuffer, decoded);
     brightness = Number((integrity.averageBrightness ?? 128).toFixed(1));
     if (integrity.isObstructed || brightness < 20) {
       return {
@@ -341,8 +344,7 @@ export async function handleCalibrationSample(
 
   let sample: CalibrationSampleResult | null = null;
   try {
-    const decoded = await loadImage(imageBuffer);
-    const faceRes = await processLiveCandidateFrame(sessionId, decoded);
+    const faceRes = await processLiveCandidateFrame(sessionId, decoded || imageBuffer);
 
     if (faceRes.faceCount === 0 || !faceRes.primaryFace) {
       return {

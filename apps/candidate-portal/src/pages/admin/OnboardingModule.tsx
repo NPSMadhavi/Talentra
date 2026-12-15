@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Check, Eye, File, Mail, Search, X } from "@/components/ui/icons";
+import { OnboardingNegotiationPanel } from "./OnboardingNegotiationPanel";
 
 export interface OnboardingTaskItem {
   id: string;
@@ -73,6 +74,7 @@ interface OnboardingModuleProps {
   jobs: JobItem[];
   tenant: { slug: string; name: string };
   onNavigateToOffers?: () => void;
+  onNavigateToPayroll?: () => void;
 }
 
 interface StoredOffer {
@@ -108,7 +110,9 @@ interface OnboardedCandidateRow {
 
 export function OnboardingModule({
   applications,
+  tenant,
   onNavigateToOffers,
+  onNavigateToPayroll,
 }: OnboardingModuleProps) {
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCandidate, setSelectedCandidate] = useState<OnboardedCandidateRow | null>(null);
@@ -139,13 +143,17 @@ export function OnboardingModule({
         email: o.candidateEmail,
         jobTitle: o.jobTitle || "Role",
         department: o.department || "Technology",
-        annualCtc: o.annualCtc ? `S$ ${o.annualCtc}` : "—",
+        annualCtc: o.annualCtc
+          ? String(o.annualCtc).trim().startsWith("S$") || String(o.annualCtc).trim().startsWith("$")
+            ? String(o.annualCtc).trim()
+            : `S$${o.annualCtc}`
+          : "—",
         joiningDate: o.joiningDate || "—",
         workLocation: o.workLocation || "—",
         referenceNo: o.referenceNo || "—",
         signedAt: o.signedAt || "Signed",
         signedName: o.signedName || o.candidateName || "Candidate",
-        sourceLabel: "Offer Signed & Submitted",
+        sourceLabel: "Offer Signed",
       });
     }
 
@@ -196,7 +204,7 @@ export function OnboardingModule({
             Onboarded Candidates
           </h1>
           <p className="text-sm text-ink-muted">
-            Candidates whose offer letter has been signed and submitted via email or candidate portal.
+            Track signed offers and candidate joining dates.
           </p>
         </div>
 
@@ -212,14 +220,16 @@ export function OnboardingModule({
         )}
       </div>
 
+      <OnboardingNegotiationPanel tenant={tenant} onNavigateToPayroll={onNavigateToPayroll} />
+
       {/* Onboarded Candidates List */}
-      <Card className="p-5 space-y-4 border-line">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-line pb-3">
-          <div className="flex items-center gap-2">
+      <Card className="p-6 space-y-4 border-slate-200 bg-white rounded-xl">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-slate-200 pb-3">
+          <div className="flex items-center gap-2.5">
             <h3 className="text-sm font-bold text-ink">
               Signed &amp; Onboarded List
             </h3>
-            <span className="rounded-full bg-emerald-100 text-emerald-800 px-2.5 py-0.5 text-[11px] font-bold">
+            <span className="rounded-full bg-[#E6F7FC] text-[#0B4F6C] border border-[#00A8CE]/30 px-2.5 py-0.5 text-[11px] font-bold">
               {filteredCandidates.length} Onboarded
             </span>
           </div>
@@ -228,7 +238,7 @@ export function OnboardingModule({
             <Search size={13} className="absolute left-2.5 top-2.5 text-ink-muted" />
             <input
               type="text"
-              placeholder="Search candidate, email, or role..."
+              placeholder="Search candidate or role..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               className="w-full rounded-lg border border-line bg-surface pl-8 pr-3 py-1.5 text-xs text-ink focus:border-brand focus:outline-none"
@@ -252,7 +262,7 @@ export function OnboardingModule({
                   <th className="py-2.5 px-3">Role &amp; Dept</th>
                   <th className="py-2.5 px-3">Annual CTC</th>
                   <th className="py-2.5 px-3">Joining Date</th>
-                  <th className="py-2.5 px-3">Offer Sign Status</th>
+                  <th className="py-2.5 px-3">Status</th>
                   <th className="py-2.5 px-3 text-right">Details</th>
                 </tr>
               </thead>
@@ -261,7 +271,7 @@ export function OnboardingModule({
                   <tr key={cand.id} className="hover:bg-canvas/40 transition-colors">
                     <td className="py-3 px-3">
                       <div className="flex items-center gap-2.5">
-                        <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-700 text-white font-bold text-xs">
+                        <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#0B1F4D] text-white font-bold text-xs">
                           {(cand.name || cand.email)[0]?.toUpperCase()}
                         </span>
                         <div>
@@ -287,8 +297,11 @@ export function OnboardingModule({
                     </td>
 
                     <td className="py-3 px-3">
-                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 text-emerald-800 px-2.5 py-0.5 text-[10px] font-bold border border-emerald-300">
-                        <Check size={11} /> {cand.sourceLabel} ({cand.signedAt})
+                      <span
+                        title={cand.signedAt}
+                        className="inline-flex items-center gap-1 rounded-full bg-[#E6F7FC] text-[#0B4F6C] px-2.5 py-0.5 text-[10px] font-bold border border-[#00A8CE]/30"
+                      >
+                        <Check size={11} /> {cand.sourceLabel}
                       </span>
                     </td>
 

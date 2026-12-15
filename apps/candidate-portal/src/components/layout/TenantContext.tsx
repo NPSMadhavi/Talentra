@@ -6,10 +6,10 @@ import { ErrorState, PageLoader } from "@/components/ui/feedback";
 import { applyBrand } from "@/lib/brand";
 
 export const DEFAULT_TENANT: TenantPublic = {
-  slug: "brutallyhired",
-  name: "TalentraAI",
+  slug: "talentra",
+  name: "Talentra AI",
   logoUrl: null,
-  brandColor: "#007EA7",
+  brandColor: "#008EC4",
   careersUrl: null,
   privacyNoticeUrl: null,
   termsUrl: null,
@@ -31,12 +31,12 @@ export function TenantLayout() {
   const q = useTenant(slug);
   const tenant = useMemo(() => {
     if (!q.data) return q.data;
-    if (q.data.slug === DEFAULT_TENANT.slug) {
+    if (q.data.slug === DEFAULT_TENANT.slug || q.data.slug === "brutallyhired") {
       const color =
-        !q.data.brandColor || q.data.brandColor.toLowerCase() === "#007EA7"
+        !q.data.brandColor || q.data.brandColor.toLowerCase() === "#007ea7"
           ? DEFAULT_TENANT.brandColor
           : q.data.brandColor;
-      return { ...q.data, name: DEFAULT_TENANT.name, brandColor: color };
+      return { ...q.data, slug: DEFAULT_TENANT.slug, name: DEFAULT_TENANT.name, brandColor: color };
     }
     return q.data;
   }, [q.data]);
@@ -50,7 +50,7 @@ export function TenantLayout() {
 
   if (q.isPending) return <PageLoader />;
   if (q.isError) {
-    if (slug === "brutallyhired" || !slug) {
+    if (slug === "talentra" || slug === "brutallyhired" || slug === "hexacheme" || !slug) {
       return (
         <TenantCtx.Provider value={DEFAULT_TENANT}>
           <Outlet />

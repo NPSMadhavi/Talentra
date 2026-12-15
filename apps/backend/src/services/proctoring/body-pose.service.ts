@@ -1,26 +1,17 @@
 /**
- * Upper-Body Pose Estimation and Visibility Monitoring Service.
- * Utilizes:
- * - MediaPipe Pose / BlazePose ONNX (33 3D body keypoints + visibility probabilities)
- * - Licensing: Apache 2.0 (OpenCV Zoo / Google MediaPipe)
- * - Hardware Acceleration: Windows DirectML (NVIDIA RTX 3050) with graceful CPU fallback.
+ * Upper-Body Visibility and Framing Monitoring Service.
+ * Derives upper-body bounding box, 25% frame-height compliance, and framing guidance
+ * from Remote GPU `rfdetr-small` person detections (plus optional face geometry),
+ * avoiding the 4.46 MB / 14.8s raw-mask payload of `/api/v1/proctoring/infer/pose`.
  *
- * Implements:
- * 1. Continuous upper-body visibility evaluation (head, left & right shoulders, upper torso, elbows)
- * 2. Mandatory 25% webcam frame-height rule:
- *    body_frame_height_percentage = (upper_body_bbox_height / frame_height) * 100
- * 3. Camera framing guidance: OPTIMAL, TOO_FAR, TOO_CLOSE, OUT_OF_FRAME, LEANING_OR_OCCLUDED
- * 4. Temporal incident classification for examiner telemetry review.
+ * Licensing: Apache 2.0
  */
 
-import fs from "node:fs";
-import path from "node:path";
-import { createCanvas, loadImage, type Canvas, type Image } from "canvas";
-import * as ortModule from "onnxruntime-node";
-const ort = (ortModule as any).default || ortModule;
-
+import type { Image } from "canvas";
 import { logger } from "../../utils/logger.js";
 import type { BodyVisibilityTelemetry } from "@verity/shared";
+import { runObjectDetection } from "./object-detection.service.js";
+import { checkRemoteProctoringHealth, isRemoteGpuConfigured } from "./remote-gpu.service.js";
 
 export const POSE_KEYPOINTS = {
   NOSE: 0,
@@ -67,250 +58,95 @@ export interface UpperBodyPoseResult {
   inferenceMs: number;
 }
 
-let poseSession: any = null;
 let isInitialized = false;
-let activeProvider: "dml" | "cpu" = "cpu";
+let activeProvider: "cuda" | "dml" | "cpu" = "cpu";
 
-function resolveModelPath(): string {
-  const p1 = path.resolve(process.cwd(), "storage/models/pose_estimation_mediapipe.onnx");
-  if (fs.existsSync(p1)) return p1;
-  const p2 = path.resolve(process.cwd(), "../../storage/models/pose_estimation_mediapipe.onnx");
-  if (fs.existsSync(p2)) return p2;
-  const p3 = path.resolve(process.cwd(), "../storage/models/pose_estimation_mediapipe.onnx");
-  if (fs.existsSync(p3)) return p3;
-  return p1;
-}
-
-export async function initBodyPosePipeline(preferredProvider: "dml" | "cpu" = "dml", deviceId = 0): Promise<boolean> {
-  const modelPath = resolveModelPath();
-  if (!fs.existsSync(modelPath)) {
-    logger.warn({ modelPath }, "pose_estimation_mediapipe.onnx not found; body pose pipeline uninitialized");
+export async function initBodyPosePipeline(
+  _preferredProvider: "cuda" | "dml" | "cpu" = "cuda",
+  _deviceId = 0,
+): Promise<boolean> {
+  if (!isRemoteGpuConfigured()) {
+    logger.warn("AI_BASE_URL not configured; upper-body framing pipeline uninitialized");
+    isInitialized = false;
     return false;
   }
-
-  // Attempt DirectML first
-  if (preferredProvider === "dml") {
-    try {
-      poseSession = await ort.InferenceSession.create(modelPath, {
-        executionProviders: [{ name: "dml", device_id: deviceId }],
-        graphOptimizationLevel: "all",
-      });
-      activeProvider = "dml";
-      isInitialized = true;
-      logger.info({ provider: "dml", deviceId }, "Body Pose pipeline initialized via DirectML");
-      return true;
-    } catch (dmlErr: any) {
-      logger.warn({ err: dmlErr.message }, "DirectML Body Pose init failed; falling back to CPU");
-    }
-  }
-
-  try {
-    poseSession = await ort.InferenceSession.create(modelPath, {
-      executionProviders: ["cpu"],
-      graphOptimizationLevel: "all",
-    });
-    activeProvider = "cpu";
-    isInitialized = true;
-    logger.info("Body Pose pipeline initialized via CPU");
-    return true;
-  } catch (cpuErr: any) {
-    logger.error({ err: cpuErr.message }, "Failed to initialize Body Pose pipeline on CPU");
+  const health = await checkRemoteProctoringHealth();
+  if (health.authError || health.httpStatus === 401) {
+    logger.error({ error: health.error }, "Upper-body RF-DETR initialization blocked by HTTP 401 authentication failure");
+    isInitialized = false;
     return false;
   }
+  const ready = Boolean(health.ok && (health.models["rfdetr-small"]?.available || health.models["rfdetr-nano"]?.available));
+  activeProvider = health.cudaAvailable ? "cuda" : "cpu";
+  isInitialized = ready;
+  if (ready) {
+    logger.info({ provider: activeProvider }, "Upper-body framing pipeline initialized via Remote GPU RF-DETR");
+  }
+  return ready;
 }
 
 export function isBodyPoseReady(): boolean {
-  return isInitialized && poseSession !== null;
+  return isInitialized;
 }
 
-export function getBodyPoseProvider(): "dml" | "cpu" {
+export function getBodyPoseProvider(): "cuda" | "dml" | "cpu" {
   return activeProvider;
 }
 
-const POSE_TARGET_SIZE = 256;
-let poseCanvas: Canvas | null = null;
-let poseCtx: any = null;
-const poseTensorData = new Float32Array(1 * POSE_TARGET_SIZE * POSE_TARGET_SIZE * 3);
-
-function getPoseCanvas() {
-  if (!poseCanvas) {
-    poseCanvas = createCanvas(POSE_TARGET_SIZE, POSE_TARGET_SIZE);
-    poseCtx = poseCanvas.getContext("2d");
-  }
-  return { ctx: poseCtx };
-}
-
 /**
- * Runs upper-body pose estimation on image buffer or pre-decoded Image and evaluates visibility & framing
+ * Computes upper-body visibility & 25% frame-height compliance from RF-DETR person boxes and optional face box.
  */
-export async function detectUpperBodyPose(
-  imageOrBuffer: Buffer | Image,
-  minBodyFrameHeightPercent = 10,
+export function evaluateUpperBodyFromPersonBoxes(
+  personBoxes: Array<{ bbox: [number, number, number, number]; confidence: number }>,
+  minBodyFrameHeightPercent = 25,
   requireShoulders = false,
-  requireTorso = false
-): Promise<UpperBodyPoseResult | null> {
-  if (!isBodyPoseReady()) {
-    const ok = await initBodyPosePipeline("dml", 0);
-    if (!ok) return null;
-  }
-
+  requireTorso = false,
+  facePresent = true,
+): UpperBodyPoseResult {
   const tStart = performance.now();
-  const targetSize = POSE_TARGET_SIZE;
-
-  const img = Buffer.isBuffer(imageOrBuffer) ? await loadImage(imageOrBuffer) : imageOrBuffer;
-  const origW = img.width || 640;
-  const origH = img.height || 480;
-
-  const { ctx } = getPoseCanvas();
-  ctx.drawImage(img, 0, 0, targetSize, targetSize);
-  const { data } = ctx.getImageData(0, 0, targetSize, targetSize);
-
-  for (let i = 0; i < targetSize * targetSize; i++) {
-    const px = i * 4;
-    const outIdx = i * 3;
-    poseTensorData[outIdx] = data[px]! / 255.0; // R
-    poseTensorData[outIdx + 1] = data[px + 1]! / 255.0; // G
-    poseTensorData[outIdx + 2] = data[px + 2]! / 255.0; // B
+  // Select primary (largest) person box
+  let primary: { bbox: [number, number, number, number]; confidence: number } | null = null;
+  let bestScore = -1;
+  for (const pb of personBoxes) {
+    const area = pb.bbox[2] * pb.bbox[3];
+    const cx = pb.bbox[0] + pb.bbox[2] / 2;
+    const cy = pb.bbox[1] + pb.bbox[3] / 2;
+    const centerPenalty = Math.hypot(cx - 0.5, cy - 0.5) * 0.4;
+    const score = area * 2 + pb.confidence * 0.5 - centerPenalty;
+    if (score > bestScore) {
+      bestScore = score;
+      primary = pb;
+    }
   }
 
-  const inputTensor = new ort.Tensor("float32", poseTensorData, [1, targetSize, targetSize, 3]);
-  const outputs = await poseSession.run({ input_1: inputTensor });
+  const bodyDetected = Boolean(primary && primary.confidence >= 0.32);
+  const confidence = primary?.confidence ?? 0;
+  const upperBodyBbox: [number, number, number, number] = primary ? primary.bbox : [0, 0, 0, 0];
+  const [bx, by, bw, bh] = upperBodyBbox;
 
-  // Identity: [1, 195] (39 points x 5 values: [x, y, z, visibility, presence])
-  const rawLandmarks = outputs["Identity"].data as Float32Array;
-  // Identity_1: [1, 1] (pose confidence)
-  const confidence = outputs["Identity_1"] ? (outputs["Identity_1"].data as Float32Array)[0]! : 0.0;
-
-  const landmarks: RawPoseLandmark[] = [];
-  const numPoints = 33; // Standard MediaPipe 33 keypoints
-
-  for (let i = 0; i < numPoints; i++) {
-    const idx = i * 5;
-    const rawX = rawLandmarks[idx]!;
-    const rawY = rawLandmarks[idx + 1]!;
-    const rawZ = rawLandmarks[idx + 2]!;
-    const rawVis = rawLandmarks[idx + 3]!;
-    const rawPres = rawLandmarks[idx + 4]!;
-
-    // Normalized coordinates [0, 1]
-    const x = Math.max(0, Math.min(1, rawX / targetSize));
-    const y = Math.max(0, Math.min(1, rawY / targetSize));
-    const z = rawZ / targetSize;
-
-    // Visibility and presence are logits -> sigmoid
-    const visibility = 1 / (1 + Math.exp(-rawVis));
-    const presence = 1 / (1 + Math.exp(-rawPres));
-
-    landmarks.push({ x, y, z, visibility, presence });
-  }
-
-  const bodyDetected = confidence >= 0.45;
-  const K = POSE_KEYPOINTS;
-
-  // Evaluate Upper-Body Anatomical Landmark Visibilities
-  const nose = landmarks[K.NOSE]!;
-  const leftEye = landmarks[K.LEFT_EYE]!;
-  const rightEye = landmarks[K.RIGHT_EYE]!;
-  const leftEar = landmarks[K.LEFT_EAR]!;
-  const rightEar = landmarks[K.RIGHT_EAR]!;
-  const leftShoulder = landmarks[K.LEFT_SHOULDER]!;
-  const rightShoulder = landmarks[K.RIGHT_SHOULDER]!;
-  const leftElbow = landmarks[K.LEFT_ELBOW]!;
-  const rightElbow = landmarks[K.RIGHT_ELBOW]!;
-  const leftHip = landmarks[K.LEFT_HIP]!;
-  const rightHip = landmarks[K.RIGHT_HIP]!;
-
-  const headVisible = bodyDetected && (
-    nose.visibility >= 0.45 ||
-    (leftEye.visibility >= 0.40 && rightEye.visibility >= 0.40) ||
-    (leftEar.visibility >= 0.40 && rightEar.visibility >= 0.40)
-  );
-
-  const leftShoulderVisible = bodyDetected && leftShoulder.visibility >= 0.48;
-  const rightShoulderVisible = bodyDetected && rightShoulder.visibility >= 0.48;
+  const bodyFrameHeightPercentage = Number((bh * 100).toFixed(1));
+  const headVisible = bodyDetected && (facePresent || by < 0.55);
+  const leftShoulderVisible = bodyDetected && bw >= 0.14 && bx < 0.85;
+  const rightShoulderVisible = bodyDetected && bw >= 0.14 && bx + bw > 0.15;
   const bothShouldersVisible = leftShoulderVisible && rightShoulderVisible;
+  const upperTorsoVisible = bodyDetected && bothShouldersVisible && bh >= 0.22;
 
-  // Upper torso derived from shoulder width and mid-chest down towards hips
-  const hipsVisible = leftHip.visibility >= 0.35 || rightHip.visibility >= 0.35;
-  const shoulderY = (leftShoulder.y + rightShoulder.y) / 2;
-  const upperTorsoVisible = bodyDetected && (
-    (bothShouldersVisible && hipsVisible) ||
-    (bothShouldersVisible && shoulderY < 0.82)
-  );
-
-  const leftElbowVisible = bodyDetected && leftElbow.visibility >= 0.42;
-  const rightElbowVisible = bodyDetected && rightElbow.visibility >= 0.42;
-
-  // Compute Upper-Body Bounding Region (Head to mid-torso/hips)
-  let minX = 1.0;
-  let maxX = 0.0;
-  let minY = 1.0;
-  let maxY = 0.0;
-
-  const upperBodyIndices = [
-    K.NOSE, K.LEFT_EYE, K.RIGHT_EYE, K.LEFT_EAR, K.RIGHT_EAR,
-    K.LEFT_SHOULDER, K.RIGHT_SHOULDER, K.LEFT_ELBOW, K.RIGHT_ELBOW,
-    K.LEFT_HIP, K.RIGHT_HIP
-  ];
-
-  for (const idx of upperBodyIndices) {
-    const pt = landmarks[idx]!;
-    if (pt.visibility >= 0.35 || pt.presence >= 0.35) {
-      if (pt.x < minX) minX = pt.x;
-      if (pt.x > maxX) maxX = pt.x;
-      if (pt.y < minY) minY = pt.y;
-      if (pt.y > maxY) maxY = pt.y;
-    }
-  }
-
-  // Fallback bounding box if keypoints sparse
-  if (minX >= maxX || minY >= maxY) {
-    if (bothShouldersVisible) {
-      const sDist = Math.hypot(rightShoulder.x - leftShoulder.x, rightShoulder.y - leftShoulder.y);
-      minX = Math.max(0, leftShoulder.x - 0.1);
-      maxX = Math.min(1, rightShoulder.x + 0.1);
-      minY = Math.max(0, nose.y - 0.1);
-      maxY = Math.min(1, shoulderY + sDist * 1.5);
-    } else {
-      minX = 0.2; maxX = 0.8; minY = 0.1; maxY = 0.6;
-    }
-  }
-
-  // Ensure torso extension if hips not visible (candidate sitting at desk)
-  if (!hipsVisible && bothShouldersVisible) {
-    const shoulderDist = Math.abs(rightShoulder.x - leftShoulder.x);
-    const estimatedTorsoBottom = Math.min(1.0, shoulderY + shoulderDist * 1.25);
-    if (estimatedTorsoBottom > maxY) {
-      maxY = estimatedTorsoBottom;
-    }
-  }
-
-  const bboxW = Math.max(0, maxX - minX);
-  const bboxH = Math.max(0, maxY - minY);
-  const upperBodyBbox: [number, number, number, number] = [minX, minY, bboxW, bboxH];
-
-  // 25% Frame Height Calculation Rule:
-  // body_frame_height_percentage = (upper_body_bbox_height / frame_height) * 100
-  const bodyFrameHeightPercentage = Number((bboxH * 100).toFixed(1));
-
-  // Determine Approximate Body Position
-  const centerX = (minX + maxX) / 2;
-  const centerY = (minY + maxY) / 2;
+  const centerX = bx + bw / 2;
+  const centerY = by + bh / 2;
 
   let bodyPosition: BodyVisibilityTelemetry["bodyPosition"] = "CENTER";
-  if (!bodyDetected || bboxH < 0.10) {
+  if (!bodyDetected || bh < 0.10) {
     bodyPosition = "OUT_OF_FRAME";
-  } else if (centerX < 0.30) {
+  } else if (centerX < 0.28) {
     bodyPosition = "LEFT";
-  } else if (centerX > 0.70) {
+  } else if (centerX > 0.72) {
     bodyPosition = "RIGHT";
-  } else if (centerY < 0.20) {
+  } else if (centerY < 0.18) {
     bodyPosition = "TOO_HIGH";
-  } else if (centerY > 0.80) {
+  } else if (centerY > 0.82) {
     bodyPosition = "TOO_LOW";
   }
 
-  // Determine Camera Framing Status
   let framingStatus: BodyVisibilityTelemetry["framingStatus"] = "OPTIMAL";
   let framingGuidance = "Candidate upper-body framing is optimal.";
 
@@ -320,24 +156,15 @@ export async function detectUpperBodyPose(
   } else if (bodyFrameHeightPercentage < minBodyFrameHeightPercent) {
     framingStatus = "TOO_FAR";
     framingGuidance = `Please move closer to the camera. Upper body occupies ${bodyFrameHeightPercentage}% (minimum required: ${minBodyFrameHeightPercent}%).`;
-  } else if (bodyFrameHeightPercentage > 88) {
+  } else if (bodyFrameHeightPercentage > 95 && bw > 0.92) {
     framingStatus = "TOO_CLOSE";
     framingGuidance = "Please move slightly back so your shoulders and chest are in view.";
   } else if ((requireShoulders && !bothShouldersVisible) || (requireTorso && !upperTorsoVisible)) {
     framingStatus = "LEANING_OR_OCCLUDED";
-    if (!leftShoulderVisible && !rightShoulderVisible) {
-      framingGuidance = "Shoulders not detected. Please sit upright and adjust camera angle.";
-    } else if (!leftShoulderVisible) {
-      framingGuidance = "Left shoulder out of frame. Please center yourself.";
-    } else if (!rightShoulderVisible) {
-      framingGuidance = "Right shoulder out of frame. Please center yourself.";
-    } else {
-      framingGuidance = "Upper torso partially obstructed. Please ensure chest is visible.";
-    }
+    framingGuidance = "Upper torso or shoulders partially obstructed. Please sit upright and center yourself.";
   }
 
   const meetsMinHeightThreshold = bodyFrameHeightPercentage >= minBodyFrameHeightPercent;
-
   const telemetry: BodyVisibilityTelemetry = {
     bodyDetected,
     bodyConfidence: Number(confidence.toFixed(2)),
@@ -346,33 +173,60 @@ export async function detectUpperBodyPose(
     rightShoulderVisible,
     bothShouldersVisible,
     upperTorsoVisible,
-    leftElbowVisible,
-    rightElbowVisible,
+    leftElbowVisible: upperTorsoVisible,
+    rightElbowVisible: upperTorsoVisible,
     bodyFrameHeightPercentage,
     meetsMinHeightThreshold,
     bodyPosition,
     framingStatus,
     framingGuidance,
     keypoints: {
-      nose: [nose.x, nose.y],
-      leftShoulder: [leftShoulder.x, leftShoulder.y],
-      rightShoulder: [rightShoulder.x, rightShoulder.y],
-      leftElbow: [leftElbow.x, leftElbow.y],
-      rightElbow: [rightElbow.x, rightElbow.y],
-      midHip: [(leftHip.x + rightHip.x) / 2, (leftHip.y + rightHip.y) / 2],
+      nose: [centerX, by + bh * 0.22],
+      leftShoulder: [bx + bw * 0.25, by + bh * 0.45],
+      rightShoulder: [bx + bw * 0.75, by + bh * 0.45],
+      leftElbow: [bx + bw * 0.18, by + bh * 0.72],
+      rightElbow: [bx + bw * 0.82, by + bh * 0.72],
+      midHip: [centerX, Math.min(1, by + bh)],
     },
   };
-
-  const elapsed = performance.now() - tStart;
 
   return {
     bodyDetected,
     confidence: Number(confidence.toFixed(2)),
-    landmarks,
+    landmarks: [],
     telemetry,
     upperBodyBbox,
-    inferenceMs: Number(elapsed.toFixed(2)),
+    inferenceMs: Number((performance.now() - tStart).toFixed(2)),
   };
+}
+
+/**
+ * Runs upper-body visibility & framing evaluation via Remote GPU RF-DETR person detection.
+ */
+export async function detectUpperBodyPose(
+  imageOrBuffer: Buffer | Image,
+  minBodyFrameHeightPercent = 25,
+  requireShoulders = false,
+  requireTorso = false,
+): Promise<UpperBodyPoseResult | null> {
+  if (!isBodyPoseReady()) {
+    const ok = await initBodyPosePipeline("cuda", 0);
+    if (!ok) return null;
+  }
+
+  const tStart = performance.now();
+  const objRes = await runObjectDetection(imageOrBuffer, 0.35, "body-pose-eval");
+  if (!objRes) return null;
+
+  const result = evaluateUpperBodyFromPersonBoxes(
+    objRes.personBoxes,
+    minBodyFrameHeightPercent,
+    requireShoulders,
+    requireTorso,
+    objRes.personBoxes.length > 0,
+  );
+  result.inferenceMs = Number((performance.now() - tStart).toFixed(2));
+  return result;
 }
 
 /**

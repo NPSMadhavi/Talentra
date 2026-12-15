@@ -44,13 +44,14 @@ export async function sendEmailNotification({
   jobTitle,
   applicationId,
   portalPath,
-  tenantSlug = "brutallyhired",
+  tenantSlug = "talentra",
   customHeading,
   customBody,
   customSubject,
   roundTitle,
   roundNumber,
   attachmentName,
+  attachmentBase64,
 }: {
   to: string;
   recipientName: string;
@@ -65,6 +66,7 @@ export async function sendEmailNotification({
   roundTitle?: string;
   roundNumber?: number;
   attachmentName?: string;
+  attachmentBase64?: string;
 }): Promise<SentEmailRecord> {
   const fullPortalUrl = portalPath ? `${window.location.origin}${portalPath}` : "";
 
@@ -193,6 +195,8 @@ export async function sendEmailNotification({
         customSubject: subject,
         customHeading: heading,
         customBody: body,
+        attachmentName,
+        attachmentBase64,
       }),
     });
     if (res.ok) {

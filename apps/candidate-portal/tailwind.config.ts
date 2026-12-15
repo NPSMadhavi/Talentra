@@ -7,10 +7,10 @@ export default {
       colors: {
         // Tenant brand colour is injected at runtime as an "R G B" triplet.
         brand: { DEFAULT: "rgb(var(--brand) / <alpha-value>)", fg: "rgb(var(--brand-fg) / <alpha-value>)", soft: "rgb(var(--brand) / 0.08)" },
-        ink: { DEFAULT: "#0E1726", 2: "#2A3647", 3: "#3B4757", muted: "#5B6676" },
-        line: { DEFAULT: "#E9EDF3", 2: "#DCE3EC", soft: "#EEF2F7" },
-        canvas: "#F4F6FA",
-        ok: { DEFAULT: "#0F9D8A", soft: "#E3F6F2", ink: "#0B6B5E" },
+        ink: { DEFAULT: "#0B1F4D", 2: "#1E325C", 3: "#334873", muted: "#5B6B88" },
+        line: { DEFAULT: "#E2EAF3", 2: "#CFDCEB", soft: "#EDF3F9" },
+        canvas: "#F4F8FC",
+        ok: { DEFAULT: "#00A8CE", soft: "#E6F7FC", ink: "#0B4F6C" },
         warn: { soft: "#FFF3DC", ink: "#8A5300" },
         info: { soft: "#EAF0FF", ink: "#1E3FAE" },
         danger: { DEFAULT: "#9B2C2C", soft: "#FDF5F5", line: "#F0CACA" },

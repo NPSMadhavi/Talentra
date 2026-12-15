@@ -1,0 +1,67 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "../generated/master"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("MASTER_DATABASE_URL")
+}
+
+enum CompanyStatus {
+  ACTIVE
+  SUSPENDED
+  TRIAL
+  ARCHIVED
+}
+
+model SuperAdmin {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String
+  name         String
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  auditLogs SuperAdminAuditLog[]
+
+  @@map("super_admins")
+}
+
+model Company {
+  id                String        @id @default(cuid())
+  name              String
+  slug              String        @unique
+  logoUrl           String?
+  status            CompanyStatus @default(ACTIVE)
+  dbName            String        @unique
+  databaseUrl       String
+  primaryAdminEmail String
+  plan              String        @default("ENTERPRISE")
+  maxAdmins         Int           @default(25)
+  maxJobs           Int           @default(100)
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  auditLogs SuperAdminAuditLog[]
+
+  @@index([status])
+  @@map("companies")
+}
+
+model SuperAdminAuditLog {
+  id           String   @id @default(cuid())
+  superAdminId String
+  companyId    String?
+  action       String
+  metadata     Json?
+  createdAt    DateTime @default(now())
+
+  superAdmin SuperAdmin @relation(fields: [superAdminId], references: [id], onDelete: Cascade)
+  company    Company?   @relation(fields: [companyId], references: [id], onDelete: SetNull)
+
+  @@index([superAdminId, createdAt])
+  @@index([companyId, createdAt])
+  @@map("super_admin_audit_logs")
+}

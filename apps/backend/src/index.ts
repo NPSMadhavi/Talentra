@@ -5,7 +5,9 @@ import { env } from "./config/env.js";
 import { processScheduledRound1Assessments } from "./services/automation.service.js";
 import { initBodyPosePipeline } from "./services/proctoring/body-pose.service.js";
 import { initFaceMeshPipeline } from "./services/proctoring/face-mesh.service.js";
+import { initObjectDetectionPipeline } from "./services/proctoring/object-detection.service.js";
 import { initializeOnnxPipeline } from "./services/proctoring/onnx-pipeline.service.js";
+import { getCachedRemoteHealth } from "./services/proctoring/remote-gpu.service.js";
 import { attachSocket } from "./services/realtime.service.js";
 import { logger } from "./utils/logger.js";
 
@@ -14,12 +16,32 @@ attachSocket(server);
 
 server.listen(env.API_PORT, "0.0.0.0", () => {
   logger.info(`API listening on :${env.API_PORT}`);
-  // Pre-warm ONNX proctoring pipelines in the background so baseline & calibration respond immediately
+  // Pre-warm remote GPU proctoring health check in the background
   void Promise.allSettled([
     initializeOnnxPipeline(false),
-    initBodyPosePipeline("dml", 0),
-    initFaceMeshPipeline("dml", 0),
-  ]).then(() => logger.info("Proctoring ONNX pipelines pre-warmed"));
+    initObjectDetectionPipeline("cuda", 0),
+    initBodyPosePipeline("cuda", 0),
+    initFaceMeshPipeline("cuda", 0),
+  ]).then(([, objRes, bodyRes, faceRes]) => {
+    const objectDetection = objRes.status === "fulfilled" && objRes.value === true;
+    const bodyPose = bodyRes.status === "fulfilled" && bodyRes.value === true;
+    const faceLandmarker = faceRes.status === "fulfilled" && faceRes.value === true;
+    const health = getCachedRemoteHealth();
+
+    if (health?.authError || health?.httpStatus === 401) {
+      logger.error(
+        { objectDetection, bodyPose, faceLandmarker, httpStatus: 401, error: health.error },
+        "Remote GPU proctoring pipelines unavailable: authentication failed (HTTP 401)",
+      );
+    } else if (!objectDetection || !bodyPose || !faceLandmarker) {
+      logger.warn(
+        { objectDetection, bodyPose, faceLandmarker, error: health?.error },
+        "Remote GPU proctoring pipelines degraded / unavailable",
+      );
+    } else {
+      logger.info("Remote GPU proctoring pipelines verified");
+    }
+  });
 });
 
 // Housekeeping: expired sessions, auth flows, codes and intents.

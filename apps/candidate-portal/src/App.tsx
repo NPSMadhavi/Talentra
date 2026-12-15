@@ -6,6 +6,7 @@ import { TenantLayout } from "@/components/layout/TenantContext";
 import { PageLoader } from "@/components/ui/feedback";
 import { AdminDashboard } from "@/pages/admin/AdminDashboard";
 import { AdminResetPasswordPage } from "@/pages/admin/AdminResetPasswordPage";
+import { SuperAdminPage } from "@/pages/admin/SuperAdminPage";
 import { ApplicationsListPage } from "@/pages/applications/ApplicationsListPage";
 import { OverviewPage } from "@/pages/applications/OverviewPage";
 import { ScreeningTestPage } from "@/pages/applications/ScreeningTestPage";
@@ -28,6 +29,7 @@ import { NotificationsPage } from "@/pages/notifications/NotificationsPage";
 import { OfferPage } from "@/pages/offer/OfferPage";
 import { OnboardingPage } from "@/pages/onboarding/OnboardingPage";
 import { ProfilePage } from "@/pages/profile/ProfilePage";
+import { LandingPage } from "@/pages/LandingPage";
 import { NotFoundPage } from "@/pages/RootPages";
 
 // The video room pulls in LiveKit; load it only when someone joins.
@@ -37,7 +39,7 @@ const AdminInterviewRoomPage = lazy(() =>
 );
 
 const router = createBrowserRouter([
-  { path: "/", element: <NotFoundPage /> },
+  { path: "/", element: <LandingPage /> },
   { path: "/signin", element: <SignInPage /> },
   { path: "/apply/:jobRef", element: <ApplyEntry /> },
   {
@@ -84,6 +86,7 @@ const router = createBrowserRouter([
       </Suspense>
     ),
   },
+  { path: "/super-admin", element: <SuperAdminPage /> },
   { path: "/admin", element: <AdminDashboard /> },
   { path: "/admin/*", element: <Navigate to="/admin" replace /> },
   { path: "/dashboard", element: <AdminDashboard /> },
@@ -95,6 +98,7 @@ const router = createBrowserRouter([
     element: <TenantLayout />,
     children: [
       { index: true, element: <Navigate to="applications" replace /> },
+      { path: "careers", element: <Navigate to="../applications" replace /> },
       {
         path: "admin/interview-room",
         element: (

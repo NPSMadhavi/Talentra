@@ -20,6 +20,7 @@ import { type Request } from "express";
 import { z } from "zod";
 import { env } from "../config/env.js";
 import { generateCandidateAssessmentQuestions } from "../services/ai.service.js";
+import { ensureJobScreeningQuestions } from "../services/screeningAi.service.js";
 import { sendTemplate } from "../services/email.service.js";
 import { storeUpload } from "../services/file.service.js";
 import { interviewToken } from "../services/livekit.service.js";
@@ -27,6 +28,7 @@ import { clearProctoringCache, purgeCandidateFromSharedState } from "./tenant.co
 import { internalEvent, publishMilestone } from "../services/notification.service.js";
 import { hashPassword } from "../services/password.service.js";
 import { scoreApplication } from "../services/scoring.service.js";
+import { reparseApplicationResumeSync } from "../services/resume.service.js";
 import { advanceTo, changeStage } from "../services/stage.service.js";
 import { invalidateTenant } from "../services/tenant.service.js";
 import { randomToken } from "../utils/crypto.js";
@@ -55,7 +57,7 @@ async function writeJob(tenantId: string, input: z.output<typeof jobUpsertSchema
     if (!t) throw notFound("assessment_template");
   }
   const { requirements, questions, ...fields } = input;
-  return prisma.$transaction(async (tx) => {
+  const savedJob = await prisma.$transaction(async (tx) => {
     let job;
     if (existingId) {
       const prev = await tx.job.findFirstOrThrow({ where: { id: existingId, tenantId }, include: { requirements: true } });
@@ -64,15 +66,35 @@ async function writeJob(tenantId: string, input: z.output<typeof jobUpsertSchema
         JSON.stringify(requirements.map((r) => [r.label, r.kind, r.keywords, r.weight]));
       job = await tx.job.update({ where: { id: existingId }, data: { ...fields, version: reqChanged ? prev.version + 1 : prev.version } });
       await tx.jobRequirement.deleteMany({ where: { jobId: job.id } });
-      // Questions are replaced only when no application has answered them yet.
-      const answered = await tx.applicationAnswer.count({ where: { question: { jobId: job.id } } });
-      if (answered === 0) {
-        await tx.jobQuestion.deleteMany({ where: { jobId: job.id } });
-        await tx.jobQuestion.createMany({ data: questions.map((q, i) => ({ ...q, jobId: job!.id, order: i })) });
+      // Questions are replaced only when explicitly provided and no application has answered them yet.
+      if (questions.length > 0) {
+        const answered = await tx.applicationAnswer.count({ where: { question: { jobId: job.id } } });
+        if (answered === 0) {
+          await tx.jobQuestion.deleteMany({ where: { jobId: job.id } });
+          await tx.jobQuestion.createMany({
+            data: questions.map((q, i) => ({
+              ...q,
+              jobId: job!.id,
+              order: i,
+              isAiGenerated: false,
+              isManuallyEdited: true,
+            })),
+          });
+        }
       }
     } else {
       job = await tx.job.create({ data: { ...fields, tenantId } });
-      await tx.jobQuestion.createMany({ data: questions.map((q, i) => ({ ...q, jobId: job!.id, order: i })) });
+      if (questions.length > 0) {
+        await tx.jobQuestion.createMany({
+          data: questions.map((q, i) => ({
+            ...q,
+            jobId: job!.id,
+            order: i,
+            isAiGenerated: false,
+            isManuallyEdited: true,
+          })),
+        });
+      }
     }
     await tx.jobRequirement.createMany({ data: requirements.map((r, i) => ({ ...r, jobId: job.id, order: i })) });
     return tx.job.findUniqueOrThrow({
@@ -83,6 +105,17 @@ async function writeJob(tenantId: string, input: z.output<typeof jobUpsertSchema
         questions: { orderBy: { order: "asc" } },
       },
     });
+  });
+
+  // Automatically generate or refresh non-manually-edited AI screening questions when JD changes
+  await ensureJobScreeningQuestions(savedJob.id).catch(() => undefined);
+  return prisma.job.findUniqueOrThrow({
+    where: { id: savedJob.id },
+    include: {
+      _count: { select: { applications: true } },
+      requirements: { orderBy: { order: "asc" } },
+      questions: { orderBy: { order: "asc" } },
+    },
   });
 }
 
@@ -489,6 +522,8 @@ export const deleteCandidate = ah(async (req, res) => {
       await tx.interviewRound.deleteMany({ where: { applicationId: { in: appIds } } });
       await tx.offer.deleteMany({ where: { applicationId: { in: appIds } } });
       await tx.onboardingTask.deleteMany({ where: { applicationId: { in: appIds } } });
+      await tx.onboardingNegotiation.deleteMany({ where: { applicationId: { in: appIds } } });
+      await tx.employeePayroll.deleteMany({ where: { applicationId: { in: appIds } } });
       await tx.joiningDetails.deleteMany({ where: { applicationId: { in: appIds } } });
       await tx.applicationScore.deleteMany({ where: { applicationId: { in: appIds } } });
       await tx.applicationAnswer.deleteMany({ where: { applicationId: { in: appIds } } });
@@ -523,7 +558,10 @@ export const deleteCandidate = ah(async (req, res) => {
 
 export const listInterviews = ah(async (req, res) => {
   const rounds = await prisma.interviewRound.findMany({
-    where: { application: { tenantId: tenantOf(req).id } },
+    where: {
+      application: { tenantId: tenantOf(req).id },
+      sequence: { gte: 3 },
+    },
     include: {
       application: {
         select: {
@@ -535,10 +573,14 @@ export const listInterviews = ah(async (req, res) => {
     },
     orderBy: [{ scheduledStart: "asc" }, { createdAt: "desc" }],
   });
+  const faceToFaceRounds = rounds.filter(
+    (r) => !/live\s*task|practical\s*assessment|technical\s*mcq|round\s*[12]\b/i.test(r.title),
+  );
   res.json({
-    items: rounds.map((round) => ({
+    items: faceToFaceRounds.map((round) => ({
       id: round.id,
       roundName: round.title,
+      roundNumber: round.sequence,
       candidateName: round.application.user.displayName || round.application.user.email,
       candidateEmail: round.application.user.email,
       jobTitle: round.application.job.title,
@@ -571,6 +613,8 @@ export const deleteApplication = ah(async (req, res) => {
     await tx.interviewRound.deleteMany({ where: { applicationId: application.id } });
     await tx.offer.deleteMany({ where: { applicationId: application.id } });
     await tx.onboardingTask.deleteMany({ where: { applicationId: application.id } });
+    await tx.onboardingNegotiation.deleteMany({ where: { applicationId: application.id } });
+    await tx.employeePayroll.deleteMany({ where: { applicationId: application.id } });
     await tx.joiningDetails.deleteMany({ where: { applicationId: application.id } });
     await tx.applicationScore.deleteMany({ where: { applicationId: application.id } });
     await tx.applicationAnswer.deleteMany({ where: { applicationId: application.id } });
@@ -713,6 +757,49 @@ export const overrideEligibility = ah(async (req, res) => {
 export const rescoreApplication = ah(async (req, res) => {
   const app = await tenantApp(req, req.params.id!);
   res.json(await scoreApplication(app.id));
+});
+
+export const reparseResume = ah(async (req, res) => {
+  const app = await tenantApp(req, req.params.id!);
+  const parsed = await reparseApplicationResumeSync(app.id);
+  const score = await scoreApplication(app.id);
+  res.json({
+    ok: true,
+    extractionMeta: parsed.extractionMeta,
+    structuredResume: parsed.structured,
+    score,
+    resumeAnalysis: (score.breakdown as any)?.resumeAnalysis ?? null,
+  });
+});
+
+export const getResumeAnalysis = ah(async (req, res) => {
+  const app = await prisma.application.findFirst({
+    where: { id: req.params.id!, tenantId: tenantOf(req).id },
+    include: {
+      candidate: true,
+      scores: { orderBy: { createdAt: "desc" }, take: 1 },
+    },
+  });
+  if (!app) throw notFound("application");
+  const summaryObj = (app.resumeSummary && typeof app.resumeSummary === "object" ? app.resumeSummary : {}) as Record<string, any>;
+  const latestScore = app.scores[0] || null;
+  const resumeAnalysis =
+    (app.screeningResult as any)?.resumeAnalysis ||
+    (latestScore?.breakdown as any)?.resumeAnalysis ||
+    null;
+
+  res.json({
+    ok: true,
+    applicationId: app.id,
+    resumeReadStatus: app.resumeReadStatus,
+    extractionMeta: summaryObj.extractionMeta || null,
+    structuredResume: summaryObj.structuredResume || null,
+    resumeSummary: app.resumeSummary || null,
+    resumeTextPreview: app.resumeText ? app.resumeText.slice(0, 2000) : null,
+    candidate: app.candidate,
+    latestScore: latestScore ? { total: latestScore.total, confidence: latestScore.confidence, belowThreshold: latestScore.belowThreshold } : null,
+    resumeAnalysis,
+  });
 });
 
 export const listAssessmentTemplates = ah(async (req, res) => {

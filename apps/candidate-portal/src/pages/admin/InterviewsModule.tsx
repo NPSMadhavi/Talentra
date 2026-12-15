@@ -50,8 +50,8 @@ export interface InterviewItem {
   interviewerNotes?: string;
 }
 
-function getInterviewScheduleDetails(value: string) {
-  const raw = value.trim();
+function getInterviewScheduleDetails(value?: string | null) {
+  const raw = String(value ?? "").trim();
   const now = new Date();
   let date = new Date(raw);
   let hasDate = !Number.isNaN(date.getTime());
@@ -122,6 +122,16 @@ interface InterviewsModuleProps {
   tenant: { slug: string; name: string };
   currentAdmin?: AdminInterviewerInfo;
   onNavigateToOffer?: (candidateId: string) => void;
+}
+
+function isFaceToFaceFinalRound(item: { roundName?: string; roundNumber?: number }): boolean {
+  const name = String(item.roundName || "");
+  const num =
+    item.roundNumber ||
+    (/round\s*1\b/i.test(name) ? 1 : /round\s*2\b/i.test(name) ? 2 : /round\s*3\b/i.test(name) ? 3 : 0);
+  if (num === 1 || num === 2) return false;
+  if (/live\s*task|practical\s*assessment|technical\s*assessment|mcq|coding\s*task/i.test(name)) return false;
+  return num >= 3 || /final|manager|hr\s*interview|face[\s-]to[\s-]face|video/i.test(name);
 }
 
 export function InterviewsModule({
@@ -222,15 +232,10 @@ export function InterviewsModule({
   const [currentPage, setCurrentPage] = useState(1);
   const PAGE_SIZE = 10;
 
-  // 4. FILTERED INTERVIEWS (Hide automated Round 1 assessments — show live call rounds only)
+  // 4. FILTERED INTERVIEWS (Show only face-to-face Final Round video interviews; keep AI Round 1 & Round 2 Live Tasks out)
   const filteredInterviews = useMemo(() => {
     return interviews.filter((item) => {
-      const itemRoundNum = item.roundNumber || (item.roundName.includes("Round 1") ? 1 : item.roundName.includes("Round 2") ? 2 : item.roundName.includes("Round 3") ? 3 : 0);
-      const isAutoAssessment =
-        itemRoundNum === 1 ||
-        item.roundName.toLowerCase().includes("technical assessment") ||
-        item.roundName.toLowerCase().includes("mcq");
-      if (isAutoAssessment) return false;
+      if (!isFaceToFaceFinalRound(item)) return false;
 
       const isPast = item.status === "COMPLETED";
       if ((interviewTab === "PAST") !== isPast) return false;
@@ -469,13 +474,7 @@ export function InterviewsModule({
     selectedInterviewRound?.practicalTask?.title ||
     selectedInterviewRound?.codingTask?.title ||
     "";
-  const visibleLiveInterviews = interviews.filter((interview) => {
-    const roundNumber = interview.roundNumber ||
-      (interview.roundName.includes("Round 1") ? 1 : interview.roundName.includes("Round 2") ? 2 : interview.roundName.includes("Round 3") ? 3 : 0);
-    return roundNumber !== 1 &&
-      !interview.roundName.toLowerCase().includes("technical assessment") &&
-      !interview.roundName.toLowerCase().includes("mcq");
-  });
+  const visibleLiveInterviews = interviews.filter((interview) => isFaceToFaceFinalRound(interview));
   const upcomingCount = visibleLiveInterviews.filter((interview) => interview.status !== "COMPLETED").length;
   const pastCount = visibleLiveInterviews.filter((interview) => interview.status === "COMPLETED").length;
 
@@ -971,9 +970,11 @@ export function InterviewsModule({
               onChange={(e) => setScheduleSelectedRoundNum(Number(e.target.value))}
               className="w-full text-xs rounded-xl border border-line bg-surface px-3 py-2 text-ink focus:outline-none focus:border-brand font-semibold text-brand"
             >
-              {assessmentRounds.map((round) => (
+              {assessmentRounds
+                .filter((r) => r.type === "MANAGERIAL" || r.roundNumber >= 3 || r.isFinalRound)
+                .map((round) => (
                 <option key={round.id} value={round.roundNumber}>
-                  Round {round.roundNumber}: {round.name} ({round.type === "MANAGERIAL" ? "LiveKit Video Call" : round.type})
+                  Round {round.roundNumber}: {round.name} (Face-to-Face Video Call)
                 </option>
               ))}
             </select>

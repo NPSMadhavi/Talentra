@@ -1,24 +1,18 @@
 /**
  * MediaPipe Face Landmarker V2 Service for 478 3D Dense Facial Landmarks.
- * Fixes root causes:
- * 1. Crops a square 1.45x padded Face ROI from YuNet's bounding box before feeding the 256x256 model
- *    (instead of feeding the full 16:9 webcam scene).
- * 2. Separates Head Pose (Yaw, Pitch, Roll, neutral baseline, direction) from Eye Gaze (Iris ratio).
- * 3. Applies EMA temporal smoothing + neutral baseline calibration to prevent jitter and 0-stuck readings.
- * 4. Tracks dwell-time before flagging sustained deviation and recovers cleanly on return to neutral.
+ * Executes inference remotely on NVIDIA CUDA GPU via `AI_BASE_URL` (`/api/v1/proctoring/infer/face-landmarker`).
  *
  * Licensing: Apache 2.0 (Commercially Permissive)
- * Hardware Acceleration: Windows DirectML (NVIDIA GeForce RTX 3050) with CPU fallback.
  */
 
-import fs from "node:fs";
-import path from "node:path";
-import { createCanvas, loadImage, type Canvas, type Image } from "canvas";
-import * as ortModule from "onnxruntime-node";
-const ort = (ortModule as any).default || ortModule;
-
+import type { Image } from "canvas";
 import { logger } from "../../utils/logger.js";
 import type { GazeTelemetry, HeadPoseTelemetry, FacialActivityTelemetry, GazeZone, HeadPoseOrientation } from "@verity/shared";
+import {
+  checkRemoteProctoringHealth,
+  inferRemoteFaceLandmarker,
+  isRemoteGpuConfigured,
+} from "./remote-gpu.service.js";
 
 export interface FaceMeshResult {
   landmarks: Array<[number, number, number]>; // 478 points [x, y, z]
@@ -85,16 +79,8 @@ export const LANDMARK_INDICES = {
   lowerLipMidRight: 314,
 };
 
-let faceMeshSession: any = null;
 let isInitialized = false;
-let activeProvider: "dml" | "cpu" = "cpu";
-
-// Reusable 256x256 input canvas & tensor buffer
-const MESH_SIZE = 256;
-const MESH_PLANE = MESH_SIZE * MESH_SIZE;
-let reusableMeshCanvas: Canvas | null = null;
-let reusableMeshCtx: any = null;
-const reusableMeshTensor = new Float32Array(1 * 3 * MESH_PLANE);
+let activeProvider: "cuda" | "dml" | "cpu" = "cpu";
 
 // Temporal EMA smoothing state per attemptId
 interface SmoothingState {
@@ -113,61 +99,39 @@ export function clearFaceMeshState(attemptId: string): void {
   smoothingStates.delete(attemptId);
 }
 
-function getMeshCanvas() {
-  if (!reusableMeshCanvas) {
-    reusableMeshCanvas = createCanvas(MESH_SIZE, MESH_SIZE);
-    reusableMeshCtx = reusableMeshCanvas.getContext("2d");
-  }
-  return { canvas: reusableMeshCanvas, ctx: reusableMeshCtx };
-}
-
-export async function initFaceMeshPipeline(preferredProvider: "dml" | "cpu" = "dml", deviceId = 0): Promise<boolean> {
-  if (isInitialized && faceMeshSession) return true;
-
-  let modelPath = path.resolve(process.cwd(), "storage/models/face_landmarker.onnx");
-  if (!fs.existsSync(modelPath) && fs.existsSync(path.resolve(process.cwd(), "../../storage/models/face_landmarker.onnx"))) {
-    modelPath = path.resolve(process.cwd(), "../../storage/models/face_landmarker.onnx");
-  }
-  if (!fs.existsSync(modelPath)) {
-    logger.warn({ modelPath }, "face_landmarker.onnx not found; face mesh pipeline uninitialized");
+export async function initFaceMeshPipeline(
+  _preferredProvider: "cuda" | "dml" | "cpu" = "cuda",
+  _deviceId = 0,
+): Promise<boolean> {
+  if (!isRemoteGpuConfigured()) {
+    logger.warn("AI_BASE_URL not configured; remote Face Landmarker uninitialized");
+    isInitialized = false;
     return false;
   }
 
-  if (preferredProvider === "dml") {
-    try {
-      faceMeshSession = await ort.InferenceSession.create(modelPath, {
-        executionProviders: [{ name: "dml", deviceId }],
-        graphOptimizationLevel: "all",
-      });
-      activeProvider = "dml";
-      isInitialized = true;
-      logger.info({ provider: "dml", deviceId }, "Face Mesh pipeline initialized via DirectML");
-      return true;
-    } catch (dmlErr: any) {
-      logger.warn({ err: dmlErr.message }, "DirectML Face Mesh init failed; falling back to CPU");
-    }
-  }
-
-  try {
-    faceMeshSession = await ort.InferenceSession.create(modelPath, {
-      executionProviders: ["cpu"],
-      graphOptimizationLevel: "all",
-    });
-    activeProvider = "cpu";
-    isInitialized = true;
-    logger.info("Face Mesh pipeline initialized via CPU");
-    return true;
-  } catch (cpuErr: any) {
-    logger.error({ err: cpuErr.message }, "Failed to initialize Face Mesh pipeline on CPU");
+  const health = await checkRemoteProctoringHealth();
+  if (health.authError || health.httpStatus === 401) {
+    logger.error({ error: health.error }, "Remote Face Landmarker initialization blocked by HTTP 401 authentication failure");
+    isInitialized = false;
     return false;
   }
+  if (!health.ok || !health.models["face-landmarker"]?.available) {
+    logger.warn({ health }, "Remote face-landmarker unavailable on AI_BASE_URL");
+    isInitialized = false;
+    return false;
+  }
+
+  activeProvider = health.cudaAvailable ? "cuda" : "cpu";
+  isInitialized = true;
+  logger.info({ provider: activeProvider }, "Face Mesh pipeline initialized via Remote GPU");
+  return true;
 }
 
 export function isFaceMeshReady(): boolean {
-  return isInitialized && faceMeshSession !== null;
+  return isInitialized;
 }
 
-export function getFaceMeshProvider(): "dml" | "cpu" {
+export function getFaceMeshProvider(): "cuda" | "dml" | "cpu" {
   return activeProvider;
 }
 
@@ -420,7 +384,7 @@ export function computeFacialMetrics(
 }
 
 /**
- * Runs 3D Face Landmarker inference on a cropped, padded square Face ROI.
+ * Runs 3D Face Landmarker inference on a cropped, padded square Face ROI via Remote GPU.
  */
 export async function runFaceMeshInference(
   imageOrBuffer: Buffer | Image,
@@ -430,59 +394,20 @@ export async function runFaceMeshInference(
   attemptId = "default",
 ): Promise<FaceMeshResult | null> {
   if (!isFaceMeshReady()) {
-    const ok = await initFaceMeshPipeline("dml", 0);
+    const ok = await initFaceMeshPipeline("cuda", 0);
     if (!ok) return null;
   }
 
   const t0 = performance.now();
-  const img = Buffer.isBuffer(imageOrBuffer) ? await loadImage(imageOrBuffer) : imageOrBuffer;
-  const imgW = img.width || 640;
-  const imgH = img.height || 480;
+  const remoteRes = await inferRemoteFaceLandmarker(imageOrBuffer, faceRoi);
+  if (!remoteRes) return null;
 
-  const { ctx } = getMeshCanvas();
-  ctx.fillStyle = "black";
-  ctx.fillRect(0, 0, MESH_SIZE, MESH_SIZE);
-
-  // Crop square padded ROI around the detected face so landmarks match MediaPipe's 256x256 distribution
-  if (faceRoi && faceRoi.width > 10 && faceRoi.height > 10) {
-    const cx = faceRoi.x + faceRoi.width / 2;
-    const cy = faceRoi.y + faceRoi.height / 2;
-    const size = Math.max(faceRoi.width, faceRoi.height) * 1.45;
-    const sx = Math.max(0, cx - size / 2);
-    const sy = Math.max(0, cy - size / 2);
-    const sw = Math.min(imgW - sx, size);
-    const sh = Math.min(imgH - sy, size);
-    ctx.drawImage(img, sx, sy, sw, sh, 0, 0, MESH_SIZE, MESH_SIZE);
-  } else {
-    ctx.drawImage(img, 0, 0, MESH_SIZE, MESH_SIZE);
-  }
-
-  const { data } = ctx.getImageData(0, 0, MESH_SIZE, MESH_SIZE);
-
-  for (let i = 0; i < MESH_PLANE; i++) {
-    const px = i * 4;
-    reusableMeshTensor[i] = data[px]! / 255.0; // R
-    reusableMeshTensor[MESH_PLANE + i] = data[px + 1]! / 255.0; // G
-    reusableMeshTensor[2 * MESH_PLANE + i] = data[px + 2]! / 255.0; // B
-  }
-
-  const inputTensor = new ort.Tensor("float32", reusableMeshTensor, [1, 3, MESH_SIZE, MESH_SIZE]);
-  const outputs = await faceMeshSession.run({ input: inputTensor });
-
-  const rawLandmarks = outputs["landmarks"].data as Float32Array;
-  const scoreData = outputs["score"] ? (outputs["score"].data as Float32Array)[0] : 0.95;
-
-  const landmarks: Array<[number, number, number]> = [];
-  for (let i = 0; i < 478; i++) {
-    landmarks.push([rawLandmarks[i * 3]!, rawLandmarks[i * 3 + 1]!, rawLandmarks[i * 3 + 2]!]);
-  }
-
-  const metrics = computeFacialMetrics(landmarks, calibration, headPoseThresholdDeg, attemptId, Date.now());
+  const metrics = computeFacialMetrics(remoteRes.landmarks, calibration, headPoseThresholdDeg, attemptId, Date.now());
   const inferenceMs = Math.round(performance.now() - t0);
 
   return {
-    landmarks,
-    score: Number(scoreData?.toFixed(2) ?? 0.95),
+    landmarks: remoteRes.landmarks,
+    score: remoteRes.score,
     gaze: metrics.gaze,
     headPose: metrics.headPose,
     facialActivity: metrics.facialActivity,

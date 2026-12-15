@@ -3,7 +3,9 @@
 @tailwind utilities;
 
 :root {
-  --brand: 9 76 60;
+  --brand: 0 142 196;
+  --brand-navy: 11 31 77;
+  --brand-cyan: 0 168 206;
   --brand-fg: 255 255 255;
 }
 

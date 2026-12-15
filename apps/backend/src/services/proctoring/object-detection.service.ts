@@ -1,20 +1,12 @@
 /**
- * High-Performance Object Detection Service using YOLOX-Tiny ONNX.
- * - Uses BGR channel order matching Megvii YOLOX ONNX export.
- * - Reuses pre-allocated 416x416 canvas and Float32Array tensor buffers to minimize GC churn.
- * - Applies configurable ObjectDetectionPolicy (prohibited vs permitted classes, class-specific thresholds).
- * - Maintains cross-frame IoU object tracking for fast temporal confirmation (<1.2s) and deduplication.
+ * High-Performance Object & Multi-Person Detection Service using Remote GPU `rfdetr-small`.
+ * Runs on NVIDIA CUDA GPU via `AI_BASE_URL` (`/api/v1/proctoring/infer/rfdetr-small`).
+ * Maintains cross-frame IoU object tracking for fast temporal confirmation and deduplication.
  *
  * Licensing: Apache 2.0 (Commercially Permissive)
- * Hardware Acceleration: Windows DirectML (NVIDIA RTX 3050) with CPU fallback.
  */
 
-import fs from "node:fs";
-import path from "node:path";
-import { createCanvas, loadImage, type Canvas, type Image } from "canvas";
-import * as ortModule from "onnxruntime-node";
-const ort = (ortModule as any).default || ortModule;
-
+import type { Image } from "canvas";
 import { logger } from "../../utils/logger.js";
 import type { DetectedObjectTelemetry } from "@verity/shared";
 import {
@@ -22,6 +14,12 @@ import {
   type ObjectDetectionPolicy,
   type ObjectTrackData,
 } from "@verity/proctoring-contracts";
+import {
+  checkRemoteProctoringHealth,
+  detectRemoteObjectsRfDetr,
+  ensureJpegBuffer,
+  isRemoteGpuConfigured,
+} from "./remote-gpu.service.js";
 
 export interface DetectedObject {
   trackId?: string;
@@ -62,94 +60,59 @@ export const COCO_CLASSES = [
   "hair drier", "toothbrush",
 ];
 
-let objectSession: any = null;
 let isInitialized = false;
-let activeProvider: "dml" | "cpu" = "cpu";
-
-const TARGET_SIZE = 640;
-const PLANE_SIZE = TARGET_SIZE * TARGET_SIZE;
-
-// YOLOX-S 640x640 anchor-free grid layout: strides [8, 16, 32] -> 80x80 + 40x40 + 20x20 = 8400
-const YOLOX_GRIDS: Array<{ stride: number; gridX: number; gridY: number }> = [];
-for (const stride of [8, 16, 32]) {
-  const numGrid = Math.floor(TARGET_SIZE / stride);
-  for (let y = 0; y < numGrid; y++) {
-    for (let x = 0; x < numGrid; x++) {
-      YOLOX_GRIDS.push({ stride, gridX: x, gridY: y });
-    }
-  }
-}
-let reusableCanvas: Canvas | null = null;
-let reusableCtx: any = null;
-const reusableTensorData = new Float32Array(1 * 3 * PLANE_SIZE);
+let activeProvider: "cuda" | "dml" | "cpu" = "cpu";
+let activeModelId: "rfdetr-small" | "rfdetr-nano" = "rfdetr-small";
 
 // Cross-frame object tracker per attemptId
 const attemptObjectTracks = new Map<string, Map<string, ObjectTrackData>>();
 let trackSeq = 0;
-
-function getReusableCanvas() {
-  if (!reusableCanvas) {
-    reusableCanvas = createCanvas(TARGET_SIZE, TARGET_SIZE);
-    reusableCtx = reusableCanvas.getContext("2d");
-  }
-  return { canvas: reusableCanvas, ctx: reusableCtx };
-}
 
 export function clearObjectTracks(attemptId: string): void {
   attemptObjectTracks.delete(attemptId);
 }
 
 export async function initObjectDetectionPipeline(
-  preferredProvider: "dml" | "cpu" = "dml",
-  deviceId = 0
+  _preferredProvider: "cuda" | "dml" | "cpu" = "cuda",
+  _deviceId = 0,
 ): Promise<boolean> {
-  if (isInitialized && objectSession) return true;
-
-  let modelPath = path.resolve(process.cwd(), "storage/models/yolox_s.onnx");
-  if (!fs.existsSync(modelPath) && fs.existsSync(path.resolve(process.cwd(), "../../storage/models/yolox_s.onnx"))) {
-    modelPath = path.resolve(process.cwd(), "../../storage/models/yolox_s.onnx");
-  }
-  if (!fs.existsSync(modelPath)) {
-    logger.warn({ modelPath }, "yolox_s.onnx not found; object detection pipeline uninitialized");
+  if (!isRemoteGpuConfigured()) {
+    logger.warn("AI_BASE_URL not configured; remote RF-DETR object detection uninitialized");
+    isInitialized = false;
     return false;
   }
 
-  if (preferredProvider === "dml") {
-    try {
-      objectSession = await ort.InferenceSession.create(modelPath, {
-        executionProviders: [{ name: "dml", deviceId }],
-        graphOptimizationLevel: "all",
-      });
-      activeProvider = "dml";
-      isInitialized = true;
-      logger.info({ provider: "dml", deviceId }, "Object Detection pipeline initialized via DirectML");
-      return true;
-    } catch (dmlErr: any) {
-      logger.warn({ err: dmlErr.message }, "DirectML Object Detection init failed; falling back to CPU");
-    }
-  }
-
-  try {
-    objectSession = await ort.InferenceSession.create(modelPath, {
-      executionProviders: ["cpu"],
-      graphOptimizationLevel: "all",
-    });
-    activeProvider = "cpu";
-    isInitialized = true;
-    logger.info("Object Detection pipeline initialized via CPU");
-    return true;
-  } catch (cpuErr: any) {
-    logger.error({ err: cpuErr.message }, "Failed to initialize Object Detection pipeline on CPU");
+  const health = await checkRemoteProctoringHealth();
+  if (health.authError || health.httpStatus === 401) {
+    logger.error({ error: health.error }, "Remote RF-DETR initialization blocked by HTTP 401 authentication failure");
+    isInitialized = false;
     return false;
   }
+  const smallAvail = Boolean(health.models["rfdetr-small"]?.available);
+  const nanoAvail = Boolean(health.models["rfdetr-nano"]?.available);
+  if (!health.ok || (!smallAvail && !nanoAvail)) {
+    logger.warn({ health }, "Remote RF-DETR model unavailable on AI_BASE_URL");
+    isInitialized = false;
+    return false;
+  }
+
+  activeModelId = smallAvail ? "rfdetr-small" : "rfdetr-nano";
+  activeProvider = health.cudaAvailable ? "cuda" : "cpu";
+  isInitialized = true;
+  logger.info({ modelId: activeModelId, provider: activeProvider }, "Object Detection pipeline initialized via Remote GPU");
+  return true;
 }
 
 export function isObjectDetectionReady(): boolean {
-  return isInitialized && objectSession !== null;
+  return isInitialized;
 }
 
-export function getObjectDetectionProvider(): "dml" | "cpu" {
+export function getObjectDetectionProvider(): "cuda" | "dml" | "cpu" {
   return activeProvider;
+}
+
+export function getActiveObjectModelId(): "rfdetr-small" | "rfdetr-nano" {
+  return activeModelId;
 }
 
 export function computeIoU(
@@ -280,124 +243,16 @@ function updateTracks(
 }
 
 /**
- * Runs YOLOX-Tiny object detection on an image Buffer or pre-decoded Image.
+ * Runs remote GPU RF-DETR (`rfdetr-small`) object detection on an image Buffer or Canvas/Image.
  */
-async function runYoloxCropPass(
-  img: Image,
-  sx: number,
-  sy: number,
-  sw: number,
-  sh: number,
-  origW: number,
-  origH: number,
-  policy: ObjectDetectionPolicy,
-  prohibitedSet: Set<string>,
-  permittedSet: Set<string>,
-  zoomedEdgePhoneMode: boolean
-): Promise<DetectedObject[]> {
-  const { ctx } = getReusableCanvas();
-  ctx.fillStyle = "rgb(114, 114, 114)";
-  ctx.fillRect(0, 0, TARGET_SIZE, TARGET_SIZE);
-
-  const scale = Math.min(TARGET_SIZE / sw, TARGET_SIZE / sh);
-  const scaledW = Math.round(sw * scale);
-  const scaledH = Math.round(sh * scale);
-  const padX = Math.round((TARGET_SIZE - scaledW) / 2);
-  const padY = Math.round((TARGET_SIZE - scaledH) / 2);
-
-  ctx.drawImage(img, sx, sy, sw, sh, padX, padY, scaledW, scaledH);
-  const { data } = ctx.getImageData(0, 0, TARGET_SIZE, TARGET_SIZE);
-
-  // YOLOX ONNX expects BGR channel ordering [1, 3, 416, 416] float32 (0..255)
-  for (let i = 0; i < PLANE_SIZE; i++) {
-    const px = i * 4;
-    reusableTensorData[i] = data[px + 2]!;
-    reusableTensorData[PLANE_SIZE + i] = data[px + 1]!;
-    reusableTensorData[2 * PLANE_SIZE + i] = data[px]!;
-  }
-
-  const inputTensor = new ort.Tensor("float32", reusableTensorData, [1, 3, TARGET_SIZE, TARGET_SIZE]);
-  const outputs = await objectSession.run({ images: inputTensor });
-  const rawOutput = outputs["output"].data as Float32Array;
-  const numBoxes = YOLOX_GRIDS.length;
-  const numClasses = 80;
-
-  const candidateBoxes: DetectedObject[] = [];
-  const cellPhoneThresh = Math.max(0.28, policy.classConfidenceThresholds["cell phone"] ?? 0.28);
-
-  for (let i = 0; i < numBoxes; i++) {
-    const offset = i * 85;
-    const objConf = rawOutput[offset + 4]!;
-    if (objConf < 0.18) continue;
-
-    let maxClassScore = 0;
-    let maxClassId = 0;
-    for (let c = 0; c < numClasses; c++) {
-      const clsScore = rawOutput[offset + 5 + c]!;
-      if (clsScore > maxClassScore) {
-        maxClassScore = clsScore;
-        maxClassId = c;
-      }
-    }
-
-    const effectiveClassId = maxClassId;
-    const label = COCO_CLASSES[effectiveClassId] ?? `class_${effectiveClassId}`;
-    const finalScore = objConf * maxClassScore;
-
-    if (zoomedEdgePhoneMode && label !== "cell phone") continue;
-
-    const classThreshold =
-      label === "cell phone"
-        ? cellPhoneThresh
-        : (policy.classConfidenceThresholds[label] ?? policy.defaultConfidenceThreshold);
-
-    if (finalScore >= classThreshold) {
-      const grid = YOLOX_GRIDS[i]!;
-      const cx = (rawOutput[offset]! + grid.gridX) * grid.stride;
-      const cy = (rawOutput[offset + 1]! + grid.gridY) * grid.stride;
-      const w = Math.exp(Math.min(6, Math.max(-6, rawOutput[offset + 2]!))) * grid.stride;
-      const h = Math.exp(Math.min(6, Math.max(-6, rawOutput[offset + 3]!))) * grid.stride;
-
-      const x1Orig = sx + Math.max(0, (cx - w / 2 - padX) / scale);
-      const y1Orig = sy + Math.max(0, (cy - h / 2 - padY) / scale);
-      const wOrig = Math.min(origW - x1Orig, w / scale);
-      const hOrig = Math.min(origH - y1Orig, h / scale);
-
-      const normX = Math.max(0, Math.min(1, x1Orig / origW));
-      const normY = Math.max(0, Math.min(1, y1Orig / origH));
-      const normW = Math.max(0, Math.min(1 - normX, wOrig / origW));
-      const normH = Math.max(0, Math.min(1 - normY, hOrig / origH));
-
-      const area = normW * normH;
-      if (label === "cell phone" ? area < 0.004 : area < 0.008) continue;
-
-      const isPermitted = permittedSet.has(label) && !prohibitedSet.has(label);
-      const isProhibited = prohibitedSet.has(label) && !isPermitted;
-
-      candidateBoxes.push({
-        label,
-        cocoClassId: effectiveClassId,
-        confidence: Number(finalScore.toFixed(2)),
-        bbox: [Number(normX.toFixed(3)), Number(normY.toFixed(3)), Number(normW.toFixed(3)), Number(normH.toFixed(3))],
-        isProhibited,
-        isPermitted,
-        consecutiveFrames: 1,
-        confirmed: false,
-      });
-    }
-  }
-
-  return candidateBoxes;
-}
-
 export async function runObjectDetection(
   imageOrBuffer: Buffer | Image,
   policyOrThreshold: ObjectDetectionPolicy | number = DEFAULT_OBJECT_DETECTION_POLICY,
   attemptId = "default",
-  focusBox?: { x: number; y: number; width: number; height: number } | null
+  _focusBox?: { x: number; y: number; width: number; height: number } | null
 ): Promise<ObjectDetectionResult | null> {
   if (!isObjectDetectionReady()) {
-    const ok = await initObjectDetectionPipeline("dml", 0);
+    const ok = await initObjectDetectionPipeline("cuda", 0);
     if (!ok) return null;
   }
 
@@ -407,16 +262,47 @@ export async function runObjectDetection(
       : policyOrThreshold;
 
   const t0 = performance.now();
-  const img = Buffer.isBuffer(imageOrBuffer) ? await loadImage(imageOrBuffer) : imageOrBuffer;
-  const origW = img.width || 640;
-  const origH = img.height || 480;
-
+  const jpegBuf = await ensureJpegBuffer(imageOrBuffer);
   const prohibitedSet = new Set(policy.prohibitedClasses.map((s) => s.toLowerCase()));
   const permittedSet = new Set(policy.permittedClasses.map((s) => s.toLowerCase()));
 
-  const candidateBoxes = await runYoloxCropPass(
-    img, 0, 0, origW, origH, origW, origH, policy, prohibitedSet, permittedSet, false
-  );
+  const rawRes = await detectRemoteObjectsRfDetr(jpegBuf, activeModelId, 0.25);
+  const cellPhoneThresh = Math.max(0.28, policy.classConfidenceThresholds["cell phone"] ?? 0.28);
+
+  const candidateBoxes: DetectedObject[] = [];
+  for (const det of rawRes.detections) {
+    const label = det.label.toLowerCase();
+    const classThreshold =
+      label === "cell phone"
+        ? cellPhoneThresh
+        : (policy.classConfidenceThresholds[label] ?? policy.defaultConfidenceThreshold);
+
+    if (det.confidence < classThreshold) continue;
+
+    const area = det.bbox[2] * det.bbox[3];
+    if (label === "cell phone" ? area < 0.002 : area < 0.006) continue;
+
+    const cocoIdx = COCO_CLASSES.indexOf(label);
+    const cocoClassId = cocoIdx >= 0 ? cocoIdx : det.classId;
+    const isPermitted = permittedSet.has(label) && !prohibitedSet.has(label);
+    const isProhibited = prohibitedSet.has(label) && !isPermitted;
+
+    candidateBoxes.push({
+      label,
+      cocoClassId,
+      confidence: Number(det.confidence.toFixed(2)),
+      bbox: [
+        Number(det.bbox[0].toFixed(3)),
+        Number(det.bbox[1].toFixed(3)),
+        Number(det.bbox[2].toFixed(3)),
+        Number(det.bbox[3].toFixed(3)),
+      ],
+      isProhibited,
+      isPermitted,
+      consecutiveFrames: 1,
+      confirmed: false,
+    });
+  }
 
   const filteredObjects = applyNms(candidateBoxes, 0.45);
   const now = Date.now();

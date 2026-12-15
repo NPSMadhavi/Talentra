@@ -278,7 +278,17 @@ export const getRound1State = ah(async (req, res) => {
 export const submitRound1 = ah(async (req, res) => {
   const tenant = tenantOf(req);
   const { appId } = req.params;
-  const { answers = {}, proctoringReports = [], disqualified = false, questionsSnapshot = [] } = req.body || {};
+  const {
+    answers = {},
+    proctoringReports = [],
+    disqualified = false,
+    questionsSnapshot = [],
+    passThreshold,
+  } = req.body || {};
+
+  if (!answers || typeof answers !== "object" || Array.isArray(answers)) {
+    throw new HttpError(400, "invalid_answers", "Assessment answers payload must be an object.");
+  }
 
   const app = await prisma.application.findFirst({
     where: { id: appId, tenantId: tenant.id },
@@ -292,9 +302,13 @@ export const submitRound1 = ah(async (req, res) => {
     include: { template: { include: { questions: { orderBy: { order: "asc" } } } }, attempt: true },
   });
 
+  const snapshotList = Array.isArray(questionsSnapshot) ? questionsSnapshot : [];
+
   // Ensure DB invite + template exists even if candidate started from a local/fallback studio config
   if (!invite) {
-    const fallbackQuestions = Array.isArray(questionsSnapshot) ? questionsSnapshot : [];
+    if (snapshotList.length === 0) {
+      throw new HttpError(400, "no_questions", "No Round 1 assessment questions were found to grade.");
+    }
     const template = await prisma.assessmentTemplate.create({
       data: {
         tenantId: tenant.id,
@@ -304,12 +318,12 @@ export const submitRound1 = ah(async (req, res) => {
         proctored: true,
         topics: [app.job.title],
         questions: {
-          create: fallbackQuestions.map((q: any, idx: number) => ({
+          create: snapshotList.map((q: any, idx: number) => ({
             order: idx + 1,
             type: q.type === "TEXT" ? "TEXT" : "SINGLE_CHOICE",
             prompt: String(q.prompt || `Question ${idx + 1}`),
             options: Array.isArray(q.options) ? q.options.map(String) : [],
-            correct: Array.isArray(q.correct)
+            correct: Array.isArray(q.correct) && q.correct.length > 0
               ? q.correct.map(Number)
               : [typeof q.correctOptionIndex === "number" ? q.correctOptionIndex : 0],
             points: Number(q.points) || 20,
@@ -329,33 +343,140 @@ export const submitRound1 = ah(async (req, res) => {
       },
       include: { template: { include: { questions: { orderBy: { order: "asc" } } } }, attempt: true },
     });
+  } else if (snapshotList.length > 0) {
+    // Sync DB template questions if the candidate answered a studio/AI question set that differs from the initial template
+    const existingById = new Map(invite.template.questions.map((q) => [q.id, q]));
+    const existingByPrompt = new Map(
+      invite.template.questions.map((q) => [q.prompt.trim().toLowerCase(), q]),
+    );
+    const needsSync =
+      snapshotList.length !== invite.template.questions.length ||
+      snapshotList.some((sq: any, idx: number) => {
+        const dbQ = invite!.template.questions[idx];
+        return !dbQ || (sq.id && dbQ.id !== sq.id);
+      });
+
+    if (needsSync) {
+      const normalizedCreate = snapshotList.map((sq: any, idx: number) => {
+        const matched =
+          (sq.id ? existingById.get(String(sq.id)) : undefined) ??
+          existingByPrompt.get(String(sq.prompt || "").trim().toLowerCase());
+        const resolvedCorrect =
+          Array.isArray(sq.correct) && sq.correct.length > 0
+            ? sq.correct.map(Number)
+            : typeof sq.correctOptionIndex === "number"
+              ? [sq.correctOptionIndex]
+              : matched?.correct?.length
+                ? matched.correct
+                : [0];
+        return {
+          order: idx + 1,
+          type: (sq.type === "TEXT" ? "TEXT" : "SINGLE_CHOICE") as "TEXT" | "SINGLE_CHOICE",
+          prompt: String(sq.prompt || matched?.prompt || `Question ${idx + 1}`),
+          options: Array.isArray(sq.options) ? sq.options.map(String) : matched?.options || [],
+          correct: resolvedCorrect,
+          points: Number(sq.points) || matched?.points || 20,
+        };
+      });
+
+      await prisma.$transaction([
+        prisma.assessmentQuestion.deleteMany({ where: { templateId: invite.templateId } }),
+        prisma.assessmentQuestion.createMany({
+          data: normalizedCreate.map((q) => ({ ...q, templateId: invite!.templateId })),
+        }),
+      ]);
+
+      invite = await prisma.assessmentInvite.findUniqueOrThrow({
+        where: { id: invite.id },
+        include: { template: { include: { questions: { orderBy: { order: "asc" } } } }, attempt: true },
+      });
+    }
   }
 
-  // Grade responses accurately
+  // Grade responses accurately & build per-question review breakdown
   const dbQuestions = invite.template.questions;
+  if (dbQuestions.length === 0) {
+    throw new HttpError(400, "no_questions", "No Round 1 assessment questions were found to grade.");
+  }
   let totalPoints = 0;
   let earnedPoints = 0;
+  let answeredCount = 0;
+  let correctCount = 0;
+  let wrongCount = 0;
 
-  for (let idx = 0; idx < dbQuestions.length; idx++) {
-    const q = dbQuestions[idx]!;
+  const questionReviews = dbQuestions.map((q, idx) => {
     const pts = q.points || 1;
     totalPoints += pts;
     const snapQ = Array.isArray(questionsSnapshot) ? questionsSnapshot[idx] : undefined;
     const ans = answers[q.id] ?? (snapQ?.id ? answers[snapQ.id] : undefined);
 
+    let isAnswered = false;
+    let isCorrect = false;
+    let qEarned = 0;
+    let submittedAnswerText = "Not answered";
+    let correctAnswerText = "";
+    let explanation = "";
+
     if (q.type === "TEXT") {
-      if (typeof ans === "string" && ans.trim().length >= 20) {
-        earnedPoints += pts;
+      const str = typeof ans === "string" ? ans.trim() : "";
+      isAnswered = str.length > 0;
+      submittedAnswerText = isAnswered ? str : "Not answered";
+      correctAnswerText = "Substantive written technical response (minimum 20 characters)";
+      if (str.length >= 20) {
+        isCorrect = true;
+        qEarned = pts;
+        explanation = "Detailed written response meets length and completeness criteria.";
+      } else if (isAnswered) {
+        explanation = "Written response was too brief (under 20 characters).";
+      } else {
+        explanation = "No response was submitted for this question.";
       }
-    } else if (Array.isArray(ans)) {
-      const sortedAns = [...ans].map(Number).sort().join(",");
-      const sortedCorrect = [...q.correct].map(Number).sort().join(",");
-      if (sortedAns.length > 0 && sortedAns === sortedCorrect) {
-        earnedPoints += pts;
+    } else {
+      const selectedIndices = Array.isArray(ans) ? ans.map(Number).filter((n) => !Number.isNaN(n)) : [];
+      isAnswered = selectedIndices.length > 0;
+      submittedAnswerText = isAnswered
+        ? selectedIndices.map((i) => q.options[i] ?? `Option ${i + 1}`).join(", ")
+        : "Not answered";
+      correctAnswerText =
+        q.correct.length > 0
+          ? q.correct.map((i) => q.options[i] ?? `Option ${i + 1}`).join(", ")
+          : "N/A";
+
+      const sortedAns = [...selectedIndices].sort((a, b) => a - b).join(",");
+      const sortedCorrect = [...q.correct].map(Number).sort((a, b) => a - b).join(",");
+      if (isAnswered && sortedAns === sortedCorrect) {
+        isCorrect = true;
+        qEarned = pts;
+        explanation = "Matched the expected answer.";
+      } else if (isAnswered) {
+        explanation = `Selected "${submittedAnswerText}", while the expected answer is "${correctAnswerText}".`;
+      } else {
+        explanation = "No option was selected for this question.";
       }
     }
-  }
 
+    if (isAnswered) answeredCount += 1;
+    if (isCorrect) correctCount += 1;
+    else wrongCount += 1;
+    earnedPoints += qEarned;
+
+    return {
+      questionId: q.id,
+      questionNumber: idx + 1,
+      prompt: q.prompt,
+      type: q.type,
+      answered: isAnswered,
+      submittedAnswer: submittedAnswerText,
+      correctAnswer: correctAnswerText,
+      isCorrect,
+      earnedPoints: qEarned,
+      maxPoints: pts,
+      explanation,
+    };
+  });
+
+  const totalQuestions = dbQuestions.length;
+  const unansweredCount = Math.max(0, totalQuestions - answeredCount);
   const autoScore = totalPoints > 0 ? Math.round((earnedPoints / totalPoints) * 100) : 0;
 
   // Generate AI Evaluation Report for Round 1 (proctoring alerts are reviewable evidence, never auto-rejection)
@@ -364,6 +485,14 @@ export const submitRound1 = ah(async (req, res) => {
     score: autoScore,
     earnedPoints,
     totalPoints,
+    earnedMarks: earnedPoints,
+    totalMarks: totalPoints,
+    totalQuestions,
+    answeredCount,
+    unansweredCount,
+    correctCount,
+    wrongCount,
+    questionReviews,
     summary: `Candidate scored ${autoScore}/100 (${earnedPoints}/${totalPoints} pts) on Round 1 Technical Assessment. ${proctoringCount} proctoring event(s) logged for HR review.`,
     strengths: autoScore >= 70 ? ["Demonstrated solid foundational technical knowledge"] : [],
     weaknesses: autoScore < 70 ? ["Missed key technical assessment questions"] : [],
@@ -439,21 +568,30 @@ export const submitRound1 = ah(async (req, res) => {
     });
   }
 
-  const requiredScore = tenant.eligibilityThreshold ?? 70;
+  const parsedThreshold = Number(passThreshold);
+  const requiredScore =
+    Number.isFinite(parsedThreshold) && parsedThreshold >= 0 && parsedThreshold <= 100
+      ? parsedThreshold
+      : (tenant.eligibilityThreshold ?? 70);
   const passedRound1 = !disqualified && autoScore >= requiredScore;
-  const nextStage = passedRound1 ? "INTERVIEW" : "ROUND1_PENDING_HR_APPROVAL";
+  const nextStage = passedRound1 ? "INTERVIEW" : "IN_REVIEW";
+  const holdReason = passedRound1
+    ? null
+    : disqualified
+      ? "Round 1 proctoring termination — pending HR review."
+      : `Round 1 score (${autoScore}%) was below the ${requiredScore}% pass mark — pending HR review.`;
 
   await prisma.assessmentInvite.update({
     where: { id: invite.id },
     data: {
       status: "SUBMITTED",
-      ...(passedRound1 ? { hrReviewStatus: "APPROVED", hrReviewedAt: now } : {}),
+      ...(passedRound1 ? { hrReviewStatus: "APPROVED", hrReviewedAt: now } : { hrReviewStatus: "PENDING" }),
     },
   });
 
   await prisma.application.update({
     where: { id: app.id },
-    data: { stage: nextStage },
+    data: { stage: nextStage, holdReason },
   });
 
   if (passedRound1) {
@@ -506,7 +644,17 @@ export const submitRound1 = ah(async (req, res) => {
     autoScore,
     earnedPoints,
     totalPoints,
+    earnedMarks: earnedPoints,
+    totalMarks: totalPoints,
+    totalQuestions,
+    answeredCount,
+    unansweredCount,
+    correctCount,
+    wrongCount,
+    questionReviews,
     passedRound1,
+    requiredScore,
+    holdReason,
     round1Report,
     stage: nextStage,
   });
@@ -978,6 +1126,27 @@ export const submitRound2 = ah(async (req, res) => {
   });
 
   const summaryParsed = resumeSummarySchema.safeParse(app.resumeSummary ?? {});
+
+  // Automatically execute live task test cases (IT sandbox or Chemical physics simulator)
+  let sandboxEvaluation: any = null;
+  if (taskSpec?.domain === "CHEMICAL" || Boolean(taskSpec?.chemicalSandbox)) {
+    try {
+      sandboxEvaluation = simulateChemicalPlantState(chemicalState || {}, taskSpec as any);
+    } catch {
+      sandboxEvaluation = null;
+    }
+  } else if (files.length > 0) {
+    try {
+      sandboxEvaluation = await runItSandbox({
+        runtime: (taskSpec as any)?.itSandbox?.runtime,
+        files,
+        taskSpec,
+      });
+    } catch {
+      sandboxEvaluation = null;
+    }
+  }
+
   const aiReport = await evaluateRound2TechnicalProject({
     jobTitle: app.job.title,
     taskSpec,
@@ -988,11 +1157,25 @@ export const submitRound2 = ah(async (req, res) => {
     candidateSkills: summaryParsed.success ? summaryParsed.data.skills : [],
   });
 
+  const mergedReport = {
+    ...aiReport,
+    sandboxEvaluation,
+  };
+
+  // Autonomous Round 2 decision: no human interviewer required
+  const passCutoff = tenant.eligibilityThreshold ?? 70;
+  const passedRound2 =
+    !disqualified &&
+    (aiReport.overallScore >= passCutoff || aiReport.recommendation === "PASS");
+
+  const nextProjectStatus = passedRound2 ? "PASSED" : "REJECTED";
+  const nextStage = passedRound2 ? "INTERVIEW" : "ON_HOLD";
+
   const completed = await prisma.technicalProjectAssessment.update({
     where: { id: project.id },
     data: {
-      status: "AI_EVALUATION_COMPLETED",
-      aiReport: aiReport as unknown as Prisma.InputJsonValue,
+      status: nextProjectStatus,
+      aiReport: mergedReport as unknown as Prisma.InputJsonValue,
       evaluatedAt: new Date(),
       evaluatedModel: aiReport.evaluatedModel,
     },
@@ -1000,20 +1183,43 @@ export const submitRound2 = ah(async (req, res) => {
 
   await prisma.application.update({
     where: { id: app.id },
-    data: { stage: "ROUND2_PENDING_HR_APPROVAL" },
+    data: {
+      stage: nextStage,
+      holdReason: passedRound2
+        ? null
+        : disqualified
+          ? "Round 2 placed on hold due to proctoring alerts."
+          : `Round 2 AI evaluation score (${aiReport.overallScore}/100) did not meet the ${passCutoff}/100 threshold.`,
+    },
   });
 
   await internalEvent(app.id, "round2_submitted", {
     projectId: completed.id,
     overallScore: aiReport.overallScore,
     recommendation: aiReport.recommendation,
+    passedRound2,
+    autoEvaluated: true,
   }, app.userId);
+
+  if (passedRound2) {
+    void sendTrackedTemplate({
+      tenantId: tenant.id,
+      applicationId: app.id,
+      to: app.user.email,
+      template: "round2_passed",
+      tenant,
+      vars: { jobTitle: app.job.title, score: String(aiReport.overallScore) },
+      path: `/${tenant.slug}/applications/${app.id}/interviews`,
+      dedupKey: `r2-auto-pass-${app.id}`,
+    }).catch(() => undefined);
+  }
 
   res.json({
     ok: true,
     project: completed,
-    aiReport,
-    stage: "ROUND2_PENDING_HR_APPROVAL",
+    aiReport: mergedReport,
+    passedRound2,
+    stage: nextStage,
   });
 });
 
@@ -1522,5 +1728,43 @@ export const terminateRound1Application = ah(async (req, res) => {
   });
 
   await internalEvent(app.id, "application_terminated", { reason: String(reason) }, app.userId);
+  res.json({ ok: true, application: updated });
+});
+
+/**
+ * POST /api/t/:tenantSlug/workflow/applications/:appId/screening/override-score
+ * Optional human override of AI-computed screening score/decision.
+ */
+export const overrideScreeningScore = ah(async (req, res) => {
+  const tenant = tenantOf(req);
+  const { appId } = req.params;
+  const { score, decision, reason } = req.body || {};
+
+  const app = await prisma.application.findFirst({ where: { id: appId, tenantId: tenant.id } });
+  if (!app) throw notFound("application");
+
+  const existing = (app.screeningResult && typeof app.screeningResult === "object" ? app.screeningResult : {}) as Record<string, unknown>;
+  const nextScore = typeof score === "number" ? Math.max(0, Math.min(100, Math.round(score))) : Number(existing.score ?? 0);
+  const nextDecision = decision === "SHORTLISTED" || decision === "ON_HOLD" ? decision : (existing.decision as string) || "SHORTLISTED";
+  const nextStage = nextDecision === "SHORTLISTED" ? "ASSESSMENT" : "ON_HOLD";
+
+  const updated = await prisma.application.update({
+    where: { id: app.id },
+    data: {
+      stage: nextStage,
+      holdReason: nextStage === "ON_HOLD" ? String(reason || "Placed on hold by HR override.") : null,
+      screeningResult: {
+        ...existing,
+        score: nextScore,
+        decision: nextDecision,
+        reason: String(reason || existing.reason || "Score updated by HR override."),
+        isManuallyEdited: true,
+        overriddenBy: req.user?.email || "Admin",
+        overriddenAt: new Date().toISOString(),
+      } as Prisma.InputJsonValue,
+    },
+  });
+
+  await internalEvent(app.id, "screening_score_overridden", { score: nextScore, decision: nextDecision, reason }, req.user?.id);
   res.json({ ok: true, application: updated });
 });

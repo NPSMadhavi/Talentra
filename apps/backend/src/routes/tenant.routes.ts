@@ -2,6 +2,8 @@
 import { Router } from "express";
 import * as c from "../controllers/tenant.controller.js";
 import * as wf from "../controllers/workflow.controller.js";
+import * as lc from "../controllers/lifecycle.controller.js";
+import { documentUpload } from "../middlewares/upload.middleware.js";
 
 /** Public company branding and open jobs. */
 export const tenantRoutes = Router({ mergeParams: true });
@@ -59,3 +61,37 @@ tenantRoutes.post("/workflow/applications/:appId/round3/schedule", wf.scheduleRo
 tenantRoutes.post("/workflow/applications/:appId/round3/attendance", wf.recordRound3Attendance);
 tenantRoutes.post("/workflow/applications/:appId/round3/feedback", wf.saveRound3Feedback);
 tenantRoutes.post("/workflow/applications/:appId/round3/decision", wf.decideRound3);
+
+// AI Offer Letter, Dynamic Documents, Onboarding Negotiation & HR Payroll Lifecycle API
+tenantRoutes.get("/lifecycle/state", lc.getLifecycleState);
+tenantRoutes.post("/lifecycle/offer-template", documentUpload.single("file"), lc.uploadOfferTemplate);
+tenantRoutes.post("/lifecycle/offers/generate", lc.generateOfferForCandidate);
+tenantRoutes.post("/lifecycle/offers/:offerId/approve-send", lc.approveAndSendOffer);
+tenantRoutes.post("/lifecycle/offers/:offerId/candidate-respond", lc.candidateRespondOffer);
+tenantRoutes.get("/lifecycle/document-configs", lc.getDocumentConfigs);
+tenantRoutes.put("/lifecycle/document-configs", lc.saveDocumentConfigs);
+tenantRoutes.post("/lifecycle/documents/upload", documentUpload.single("file"), lc.uploadCandidateDocument);
+tenantRoutes.post("/lifecycle/documents/:taskId/verify", lc.verifyCandidateDocument);
+tenantRoutes.post("/lifecycle/onboarding/:appId/propose-date", lc.proposeJoiningDate);
+tenantRoutes.post("/lifecycle/onboarding/:appId/candidate-date-action", lc.candidateJoiningDateAction);
+tenantRoutes.post("/lifecycle/onboarding/:appId/hr-date-decision", lc.hrJoiningDateDecision);
+tenantRoutes.put("/lifecycle/payroll/:payrollId/employee", lc.updatePayrollEmployee);
+tenantRoutes.post("/lifecycle/payroll/:appId/ai-autofill", lc.triggerAiPayrollAutofill);
+
+// Tenant API Key Management & Job Publish Sync
+tenantRoutes.get("/api-keys", c.listTenantApiKeys);
+tenantRoutes.post("/api-keys", c.createTenantApiKey);
+tenantRoutes.delete("/api-keys/:id/revoke", c.revokeTenantApiKey);
+tenantRoutes.patch("/api-keys/:id/origins", c.updateTenantApiKeyOrigins);
+tenantRoutes.post("/jobs/:id/publish-toggle", c.toggleJobExternalPublish);
+
+// AI-First Screening Questions & Policy (Talentra Score)
+tenantRoutes.get("/jobs/:jobId/screening-questions", c.getJobScreeningQuestions);
+tenantRoutes.put("/jobs/:jobId/screening-questions", c.saveJobScreeningQuestions);
+tenantRoutes.post("/jobs/:jobId/screening-questions/regenerate", c.regenerateJobScreeningQuestions);
+tenantRoutes.post("/jobs/:jobId/screening-questions/:questionId/revert", c.revertJobScreeningQuestion);
+tenantRoutes.get("/jobs/:jobId/mcq-bank", c.getJobMcqBankHandler);
+tenantRoutes.get("/jobs/:jobId/mcq-bank/draw", c.drawJobMcqBankHandler);
+tenantRoutes.post("/jobs/:jobId/mcq-bank/generate", c.generateJobMcqBankHandler);
+tenantRoutes.put("/jobs/:jobId/mcq-bank/curate", c.curateJobMcqBankHandler);
+tenantRoutes.post("/workflow/applications/:appId/screening/override-score", wf.overrideScreeningScore);

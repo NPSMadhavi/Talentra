@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { clsx } from "clsx";
 import { Button } from "@/components/ui/Button";
 import { Alert, Check, Clock, Mail, Shield, Sparkle, User, Video } from "@/components/ui/icons";
+import { ResumeAnalysisPanel } from "./ResumeAnalysisPanel";
 
 interface WorkflowProps {
   tenantSlug: string;
@@ -21,7 +22,7 @@ export function RecruitmentWorkflowModule({
   const [emailLogs, setEmailLogs] = useState<any[]>([]);
   const [selectedAppId, setSelectedAppId] = useState<string | null>(null);
   const [activeSubView, setActiveSubView] = useState<"PIPELINE" | "EMAILS">("PIPELINE");
-  const [activeRoundTab, setActiveRoundTab] = useState<"R1" | "R2" | "R3">(
+  const [activeRoundTab, setActiveRoundTab] = useState<"RESUME" | "R1" | "R2" | "R3">(
     mode === "INTERVIEWS" ? "R3" : "R1"
   );
 
@@ -388,8 +389,9 @@ export function RecruitmentWorkflowModule({
                 </div>
 
                 {/* Round Tabs */}
-                <div className="flex rounded-xl bg-line-soft p-1 gap-1">
+                <div className="flex flex-wrap rounded-xl bg-line-soft p-1 gap-1">
                   {[
+                    { id: "RESUME", label: "Resume & AI Analysis" },
                     ...(mode !== "INTERVIEWS"
                       ? [
                           { id: "R1", label: "Round 1: Proctored Exam" },
@@ -414,6 +416,11 @@ export function RecruitmentWorkflowModule({
                   ))}
                 </div>
               </div>
+
+              {/* RESUME & AI ANALYSIS PANEL */}
+              {activeRoundTab === "RESUME" && (
+                <ResumeAnalysisPanel tenantSlug={tenantSlug} applicationId={selectedApp.id} />
+              )}
 
               {/* ROUND 1 PANEL */}
               {activeRoundTab === "R1" && (

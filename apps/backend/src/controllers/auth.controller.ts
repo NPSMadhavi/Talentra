@@ -18,6 +18,7 @@ import { sendTemplate } from "../services/email.service.js";
 import { hashPassword, verifyPassword } from "../services/password.service.js";
 import { authorizationUrl, enabledOidcProviders, exchangeCode, providerDef } from "../services/oidc.service.js";
 import { endSession, startSession } from "../services/session.service.js";
+import { findTenantBySlug } from "../services/tenant.service.js";
 import { hmacHex, randomToken, safeEqualHex, sha256Hex, sixDigitCode } from "../utils/crypto.js";
 import { ah, HttpError, notFound, parse } from "../utils/errors.js";
 import { logger } from "../utils/logger.js";
@@ -54,7 +55,9 @@ export const getCurrentUser = ah(async (req, res) => {
     emailVerified: Boolean(user.emailVerifiedAt),
     displayName: user.admins.find((a) => a.isActive)?.displayName ?? user.displayName,
     identities: user.identities.map((i) => ({ provider: i.provider, email: i.email, createdAt: i.createdAt.toISOString() })),
-    staffOf: user.admins.filter((a) => a.isActive).map((s) => ({ tenantSlug: s.tenant.slug, role: s.role })),
+    staffOf: user.admins
+      .filter((a) => a.isActive)
+      .map((s) => ({ tenantSlug: s.tenant.slug === "brutallyhired" ? "talentra" : s.tenant.slug, role: s.role })),
   };
   res.json({ user: dto });
 });
@@ -190,7 +193,7 @@ export const requestEmailCode = ah(async (req, res) => {
     await prisma.emailCode.create({
       data: { email, codeHash: hmacHex(`${email}:${code}`), expiresAt: addMs(new Date(), minutes(env.EMAIL_CODE_TTL_MINUTES)) },
     });
-    const tenant = tenantSlug ? await prisma.tenant.findUnique({ where: { slug: tenantSlug } }) : null;
+    const tenant = tenantSlug ? await findTenantBySlug(tenantSlug) : null;
     await sendTemplate({ to: email, template: "login_code", tenant, vars: { code, minutes: env.EMAIL_CODE_TTL_MINUTES } });
   }
   res.status(202).json({ ok: true });
@@ -216,10 +219,11 @@ export const verifyEmailCode = ah(async (req, res) => {
 
 export const loginWithPassword = ah(async (req, res) => {
   const { email, password, tenantSlug } = parse(adminPasswordLoginSchema, req.body);
+  const tenant = await findTenantBySlug(tenantSlug);
   const admin = await prisma.admin.findFirst({
     where: {
       isActive: true,
-      tenant: { slug: tenantSlug },
+      ...(tenant ? { tenantId: tenant.id } : { tenant: { slug: tenantSlug } }),
       OR: [{ email }, { user: { email } }],
     },
     include: { user: { include: { passwordCredential: true } } },
@@ -258,7 +262,7 @@ export const loginWithPassword = ah(async (req, res) => {
 
 export const requestPasswordReset = ah(async (req, res) => {
   const { email, tenantSlug } = parse(adminPasswordResetRequestSchema, req.body);
-  const tenant = await prisma.tenant.findUnique({ where: { slug: tenantSlug } });
+  const tenant = await findTenantBySlug(tenantSlug);
   if (tenant) {
     const admin = await prisma.admin.findFirst({
       where: {

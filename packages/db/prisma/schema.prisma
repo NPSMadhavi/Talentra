@@ -37,6 +37,9 @@ model Tenant {
   notifications       Notification[]
   assessmentTemplates AssessmentTemplate[]
   onboardingTemplate  OnboardingTemplateItem[]
+  offerTemplates      OfferTemplate[]
+  payrollEmployees    EmployeePayroll[]
+  apiKeys             TenantApiKey[]
   emailLogs           EmailLog[]
 }
 
@@ -225,7 +228,9 @@ model Job {
   workplaceType        String?
   experienceText       String?
   summary              String
-  status               JobStatus           @default(DRAFT)
+  status                JobStatus           @default(DRAFT)
+  isExternallyPublished Boolean             @default(false)
+  publishedAt           DateTime?
   /// Bumped whenever requirements change; stored on applications and scores.
   version              Int                 @default(1)
   assessmentTemplateId String?
@@ -264,16 +269,26 @@ enum QuestionType {
 }
 
 model JobQuestion {
-  id       String              @id @default(cuid())
-  jobId    String
-  prompt   String
-  helpText String?
-  type     QuestionType
-  options  String[]
-  required Boolean             @default(true)
-  order    Int                 @default(0)
-  job      Job                 @relation(fields: [jobId], references: [id], onDelete: Cascade)
-  answers  ApplicationAnswer[]
+  id                 String              @id @default(cuid())
+  jobId              String
+  prompt             String
+  helpText           String?
+  type               QuestionType
+  options            String[]
+  required           Boolean             @default(true)
+  order              Int                 @default(0)
+  category           String?
+  points             Int                 @default(20)
+  expectedAnswer     String?
+  correctOptionIndex Int?
+  placeholder        String?
+  maxExpectedValue   Float?
+  isAiGenerated      Boolean             @default(true)
+  isManuallyEdited   Boolean             @default(false)
+  jdSnapshotHash     String?
+  rubric             Json?
+  job                Job                 @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  answers            ApplicationAnswer[]
 }
 
 // ─────────────────────────── Candidates ───────────────────────────
@@ -348,6 +363,7 @@ model Application {
   candidateId       String?
   recruiterUserId   String?
   stage             ApplicationStage @default(DRAFT)
+  source            String           @default("PORTAL")
   jobVersion        Int
   resumeFileId      String?
   /// Structured read of the CV (AI or candidate-corrected). Shown to the candidate.
@@ -382,6 +398,8 @@ model Application {
   offer               Offer?
   onboardingTasks     OnboardingTask[]
   joiningDetails      JoiningDetails?
+  negotiations        OnboardingNegotiation[]
+  payroll             EmployeePayroll?
   notifications       Notification[]
 
   @@unique([jobId, userId])
@@ -645,33 +663,54 @@ enum OfferStatus {
   EXPIRED
 }
 
+model OfferTemplate {
+  id              String   @id @default(cuid())
+  tenantId        String
+  name            String
+  fileName        String
+  rawText         String
+  parsedStructure Json
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  tenant          Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+}
+
 model Offer {
-  id            String      @id @default(cuid())
-  applicationId String      @unique
-  status        OfferStatus @default(DRAFT)
+  id              String      @id @default(cuid())
+  applicationId   String      @unique
+  status          OfferStatus @default(DRAFT)
+  approvalStatus  String      @default("DRAFT")
+  annualCtc       Int?
+  ctcBreakdown    Json?
+  generatedText   String?
+  approvedBy      String?
+  approvedAt      DateTime?
   /// Ordered list of { label, value } written by the hiring team.
-  terms         Json
-  message       String?
-  letterFileId  String?
-  respondBy     DateTime
-  sentAt        DateTime?
-  respondedAt   DateTime?
-  signatureName String?
-  signatureIp   String?
-  declineReason String?
-  createdAt     DateTime    @default(now())
-  updatedAt     DateTime    @updatedAt
-  application   Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  terms           Json
+  message         String?
+  letterFileId    String?
+  respondBy       DateTime
+  sentAt          DateTime?
+  respondedAt     DateTime?
+  signatureName   String?
+  signatureIp     String?
+  declineReason   String?
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+  application     Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
 }
 
 model OnboardingTemplateItem {
-  id          String  @id @default(cuid())
-  tenantId    String
-  title       String
-  description String?
-  required    Boolean @default(true)
-  order       Int     @default(0)
-  tenant      Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  id              String  @id @default(cuid())
+  tenantId        String
+  title           String
+  description     String?
+  category        String  @default("DOCUMENTS")
+  acceptedFormats String  @default("PDF,JPG,PNG")
+  required        Boolean @default(true)
+  order           Int     @default(0)
+  tenant          Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 }
 
 enum OnboardingTaskStatus {
@@ -690,6 +729,10 @@ model OnboardingTask {
   order         Int                  @default(0)
   status        OnboardingTaskStatus @default(PENDING)
   fileId        String?
+  fileName      String?
+  fileMime      String?
+  aiOcrStatus   String?
+  aiOcrSummary  String?
   /// Shown to the candidate when a document is rejected.
   reviewerNote  String?
   submittedAt   DateTime?
@@ -698,16 +741,66 @@ model OnboardingTask {
 }
 
 model JoiningDetails {
+  id                     String      @id @default(cuid())
+  applicationId          String      @unique
+  startDate              DateTime
+  arrivalTime            String?
+  location               String
+  contactName            String?
+  contactTitle           String?
+  whatToBring            String?
+  notes                  String?
+  negotiationStatus      String      @default("PROPOSED")
+  proposedDate           DateTime?
+  candidateRequestedDate DateTime?
+  candidateReason        String?
+  confirmedDate          DateTime?
+  onboardedAt            DateTime?
+  application            Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+}
+
+model OnboardingNegotiation {
   id            String      @id @default(cuid())
-  applicationId String      @unique
-  startDate     DateTime
-  arrivalTime   String?
-  location      String
-  contactName   String?
-  contactTitle  String?
-  whatToBring   String?
-  notes         String?
+  applicationId String
+  actor         String
+  action        String
+  proposedDate  DateTime
+  reason        String?
+  createdAt     DateTime    @default(now())
   application   Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+}
+
+model EmployeePayroll {
+  id               String      @id @default(cuid())
+  tenantId         String
+  applicationId    String      @unique
+  userId           String
+  employeeId       String      @unique
+  fullName         String
+  email            String
+  phoneCountryCode String?
+  phone            String?
+  gender           String?
+  dateOfBirth      String?
+  jobTitle         String
+  department       String
+  location         String
+  employmentType   String      @default("Full-Time")
+  salaryType       String      @default("Monthly")
+  perHourCharge    Float       @default(0)
+  monthlySalary    Int         @default(0)
+  annualSalary     Int         @default(0)
+  joiningDate      DateTime
+  annualCtc        Int
+  ctcBreakdown     Json
+  verifiedDocs     Json
+  aiPrefillMeta    Json?
+  status           String      @default("ACTIVE_EMPLOYEE")
+  convertedAt      DateTime    @default(now())
+  createdAt        DateTime    @default(now())
+  updatedAt        DateTime    @updatedAt
+  tenant           Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  application      Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
 }
 
 // ─────────────────────────── Notifications ───────────────────────────
@@ -787,4 +880,21 @@ model EmailLog {
   tenant        Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
   @@index([tenantId, applicationId, sentAt])
+}
+
+model TenantApiKey {
+  id             String    @id @default(cuid())
+  tenantId       String
+  name           String
+  keyPrefix      String
+  keyHash        String    @unique
+  scopes         String[]  @default(["careers:read", "careers:apply"])
+  allowedOrigins String[]
+  isActive       Boolean   @default(true)
+  lastUsedAt     DateTime?
+  createdAt      DateTime  @default(now())
+  revokedAt      DateTime?
+  tenant         Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, isActive])
 }

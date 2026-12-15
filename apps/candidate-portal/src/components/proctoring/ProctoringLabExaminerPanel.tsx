@@ -6,7 +6,8 @@ interface LabSessionItem {
   id: string;
   title: string;
   candidateName: string;
-  status: string;
+  sessionState?: string;
+  status?: string;
   createdAt?: string;
 }
 
@@ -104,7 +105,7 @@ export function ProctoringLabExaminerPanel() {
           >
             {sessions.map((s) => (
               <option key={s.id} value={s.id}>
-                {s.title} · {s.candidateName} ({s.status})
+                {s.title} · {s.candidateName} ({s.sessionState || s.status || "IDLE"})
               </option>
             ))}
           </select>
@@ -117,11 +118,11 @@ export function ProctoringLabExaminerPanel() {
         <div className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-white p-3 text-xs">
             <div className="flex flex-wrap items-center gap-4">
-              <span>Status: <strong>{activeSession?.status || "UNKNOWN"}</strong></span>
-              <span>AI Worker: <strong>{aiStatus?.running ? "Running" : "Standby"}</strong></span>
-              <span>Provider: <strong>{aiStatus?.provider || "ONNX"}</strong></span>
-              <span>USB: <strong>{hardware?.usb?.count ?? 0}</strong></span>
-              <span>Displays: <strong>{hardware?.displays?.count ?? 1}</strong></span>
+              <span>Status: <strong>{activeSession?.sessionState || activeSession?.status || "UNKNOWN"}</strong></span>
+              <span>AI Worker: <strong>{(aiStatus?.aiProctoringActive ?? aiStatus?.running) ? "Running" : "Standby"}</strong></span>
+              <span>Provider: <strong>{aiStatus?.executionProvider || aiStatus?.provider || "CUDA GPU"}</strong></span>
+              <span>USB: <strong>{Array.isArray(hardware?.liveDevices) ? hardware.liveDevices.filter((d: any) => d.category === "USB" && d.connected).length : (hardware?.usb?.count ?? 0)}</strong></span>
+              <span>Displays: <strong>{Array.isArray(hardware?.liveDevices) ? Math.max(1, hardware.liveDevices.filter((d: any) => d.category === "DISPLAY" && d.connected).length) : (hardware?.displays?.count ?? 1)}</strong></span>
             </div>
             <div className="flex items-center gap-2">
               <Button size="sm" variant="ghost" disabled={controlBusy} onClick={() => void sendControl("PAUSE")}>Pause</Button>
@@ -137,8 +138,8 @@ export function ProctoringLabExaminerPanel() {
             ) : (
               events.slice(-15).reverse().map((ev, idx) => (
                 <div key={ev.id || idx} className="flex items-center justify-between rounded-lg bg-canvas px-2.5 py-1.5 text-[11px]">
-                  <span className="font-semibold text-ink">{ev.type} — {ev.description || "AI flag"}</span>
-                  <span className="font-mono text-ink-muted">{ev.severity || "INFO"}</span>
+                  <span className="font-semibold text-ink">{ev.type} — {ev.description || ev.detail?.message || "AI flag"}</span>
+                  <span className="font-mono text-ink-muted">{ev.severity || ev.detail?.severity || "INFO"}</span>
                 </div>
               ))
             )}

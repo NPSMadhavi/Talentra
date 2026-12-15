@@ -1,13 +1,23 @@
 import { prisma, type StaffRole } from "@verity/db";
 import type { NextFunction, Request, Response } from "express";
 import { findTenantBySlug } from "../services/tenant.service.js";
+import { resolveCompanyRecord } from "../services/tenantDbManager.service.js";
 import { HttpError, notFound } from "../utils/errors.js";
 import { tenantOf } from "../utils/request.js";
 
 /** Resolve the company from /t/:tenantSlug. */
 export async function loadTenant(req: Request, _res: Response, next: NextFunction) {
   try {
-    const tenant = await findTenantBySlug(String(req.params.tenantSlug ?? ""));
+    const rawSlug = String(req.params.tenantSlug ?? "");
+    const companyRecord = await resolveCompanyRecord(rawSlug);
+    if (companyRecord && (companyRecord.status === "SUSPENDED" || companyRecord.status === "ARCHIVED")) {
+      throw new HttpError(
+        403,
+        "company_suspended",
+        `Workspace "${companyRecord.name}" is currently ${companyRecord.status.toLowerCase()}. Contact your Super Admin.`,
+      );
+    }
+    const tenant = await findTenantBySlug(rawSlug);
     if (!tenant) throw notFound("tenant");
     req.tenant = tenant;
     next();
