@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from "react";
+import { createPortal } from "react-dom";
 import { api } from "@/lib/api";
 import { Button } from "@/components/ui/Button";
 import { Card, Pill } from "@/components/ui/Card";
@@ -760,9 +761,9 @@ function getDefaultRounds(jobTitle: string, experience?: string): AssessmentRoun
       selectedDifficulty: tier.difficulty,
       passPercentage: tier.passPercent,
       description: "Multiple-choice questions on the core concepts for the role. Answer on your own; your camera and screen are on while you work.",
-      durationMinutes: 45,
-      mcqQuestionCount: 20,
-      mcqQuestions: initialTwenty,
+      durationMinutes: 60,
+      mcqQuestionCount: 30,
+      mcqQuestions: synthesizeQuestionsForRole(jobTitle, 70),
       proctored: true,
       hrReviewStatus: "DRAFT",
       scheduledSlotTime: getDefaultSlotDateTimeString(1, 10),
@@ -1122,6 +1123,11 @@ export function AssessmentRoundsStudio({ jobs, applications, tenant }: Assessmen
         const drawCount = Math.max(5, Math.min(70, Number(r.mcqQuestionCount) || 30));
         const qs = r.mcqQuestions && r.mcqQuestions.length > 0 ? r.mcqQuestions : synthesizeQuestionsForRole(selectedJob.title, 70);
         if (effectiveJobId) {
+          const sourceBank =
+            allBankQuestions.length >= qs.length
+              ? allBankQuestions.map((q) => qs.find((edited) => edited.id === q.id) ?? q)
+              : qs;
+          const selectedSet = new Set(qs.map((q) => q.id));
           void api(`/t/${tenant.slug}/jobs/${effectiveJobId}/mcq-bank/curate`, {
             method: "PUT",
             json: {
@@ -1129,15 +1135,15 @@ export function AssessmentRoundsStudio({ jobs, applications, tenant }: Assessmen
               curatedTargetCount: qs.length,
               candidateDrawCount: drawCount,
               durationMinutes: Number(r.durationMinutes) || 60,
-              confirmed: true,
-              questions: qs.map((q) => ({
+              confirmed: !selectionMode,
+              questions: sourceBank.map((q) => ({
                 id: q.id,
                 prompt: q.prompt,
                 options: q.options,
                 correctOptionIndex: q.correctOptionIndex,
                 category: q.category || "Technical",
                 points: q.points || 10,
-                selected: true,
+                selected: selectedSet.has(q.id),
               })),
             },
           }).catch(() => undefined);
@@ -2123,30 +2129,40 @@ SESSION DETAILS:
                 </div>
 
                 {/* Modal / Popup for All Selected / Generated Questions */}
-                {questionsModalOpen && (
-                  <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
-                    <div className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-line bg-white shadow-2xl">
-                      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line bg-slate-50 px-6 py-4">
-                        <div>
-                          <h3 className="text-base font-bold text-ink">
-                            {selectionMode
-                              ? `Select 70 Questions — ${selectedJob.title} (${selectedBankIds.length} / ${allBankQuestions.length || currentRound.mcqQuestions?.length || 0})`
-                              : `All Selected Questions — ${selectedJob.title} (${currentRound.mcqQuestions?.length || 0})`}
-                          </h3>
-                          <p className="text-xs text-ink-muted">
-                            Tailored to {selectedJob.title} JD • Candidates draw {currentRound.mcqQuestionCount || 30} randomized questions ({currentRound.durationMinutes} min)
-                          </p>
+                {questionsModalOpen &&
+                  createPortal(
+                    <div
+                      className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/55 backdrop-blur-xs p-3 sm:p-5"
+                      style={{ position: "fixed", inset: 0, zIndex: 9999 }}
+                      onClick={() => setQuestionsModalOpen(false)}
+                    >
+                      <div
+                        className="flex h-[92vh] w-[94vw] max-w-[1160px] flex-col overflow-hidden rounded-2xl border border-line bg-white shadow-2xl"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <div className="flex shrink-0 items-start justify-between gap-4 border-b border-line bg-[#0B1B48] px-6 py-4 text-white">
+                          <div className="min-w-0">
+                            <h3 className="text-base font-bold tracking-tight !text-white">
+                              {selectionMode
+                                ? `Select 70 Questions (${selectedBankIds.length} / ${allBankQuestions.length || currentRound.mcqQuestions?.length || 100})`
+                                : `Selected Questions (${currentRound.mcqQuestions?.length || 0})`}
+                            </h3>
+                            <p className="mt-0.5 text-xs text-slate-200">
+                              {selectedJob.title} • Candidates receive {currentRound.mcqQuestionCount || 30} randomized questions from this pool ({currentRound.durationMinutes} min)
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setQuestionsModalOpen(false)}
+                            aria-label="Close modal"
+                            title="Close"
+                            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/15 text-lg font-bold text-white hover:bg-white/25 transition cursor-pointer"
+                          >
+                            ×
+                          </button>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => setQuestionsModalOpen(false)}
-                          className="rounded-lg border border-line bg-white px-2.5 py-1 text-xs font-semibold text-ink-muted hover:text-ink"
-                        >
-                          Close
-                        </button>
-                      </div>
 
-                      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-6 py-3">
+                        <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-line bg-slate-50/70 px-6 py-3">
                         <input
                           type="text"
                           value={modalQuestionSearch}
@@ -2206,7 +2222,7 @@ SESSION DETAILS:
                         </div>
                       </div>
 
-                      <div className="flex-1 space-y-3 overflow-y-auto p-6">
+                      <div className="flex-1 min-h-0 space-y-3 overflow-y-scroll p-6">
                         {(currentRound.mcqQuestions || [])
                           .map((q, qIdx) => ({ q, qIdx }))
                           .filter(({ q }) => {
@@ -2300,22 +2316,31 @@ SESSION DETAILS:
                           })}
                       </div>
 
-                      <div className="flex items-center justify-end gap-2.5 border-t border-line bg-slate-50 px-6 py-3.5">
-                        <Button
-                          type="button"
-                          variant="primary"
-                          size="sm"
-                          onClick={() => {
-                            handleSaveAllRounds();
-                            setQuestionsModalOpen(false);
-                          }}
-                        >
-                          Save &amp; Close
-                        </Button>
+                        <div className="flex shrink-0 items-center justify-end gap-2.5 border-t border-line bg-slate-50 px-6 py-3.5">
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => setQuestionsModalOpen(false)}
+                          >
+                            Close
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="primary"
+                            size="sm"
+                            onClick={() => {
+                              handleSaveAllRounds();
+                              setQuestionsModalOpen(false);
+                            }}
+                          >
+                            Save &amp; Close
+                          </Button>
+                        </div>
                       </div>
-                    </div>
-                  </div>
-                )}
+                    </div>,
+                    document.body,
+                  )}
               </div>
             )}
 

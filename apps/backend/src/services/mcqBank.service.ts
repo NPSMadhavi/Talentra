@@ -333,10 +333,21 @@ export async function curateJobMcqBank(
       ? input.durationMinutes
       : existing?.durationMinutes || 60;
 
-  let baseQuestions: McqBankItem[] =
-    Array.isArray(input.questions) && input.questions.length > 0
-      ? input.questions
-      : existing?.questions || [];
+  let baseQuestions: McqBankItem[] = existing?.questions ? [...existing.questions] : [];
+  if (Array.isArray(input.questions) && input.questions.length > 0) {
+    if (baseQuestions.length === 0 || input.questions.length >= baseQuestions.length) {
+      baseQuestions = input.questions;
+    } else {
+      // Merge edited subset back into the full 100-question bank without dropping unselected questions
+      const incomingById = new Map(input.questions.map((q) => [q.id, q]));
+      baseQuestions = baseQuestions.map((q) => incomingById.get(q.id) ?? q);
+      for (const q of input.questions) {
+        if (!baseQuestions.some((b) => b.id === q.id)) {
+          baseQuestions.push(q);
+        }
+      }
+    }
+  }
 
   if (Array.isArray(input.selectedIds)) {
     const set = new Set(input.selectedIds);
