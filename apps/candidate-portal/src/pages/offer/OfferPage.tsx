@@ -15,7 +15,7 @@ import { Avatar } from "@/components/ui/misc";
 import { fileUrl } from "@/lib/api";
 import { sendEmailNotification } from "@/lib/emailService";
 import { useFormat } from "@/lib/format";
-import { generate3PageOfferLetterPdf } from "@/pages/admin/OfferModule";
+import { generate3PageOfferLetterPdf } from "@/utils/salaryBreakup";
 
 export function OfferPage() {
   const tenant = useTenantCtx();

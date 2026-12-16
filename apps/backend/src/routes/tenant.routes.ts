@@ -66,6 +66,7 @@ tenantRoutes.post("/workflow/applications/:appId/round3/decision", wf.decideRoun
 tenantRoutes.get("/lifecycle/state", lc.getLifecycleState);
 tenantRoutes.post("/lifecycle/offer-template", documentUpload.single("file"), lc.uploadOfferTemplate);
 tenantRoutes.post("/lifecycle/offers/generate", lc.generateOfferForCandidate);
+tenantRoutes.get("/lifecycle/offers/:offerId/pdf", lc.downloadOfferPdf);
 tenantRoutes.post("/lifecycle/offers/:offerId/approve-send", lc.approveAndSendOffer);
 tenantRoutes.post("/lifecycle/offers/:offerId/candidate-respond", lc.candidateRespondOffer);
 tenantRoutes.get("/lifecycle/document-configs", lc.getDocumentConfigs);

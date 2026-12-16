@@ -797,9 +797,8 @@ export function SuperAdminPage() {
     <div className="flex h-screen overflow-hidden bg-[#F4F7FA] text-slate-900">
       {/* Left Sidebar Rail */}
       <aside
-        className={`flex h-screen shrink-0 border-r border-slate-200 bg-white flex-col justify-between px-3 py-4 shadow-sm transition-[width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] overflow-y-auto overflow-x-hidden ${
-          sidebarOpen ? "w-60 xl:w-64" : "w-[72px]"
-        }`}
+        className={`flex h-screen shrink-0 border-r border-slate-200 bg-white flex-col justify-between px-3 py-4 shadow-sm transition-[width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] overflow-y-auto overflow-x-hidden ${sidebarOpen ? "w-60 xl:w-64" : "w-[72px]"
+          }`}
       >
         <div className="space-y-6">
           {/* Brand Header */}
@@ -831,11 +830,10 @@ export function SuperAdminPage() {
                   type="button"
                   onClick={() => setActiveTab(item.id)}
                   title={!sidebarOpen ? item.label : undefined}
-                  className={`w-full flex items-center justify-between rounded-xl px-3 py-2.5 text-sm font-medium transition ${
-                    isActive
-                      ? "bg-[#0B1B48] text-white shadow-sm"
-                      : "text-slate-600 hover:bg-slate-100 hover:text-[#0B1B48]"
-                  }`}
+                  className={`w-full flex items-center justify-between rounded-xl px-3 py-2.5 text-sm font-medium transition ${isActive
+                    ? "bg-[#0B1B48] text-white shadow-sm"
+                    : "text-slate-600 hover:bg-slate-100 hover:text-[#0B1B48]"
+                    }`}
                 >
                   <span className="flex items-center gap-3 min-w-0">
                     <span className={isActive ? "text-[#38BDF8]" : "text-slate-400"}>{item.icon}</span>
@@ -843,9 +841,8 @@ export function SuperAdminPage() {
                   </span>
                   {sidebarOpen && typeof item.badge === "number" && (
                     <span
-                      className={`ml-2 rounded-full px-2 py-0.5 text-[11px] font-semibold ${
-                        isActive ? "bg-white/15 text-white" : "bg-slate-100 text-slate-600"
-                      }`}
+                      className={`ml-2 rounded-full px-2 py-0.5 text-[11px] font-semibold ${isActive ? "bg-white/15 text-white" : "bg-slate-100 text-slate-600"
+                        }`}
                     >
                       {item.badge}
                     </span>
@@ -1071,9 +1068,8 @@ export function SuperAdminPage() {
                           </div>
                         </div>
                         <span
-                          className={`shrink-0 inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold border ${
-                            STATUS_BADGE[c.status]
-                          }`}
+                          className={`shrink-0 inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold border ${STATUS_BADGE[c.status]
+                            }`}
                         >
                           {c.status}
                         </span>
@@ -1232,9 +1228,8 @@ export function SuperAdminPage() {
                                 </div>
                                 {health && (
                                   <div
-                                    className={`text-[11px] mt-1 font-medium ${
-                                      health.healthy ? "text-emerald-600" : "text-rose-600"
-                                    }`}
+                                    className={`text-[11px] mt-1 font-medium ${health.healthy ? "text-emerald-600" : "text-rose-600"
+                                      }`}
                                   >
                                     {health.healthy ? `Healthy (${health.latencyMs}ms)` : `Unhealthy: ${health.error}`}
                                   </div>
@@ -1249,9 +1244,8 @@ export function SuperAdminPage() {
                               </td>
                               <td className="py-4 px-5">
                                 <span
-                                  className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold border ${
-                                    STATUS_BADGE[c.status]
-                                  }`}
+                                  className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold border ${STATUS_BADGE[c.status]
+                                    }`}
                                 >
                                   {c.status}
                                 </span>
@@ -1391,11 +1385,10 @@ export function SuperAdminPage() {
                             <td className="py-4 px-5 text-slate-700">{sa.email}</td>
                             <td className="py-4 px-5">
                               <span
-                                className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold border ${
-                                  active
-                                    ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                                    : "bg-slate-100 text-slate-600 border-slate-200"
-                                }`}
+                                className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold border ${active
+                                  ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                  : "bg-slate-100 text-slate-600 border-slate-200"
+                                  }`}
                               >
                                 {active ? "ACTIVE" : "INACTIVE"}
                               </span>
@@ -1419,11 +1412,10 @@ export function SuperAdminPage() {
                                       type="button"
                                       disabled={busySaId === sa.id}
                                       onClick={() => void handleToggleSuperAdminStatus(sa)}
-                                      className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border text-xs font-semibold transition ${
-                                        active
-                                          ? "border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-800"
-                                          : "border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-800"
-                                      }`}
+                                      className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border text-xs font-semibold transition ${active
+                                        ? "border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-800"
+                                        : "border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-800"
+                                        }`}
                                     >
                                       {active ? "Deactivate" : "Activate"}
                                     </button>

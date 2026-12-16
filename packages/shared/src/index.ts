@@ -6,6 +6,7 @@ export * from "./schemas/auth.js";
 export * from "./schemas/candidate.js";
 export * from "./schemas/journey.js";
 export * from "./schemas/admin.js";
+export * from "./offerPdf.js";
 
 /** Socket.IO event names shared by server and client. */
 export const SOCKET_EVENTS = {

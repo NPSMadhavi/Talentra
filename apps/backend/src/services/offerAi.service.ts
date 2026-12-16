@@ -1,3 +1,12 @@
+import {
+  bindOfferPlaceholders,
+  computeExecutiveCtcBreakdown,
+  formatInr,
+  numberToIndianWords,
+  resolveOfferDate,
+  titleCaseLocation,
+  type ExecutiveOfferData,
+} from "@verity/shared";
 import { callAiChat } from "./ai.service.js";
 import { logger } from "../utils/logger.js";
 
@@ -13,6 +22,8 @@ export interface CtcBreakdown {
   specialAllowanceMonthly: number;
   employerPfAnnual: number;
   employerPfMonthly: number;
+  gratuityAnnual?: number;
+  gratuityMonthly?: number;
   employeePfAnnual: number;
   employeePfMonthly: number;
   professionalTaxAnnual: number;
@@ -26,51 +37,31 @@ export interface CtcBreakdown {
 }
 
 export function computeCtcBreakdown(rawCtc: number): CtcBreakdown {
-  const annualCtc = Math.max(0, Math.round(Number(rawCtc) || 0));
-  const employerPfAnnual = Math.round(Math.min(annualCtc * 0.4 * 0.12, 21600));
-  const grossAnnual = Math.max(0, annualCtc - employerPfAnnual);
-  const basicAnnual = Math.round(grossAnnual * 0.5);
-  const hraAnnual = Math.round(grossAnnual * 0.25);
-  const specialAllowanceAnnual = Math.max(0, grossAnnual - basicAnnual - hraAnnual);
-
-  const employeePfAnnual = employerPfAnnual;
-  const professionalTaxAnnual = annualCtc >= 180_000 ? 2400 : Math.round(annualCtc * 0.005);
-  const taxable = Math.max(0, grossAnnual - employeePfAnnual - 50_000);
-  let estimatedTaxAnnual = 0;
-  if (taxable > 1_200_000) {
-    estimatedTaxAnnual = Math.round((taxable - 1_200_000) * 0.2 + 75_000);
-  } else if (taxable > 700_000) {
-    estimatedTaxAnnual = Math.round((taxable - 700_000) * 0.12);
-  } else if (taxable > 400_000) {
-    estimatedTaxAnnual = Math.round((taxable - 400_000) * 0.05);
-  }
-
-  const totalDeductionsAnnual = employeePfAnnual + professionalTaxAnnual + estimatedTaxAnnual;
-  const netAnnual = Math.max(0, grossAnnual - totalDeductionsAnnual);
-  const m = (v: number) => Math.round(v / 12);
-
+  const b = computeExecutiveCtcBreakdown(rawCtc);
   return {
-    annualCtc,
-    grossAnnual,
-    grossMonthly: m(grossAnnual),
-    basicAnnual,
-    basicMonthly: m(basicAnnual),
-    hraAnnual,
-    hraMonthly: m(hraAnnual),
-    specialAllowanceAnnual,
-    specialAllowanceMonthly: m(specialAllowanceAnnual),
-    employerPfAnnual,
-    employerPfMonthly: m(employerPfAnnual),
-    employeePfAnnual,
-    employeePfMonthly: m(employeePfAnnual),
-    professionalTaxAnnual,
-    professionalTaxMonthly: m(professionalTaxAnnual),
-    estimatedTaxAnnual,
-    estimatedTaxMonthly: m(estimatedTaxAnnual),
-    totalDeductionsAnnual,
-    totalDeductionsMonthly: m(totalDeductionsAnnual),
-    netAnnual,
-    netMonthly: m(netAnnual),
+    annualCtc: b.annualCtc,
+    grossAnnual: b.grossAnnual,
+    grossMonthly: b.grossMonthly,
+    basicAnnual: b.basicAnnual,
+    basicMonthly: b.basicMonthly,
+    hraAnnual: b.hraAnnual,
+    hraMonthly: b.hraMonthly,
+    specialAllowanceAnnual: b.specialAllowanceAnnual,
+    specialAllowanceMonthly: b.specialAllowanceMonthly,
+    employerPfAnnual: b.employerPfAnnual,
+    employerPfMonthly: b.employerPfMonthly,
+    gratuityAnnual: b.gratuityAnnual,
+    gratuityMonthly: b.gratuityMonthly,
+    employeePfAnnual: b.employeePfAnnual,
+    employeePfMonthly: b.employeePfMonthly,
+    professionalTaxAnnual: b.professionalTaxAnnual,
+    professionalTaxMonthly: b.professionalTaxMonthly,
+    estimatedTaxAnnual: b.tdsAnnual,
+    estimatedTaxMonthly: b.tdsMonthly,
+    totalDeductionsAnnual: b.totalDeductionsAnnual,
+    totalDeductionsMonthly: b.totalDeductionsMonthly,
+    netAnnual: b.netAnnual,
+    netMonthly: b.netMonthly,
   };
 }
 
@@ -84,16 +75,29 @@ export interface ParsedOfferTemplate {
 const DEFAULT_PLACEHOLDERS = [
   "{{candidateName}}",
   "{{candidateEmail}}",
-  "{{jobTitle}}",
+  "{{candidateAddress}}",
+  "{{roleTitle}}",
   "{{department}}",
-  "{{location}}",
+  "{{employmentType}}",
+  "{{workLocation}}",
+  "{{offerDate}}",
+  "{{offerExpiryDate}}",
   "{{joiningDate}}",
-  "{{annualCtc}}",
-  "{{grossAnnual}}",
-  "{{netAnnual}}",
-  "{{netMonthly}}",
+  "{{annualCTC}}",
+  "{{monthlyGross}}",
+  "{{basicSalary}}",
+  "{{hra}}",
+  "{{specialAllowance}}",
+  "{{employerPfGratuity}}",
+  "{{employeePf}}",
+  "{{professionalTax}}",
+  "{{tds}}",
+  "{{totalDeductions}}",
+  "{{monthlyNet}}",
+  "{{annualNet}}",
+  "{{amountInWords}}",
   "{{referenceNo}}",
-  "{{ctcTable}}",
+  "{{COMPENSATION_TABLE}}",
 ];
 
 export async function parseOfferTemplateWithAi(
@@ -101,92 +105,81 @@ export async function parseOfferTemplateWithAi(
   fileName: string,
 ): Promise<ParsedOfferTemplate> {
   const detectedRegex = Array.from(
-    new Set(rawText.match(/\{\{\s*[a-zA-Z0-9_]+\s*\}\}|\[[A-Z0-9_\s]+\]/g) ?? []),
+    new Set(rawText.match(/\{\{\s*[a-zA-Z0-9_]+\s*\}\}|\[[A-Z0-9_\s/]+\]|_{3,}/g) ?? []),
   );
 
   try {
     const reply = await callAiChat({
-      systemPrompt:
-        "You are an HR document template parser. Extract placeholders, document sections, and a normalized template with {{candidateName}}, {{candidateEmail}}, {{jobTitle}}, {{department}}, {{location}}, {{joiningDate}}, {{annualCtc}}, {{grossAnnual}}, {{netAnnual}}, {{netMonthly}}, {{referenceNo}}, {{ctcTable}} placeholders. Return valid JSON only: { placeholders: string[], sections: string[], layoutSummary: string, normalizedTemplate: string }.",
-      message: `File: ${fileName}\n\nTemplate Content:\n${rawText.slice(0, 6000)}`,
+      systemPrompt: `You are a senior HR legal document template parser.
+Analyze the uploaded offer letter template carefully.
+1. Detect ALL dynamic fields and blanks — including unlabeled blanks after "Date:", "To", "Subject:", "Dear ", "Mr./Ms. ", "INR ", "I, ____", "Designation:", "Employment Type:", and empty cells in any Compensation Structure table — as well as any hardcoded sample amounts or dates inside clauses (e.g., a sample annual salary in Section 4.2 or sample acceptance deadline).
+2. Replace every dynamic field, blank, and sample value with canonical placeholders:
+   {{candidateName}}, {{candidateEmail}}, {{candidateAddress}}, {{roleTitle}}, {{department}}, {{employmentType}}, {{workLocation}}, {{offerDate}}, {{offerExpiryDate}}, {{joiningDate}}, {{annualCTC}}, {{monthlyGross}}, {{basicSalary}}, {{hra}}, {{specialAllowance}}, {{employerPfGratuity}}, {{employeePf}}, {{professionalTax}}, {{tds}}, {{totalDeductions}}, {{monthlyNet}}, {{annualNet}}, {{amountInWords}}, {{referenceNo}}, {{companyName}}, {{hrManagerName}}, {{hrDesignation}}.
+3. Where the Compensation Structure / Salary Breakup table appears, place the single line marker: {{COMPENSATION_TABLE}}
+4. Preserve ALL legal clauses, company details (name, CIN, registered/office addresses, reporting manager, working hours, probation, notice period, leave rules, governing law/jurisdiction, and Annexures A-D) VERBATIM.
+5. Return ONLY valid JSON (no markdown fences): { "placeholders": string[], "sections": string[], "layoutSummary": string, "normalizedTemplate": string }.`,
+      message: `Template File: ${fileName}\n\nFull Template Text:\n${rawText.slice(0, 24000)}`,
       temperature: 0,
-      timeoutMs: 25_000,
+      timeoutMs: 60_000,
     });
     if (reply) {
       const cleaned = reply.replace(/^```(?:json)?/i, "").replace(/```$/i, "").trim();
-      const parsed = JSON.parse(cleaned) as Partial<ParsedOfferTemplate>;
+      const jsonMatch = cleaned.match(/\{[\s\S]*\}/);
+      const parsed = JSON.parse(jsonMatch ? jsonMatch[0] : cleaned) as Partial<ParsedOfferTemplate>;
       if (parsed && Array.isArray(parsed.placeholders) && parsed.normalizedTemplate) {
         return {
           placeholders: parsed.placeholders.length ? parsed.placeholders : DEFAULT_PLACEHOLDERS,
-          sections: Array.isArray(parsed.sections) ? parsed.sections : ["Header", "Compensation & CTC", "Terms", "Acceptance"],
-          layoutSummary: parsed.layoutSummary || "AI-parsed master offer letter template",
+          sections: Array.isArray(parsed.sections) ? parsed.sections : ["Header", "Terms", "Compensation", "Annexures"],
+          layoutSummary: parsed.layoutSummary || `AI-parsed ${fileName} preserving legal clauses & Annexures`,
           normalizedTemplate: parsed.normalizedTemplate,
         };
       }
     }
   } catch (err) {
-    logger.debug({ err }, "AI template parse fallback to deterministic parser");
+    logger.warn({ err, fileName }, "AI template parse fallback to deterministic parser");
   }
 
   return {
     placeholders: detectedRegex.length > 0 ? detectedRegex : DEFAULT_PLACEHOLDERS,
-    sections: ["Offer Header", "Role & Reporting", "CTC & Compensation Table", "Terms & Acceptance"],
+    sections: ["Offer Header", "Role & Terms", "Compensation Structure", "Acceptance & Annexures"],
     layoutSummary: `Parsed ${fileName} (${rawText.length} chars) with ${detectedRegex.length || DEFAULT_PLACEHOLDERS.length} dynamic fields.`,
     normalizedTemplate: rawText.trim() || defaultOfferTemplateText(),
   };
 }
 
 export function defaultOfferTemplateText(): string {
-  return `TALENTRA AI™ — FORMAL EMPLOYMENT OFFER LETTER
+  return `Dear {{candidateName}},
 
-Date: {{offerDate}}
-Reference: {{referenceNo}}
+Following your outstanding performance across our evaluation rounds, we are pleased to offer you the position of {{roleTitle}} in the {{department}} department at {{companyName}}, based in {{workLocation}}. Your employment type will be {{employmentType}}.
 
-To,
-{{candidateName}}
-{{candidateEmail}}
-{{location}}
+Your expected date of joining is {{joiningDate}}.
 
-Subject: Offer of Employment for the position of {{jobTitle}}
+Your total Annual Cost to Company (CTC) will be {{annualCTC}} ({{amountInWords}}). Please find the detailed monthly and annual breakup below.
 
-Dear {{candidateName}},
-
-Following your outstanding performance across our evaluation rounds, we are delighted to offer you the full-time position of {{jobTitle}} in the {{department}} department at {{companyName}}, based in {{location}}.
-
-Your proposed Target Joining Date is {{joiningDate}}.
-
-COMPENSATION & CTC STRUCTURE
-Your total Annual Cost to Company (CTC) is {{annualCtc}}, structured as follows:
-
-{{ctcTable}}
+{{COMPENSATION_TABLE}}
 
 TERMS OF EMPLOYMENT
-1. You will be subject to standard company policies, confidentiality, and intellectual property agreements.
-2. This offer is contingent upon successful verification of your onboarding documents in the candidate portal.
-
-Please review and sign this offer letter in the Talentra AI Candidate Portal to proceed to document verification and onboarding.
-
-Warm regards,
-Talent Acquisition & HR Team
-{{companyName}}`;
+1. Probation & Confirmation: You will be on probation for {{probationPeriod}} from your date of joining. Upon satisfactory completion, your employment will be confirmed in writing.
+2. Working Hours & Policies: You will abide by standard company working hours, confidentiality obligations, information security standards, and intellectual property assignment agreements.
+3. Document & Background Verification: This offer is contingent upon satisfactory verification of your submitted identity, educational, and prior employment documents.
+4. Offer Validity: Please review, sign, and submit your acceptance on or before {{offerExpiryDate}}.`;
 }
 
 export function formatCtcTableText(b: CtcBreakdown): string {
-  const fmt = (v: number) => v.toLocaleString("en-US");
+  const fmt = (v: number) => formatInr(v, false);
   return [
-    `Component                 | Annual      | Monthly`,
-    `--------------------------|-------------|-----------`,
-    `Basic Salary (50% Gross)  | ${fmt(b.basicAnnual).padEnd(11)} | ${fmt(b.basicMonthly)}`,
-    `HRA (25% Gross)           | ${fmt(b.hraAnnual).padEnd(11)} | ${fmt(b.hraMonthly)}`,
-    `Special Allowance         | ${fmt(b.specialAllowanceAnnual).padEnd(11)} | ${fmt(b.specialAllowanceMonthly)}`,
-    `Gross Salary              | ${fmt(b.grossAnnual).padEnd(11)} | ${fmt(b.grossMonthly)}`,
-    `Employer PF Contribution  | ${fmt(b.employerPfAnnual).padEnd(11)} | ${fmt(b.employerPfMonthly)}`,
-    `Employee PF Deduction     | -${fmt(b.employeePfAnnual).padEnd(10)} | -${fmt(b.employeePfMonthly)}`,
-    `Professional Tax          | -${fmt(b.professionalTaxAnnual).padEnd(10)} | -${fmt(b.professionalTaxMonthly)}`,
-    `Estimated Income Tax      | -${fmt(b.estimatedTaxAnnual).padEnd(10)} | -${fmt(b.estimatedTaxMonthly)}`,
-    `--------------------------|-------------|-----------`,
-    `Total Annual CTC          | ${fmt(b.annualCtc).padEnd(11)} | ${fmt(Math.round(b.annualCtc / 12))}`,
-    `Net Take-Home Salary      | ${fmt(b.netAnnual).padEnd(11)} | ${fmt(b.netMonthly)}`,
+    `Component\tMonthly (INR)\tAnnual (INR)`,
+    `Basic Salary (50% Gross)\t${fmt(b.basicMonthly)}\t${fmt(b.basicAnnual)}`,
+    `House Rent Allowance (HRA)\t${fmt(b.hraMonthly)}\t${fmt(b.hraAnnual)}`,
+    `Special Allowance\t${fmt(b.specialAllowanceMonthly)}\t${fmt(b.specialAllowanceAnnual)}`,
+    `Gross Salary\t${fmt(b.grossMonthly)}\t${fmt(b.grossAnnual)}`,
+    `Employer PF Contribution\t${fmt(b.employerPfMonthly)}\t${fmt(b.employerPfAnnual)}`,
+    `Employee PF Deduction\t${fmt(b.employeePfMonthly)}\t${fmt(b.employeePfAnnual)}`,
+    `Professional Tax\t${fmt(b.professionalTaxMonthly)}\t${fmt(b.professionalTaxAnnual)}`,
+    `Estimated Income Tax (TDS)\t${fmt(b.estimatedTaxMonthly)}\t${fmt(b.estimatedTaxAnnual)}`,
+    `Total Deductions\t${fmt(b.totalDeductionsMonthly)}\t${fmt(b.totalDeductionsAnnual)}`,
+    `Total Annual CTC\t${fmt(Math.round(b.annualCtc / 12))}\t${fmt(b.annualCtc)}`,
+    `Net Take-Home Pay\t${fmt(b.netMonthly)}\t${fmt(b.netAnnual)}`,
   ].join("\n");
 }
 
@@ -200,54 +193,57 @@ export async function generateOfferLetterWithAi(input: {
   companyName: string;
   joiningDate: string;
   referenceNo: string;
+  employmentType?: string;
+  candidateAddress?: string;
+  offerExpiryDate?: string;
   breakdown: CtcBreakdown;
 }): Promise<string> {
-  const ctcTable = formatCtcTableText(input.breakdown);
-  const fmt = (v: number) => v.toLocaleString("en-US");
-  const replacements: Record<string, string> = {
-    "{{candidateName}}": input.candidateName,
-    "{{candidateEmail}}": input.candidateEmail,
-    "{{jobTitle}}": input.jobTitle,
-    "{{department}}": input.department,
-    "{{location}}": input.location,
-    "{{companyName}}": input.companyName,
-    "{{joiningDate}}": input.joiningDate,
-    "{{offerDate}}": new Date().toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" }),
-    "{{referenceNo}}": input.referenceNo,
-    "{{annualCtc}}": fmt(input.breakdown.annualCtc),
-    "{{grossAnnual}}": fmt(input.breakdown.grossAnnual),
-    "{{netAnnual}}": fmt(input.breakdown.netAnnual),
-    "{{netMonthly}}": fmt(input.breakdown.netMonthly),
-    "{{ctcTable}}": ctcTable,
+  const location = titleCaseLocation(input.location);
+  const address = titleCaseLocation(input.candidateAddress || input.location);
+  const joiningDate = resolveOfferDate(input.joiningDate, 21);
+  const offerDate = resolveOfferDate(undefined, 0);
+  const offerExpiryDate = resolveOfferDate(input.offerExpiryDate, 7);
+  const execData: ExecutiveOfferData = {
+    companyName: input.companyName,
+    referenceNo: input.referenceNo,
+    offerDate,
+    offerExpiryDate,
+    joiningDate,
+    candidateName: input.candidateName,
+    candidateEmail: input.candidateEmail,
+    candidateAddress: address,
+    roleTitle: input.jobTitle,
+    department: input.department,
+    employmentType: input.employmentType || "Full-Time Permanent",
+    workLocation: location,
+    annualCtc: input.breakdown.annualCtc,
+    bodyText: input.templateText || defaultOfferTemplateText(),
   };
 
-  let filled = input.templateText || defaultOfferTemplateText();
-  for (const [token, val] of Object.entries(replacements)) {
-    filled = filled.split(token).join(val);
-  }
+  let filled = bindOfferPlaceholders(input.templateText || defaultOfferTemplateText(), execData);
 
-  // If the uploaded template didn't have explicit {{...}} tokens, ask AI to populate it cleanly
-  const hadPlaceholders = Object.keys(replacements).some((t) => (input.templateText || "").includes(t));
-  if (!hadPlaceholders && input.templateText.trim().length > 40) {
+  // If the uploaded template had no {{...}} placeholders, let AI bind all unlabeled blanks & sample clauses cleanly
+  const hadPlaceholders = /\{\{\s*[a-zA-Z0-9_]+\s*\}\}/.test(input.templateText || "");
+  if (!hadPlaceholders && (input.templateText || "").trim().length > 60) {
     try {
       const aiLetter = await callAiChat({
-        systemPrompt:
-          "You are an HR Offer Letter Generator. Populate the provided Offer Letter template with the candidate details and compensation table, preserving the template's tone and structure. Return only the finalized offer letter text.",
-        message: `Template:\n${input.templateText.slice(0, 5000)}\n\nCandidate Details:\nName: ${input.candidateName}\nEmail: ${input.candidateEmail}\nRole: ${input.jobTitle}\nDepartment: ${input.department}\nLocation: ${input.location}\nCompany: ${input.companyName}\nJoining Date: ${input.joiningDate}\nReference: ${input.referenceNo}\n\nCTC Breakdown:\n${ctcTable}`,
+        systemPrompt: `You are an HR Offer Letter Generator.
+Populate the provided company offer letter template with the exact candidate details below.
+Replace ALL blanks, underscores, sample amounts, and sample dates inside clauses, while preserving every legal clause, company detail, CIN, address, and Annexure A-D verbatim.
+Where the Compensation Structure / Salary Breakup table belongs, output the single marker line: {{COMPENSATION_TABLE}}
+Do NOT output ASCII dashed lines (----), pipe tables (|), [DD/MM/YYYY], or [Page X of Y]. Return only the clean offer letter body text.`,
+        message: `Template:\n${input.templateText.slice(0, 20000)}\n\nCandidate Details:\nName: ${input.candidateName}\nEmail: ${input.candidateEmail}\nAddress/City: ${address}\nDesignation: ${input.jobTitle}\nDepartment: ${input.department}\nEmployment Type: ${execData.employmentType}\nWork Location: ${location}\nCompany: ${input.companyName}\nOffer Date: ${offerDate}\nAcceptance Deadline: ${offerExpiryDate}\nJoining Date: ${joiningDate}\nReference: ${input.referenceNo}\nAnnual CTC: ${formatInr(input.breakdown.annualCtc)} (${numberToIndianWords(input.breakdown.annualCtc)})`,
         temperature: 0,
-        timeoutMs: 25_000,
+        timeoutMs: 60_000,
       });
       if (aiLetter && aiLetter.length > 100) {
-        return aiLetter;
+        filled = bindOfferPlaceholders(aiLetter, execData);
       }
-    } catch {
-      // fallback to deterministic output below
+    } catch (err) {
+      logger.warn({ err }, "AI offer population fallback to deterministic binder");
     }
   }
 
-  if (!filled.includes(fmt(input.breakdown.netMonthly))) {
-    filled = `${filled}\n\nCOMPENSATION BREAKDOWN (${input.referenceNo})\n${ctcTable}`;
-  }
   return filled;
 }
 

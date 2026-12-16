@@ -1,5 +1,12 @@
 import { useState, useMemo, useEffect } from "react";
 import { getDocumentProxy } from "unpdf";
+import {
+  computeSalaryBreakup,
+  fillOfferTemplatePages,
+  generate3PageOfferLetterPdf,
+  type OfferLetterTemplate,
+  type ThreePageOfferData,
+} from "@/utils/salaryBreakup";
 import { Button } from "@/components/ui/Button";
 import { Card, Pill } from "@/components/ui/Card";
 import { Modal } from "@/components/ui/feedback";
@@ -28,147 +35,7 @@ import {
 import { sendEmailNotification } from "@/lib/emailService";
 import { WordRichTextEditor } from "@/components/ui/WordRichTextEditor";
 
-// Full 3-page offer letter data structure
-export interface ThreePageOfferData {
-  id: string;
-  candidateId: string;
-  candidateName: string;
-  candidateEmail: string;
-  candidateAddress: string;
-  jobTitle: string;
-  department: string;
-  reportingManager: string;
-  companyName: string;
-  companyAddress: string;
-  companyEmail: string;
-  companyWebsite: string;
-  contactNumber: string;
-  offerDate: string;
-  referenceNo: string;
-  joiningDate: string;
-  workLocation: string;
-  annualCtc: string;
-  ctcInWords: string;
-  employmentType: "Full-Time" | "Part-Time" | "Contract";
-  probationPeriod: string; // e.g. "3 Months" | "6 Months"
-  workingDays: string; // e.g. "Monday to Friday"
-  workingHours: string; // e.g. "9:30 AM to 6:30 PM"
-  noticePeriodProbation: string; // e.g. "30"
-  noticePeriodConfirmed: string; // e.g. "60"
-  offerExpiryDate: string;
-  hrManagerName: string;
-  hrDesignation: string;
-  status: "DRAFT" | "PENDING_SIGNATURE" | "ACCEPTED" | "DECLINED";
-  issuedAt: string;
-  signedAt?: string;
-  signedName?: string;
-  offerLetterName: string;
-  filledTemplateText?: string;
-  filledPages?: string[];
-}
 
-export interface OfferLetterTemplate {
-  name: string;
-  content: string;
-  pages?: string[];
-  pageCount?: number;
-  uploadedAt: string;
-}
-
-export function fillOfferTemplate(templateContent: string, offer: ThreePageOfferData): string {
-  const b = computeSalaryBreakup(offer.annualCtc);
-  const map: Record<string, string> = {
-    "{{candidateName}}": offer.candidateName || "",
-    "{{candidateEmail}}": offer.candidateEmail || "",
-    "{{candidateAddress}}": offer.candidateAddress || "",
-    "{{jobTitle}}": offer.jobTitle || "",
-    "{{department}}": offer.department || "",
-    "{{reportingManager}}": offer.reportingManager || "",
-    "{{companyName}}": offer.companyName || "",
-    "{{companyAddress}}": offer.companyAddress || "",
-    "{{companyEmail}}": offer.companyEmail || "",
-    "{{offerDate}}": offer.offerDate || "",
-    "{{referenceNo}}": offer.referenceNo || "",
-    "{{joiningDate}}": offer.joiningDate || "",
-    "{{workLocation}}": offer.workLocation || "",
-    "{{annualCtc}}": offer.annualCtc || "",
-    "{{ctcInWords}}": offer.ctcInWords || "",
-    "{{employmentType}}": offer.employmentType || "",
-    "{{probationPeriod}}": offer.probationPeriod || "",
-    "{{offerExpiryDate}}": offer.offerExpiryDate || "",
-    "{{hrManagerName}}": offer.hrManagerName || "",
-    "{{hrDesignation}}": offer.hrDesignation || "",
-    "{{grossAnnual}}": b.fmt(b.grossAnnual),
-    "{{grossMonthly}}": b.fmt(b.grossMonthly),
-    "{{netAnnual}}": b.fmt(b.netAnnual),
-    "{{netMonthly}}": b.fmt(b.netMonthly),
-    "{{basicAnnual}}": b.fmt(b.basicAnnual),
-    "{{hraAnnual}}": b.fmt(b.hraAnnual),
-    "{{specialAllowanceAnnual}}": b.fmt(b.specialAllowanceAnnual),
-    "{{employeePfAnnual}}": b.fmt(b.employeePfAnnual),
-    "{{employerPfAnnual}}": b.fmt(b.employerPfAnnual),
-    "{{gratuityAnnual}}": b.fmt(b.gratuityAnnual),
-    "{{professionalTaxAnnual}}": b.fmt(b.professionalTaxAnnual),
-    "{{estimatedTaxAnnual}}": b.fmt(b.estimatedTdsAnnual),
-    "[Candidate Name]": offer.candidateName || "",
-    "[Job Title]": offer.jobTitle || "",
-    "[Annual CTC]": `S$${offer.annualCtc}`,
-    "[Joining Date]": offer.joiningDate || "",
-    "[Work Location]": offer.workLocation || "",
-    "[Company Name]": offer.companyName || "",
-  };
-  let result = templateContent;
-  for (const [token, val] of Object.entries(map)) {
-    result = result.split(token).join(val);
-  }
-  return result;
-}
-
-export function fillOfferTemplatePages(
-  template: OfferLetterTemplate,
-  offer: ThreePageOfferData
-): { pages: string[]; combined: string } {
-  const rawPages =
-    template.pages && template.pages.length > 0
-      ? template.pages
-      : template.content
-        .split(/\n--- Page \d+ ---\n|\f/g)
-        .map((p) => p.trim())
-        .filter(Boolean);
-
-  const sourcePages = rawPages.length > 0 ? rawPages : [template.content];
-  const b = computeSalaryBreakup(offer.annualCtc);
-
-  const ctcSummaryBlock = [
-    "",
-    "----------------------------------------------------------------",
-    `CANDIDATE & COMPENSATION SUMMARY (${offer.candidateName} — ${offer.jobTitle})`,
-    `Annual CTC (SGD): S$${offer.annualCtc} (${offer.ctcInWords})`,
-    `Base Salary (75%): S$${b.fmt(b.basicAnnual)}/yr | Flex Allowance (25%): S$${b.fmt(b.hraAnnual + b.specialAllowanceAnnual)}/yr`,
-    `Gross Salary: S$${b.fmt(b.grossAnnual)}/yr (S$${b.fmt(b.grossMonthly)}/mo)`,
-    `Est. Employee CPF & Statutory Deductions: S$${b.fmt(b.totalDeductionsAnnual)}/yr`,
-    `Net Take-Home Pay: S$${b.fmt(b.netAnnual)}/yr (S$${b.fmt(b.netMonthly)}/month)`,
-    `Joining Date: ${offer.joiningDate} | Location: ${offer.workLocation} | Ref: ${offer.referenceNo}`,
-    "----------------------------------------------------------------",
-  ].join("\n");
-
-  const filledPages = sourcePages.map((pageText, idx) => {
-    let filled = fillOfferTemplate(pageText, offer);
-    if (idx === 0 && !pageText.includes("CANDIDATE & COMPENSATION SUMMARY")) {
-      filled = `${filled.trimEnd()}\n${ctcSummaryBlock}`;
-    }
-    return filled;
-  });
-
-  const combined =
-    filledPages.length === 1
-      ? filledPages[0]!
-      : filledPages.map((p, idx) => `--- Page ${idx + 1} ---\n${p}`).join("\n\n");
-
-  return { pages: filledPages, combined };
-}
-
-export type OfferRecord = ThreePageOfferData;
 
 interface ApplicationItem {
   id: string;
@@ -215,302 +82,7 @@ interface OfferModuleProps {
   onNavigateToDocuments?: () => void;
 }
 
-export function computeSalaryBreakup(annualCtcInput: string) {
-  const numericCtc = Math.max(0, Number(String(annualCtcInput || "").replace(/[^0-9]/g, "")) || 0);
-  const basicAnnual = Math.round(numericCtc * 0.4);
-  const hraAnnual = Math.round(numericCtc * 0.2);
-  const employerPfAnnual = Math.round(basicAnnual * 0.12);
-  const gratuityAnnual = Math.round(basicAnnual * 0.0481);
-  const grossAnnual = Math.max(0, numericCtc - employerPfAnnual - gratuityAnnual);
-  const specialAllowanceAnnual = Math.max(0, grossAnnual - basicAnnual - hraAnnual);
-  const employeePfAnnual = Math.round(basicAnnual * 0.12);
-  const professionalTaxAnnual = numericCtc > 0 ? 2400 : 0;
-  const estimatedTdsAnnual = numericCtc > 1200000 ? Math.round((numericCtc - 1200000) * 0.15) : 0;
-  const totalDeductionsAnnual = employeePfAnnual + professionalTaxAnnual + estimatedTdsAnnual;
-  const netAnnual = Math.max(0, grossAnnual - totalDeductionsAnnual);
-  return {
-    annualCtc: numericCtc,
-    basicAnnual,
-    hraAnnual,
-    specialAllowanceAnnual,
-    employerPfAnnual,
-    gratuityAnnual,
-    grossAnnual,
-    grossMonthly: Math.round(grossAnnual / 12),
-    employeePfAnnual,
-    professionalTaxAnnual,
-    estimatedTdsAnnual,
-    totalDeductionsAnnual,
-    netAnnual,
-    netMonthly: Math.round(netAnnual / 12),
-    fmt: (n: number) => n.toLocaleString("en-SG"),
-  };
-}
 
-// Generate authentic 3-Page PDF in standard PDF-1.4 format
-export function generate3PageOfferLetterPdf(offer: ThreePageOfferData): { blob: Blob; url: string; filename: string } {
-  const breakup = computeSalaryBreakup(offer.annualCtc);
-  const filename = offer.offerLetterName || `${(offer.candidateName || "Candidate").replace(/\s+/g, "_")}_Official_3Page_Offer_Letter.pdf`;
-  const sanitize = (str: string) => str.replace(/\\/g, "\\\\").replace(/\(/g, "\\(").replace(/\)/g, "\\)");
-
-  const buildStream = (commands: { font: "/F1" | "/F2"; size: number; text: string; yOffset?: number }[], startY: number = 790) => {
-    let s = `BT\n`;
-    s += `${commands[0]?.font || "/F1"} ${commands[0]?.size || 12} Tf\n`;
-    s += `50 ${startY} Td\n`;
-    s += `(${sanitize(commands[0]?.text || "")}) Tj\n`;
-    for (let i = 1; i < commands.length; i++) {
-      const c = commands[i]!;
-      const y = c.yOffset !== undefined ? c.yOffset : -13;
-      s += `${c.font} ${c.size} Tf\n`;
-      s += `0 ${y} Td\n`;
-      s += `(${sanitize(c.text)}) Tj\n`;
-    }
-    s += `ET`;
-    return s;
-  };
-
-  if (offer.filledPages && offer.filledPages.length > 0) {
-    const wrapLine = (text: string, maxLen = 92) => {
-      const clean = text.replace(/[^\x20-\x7E]/g, " ");
-      if (clean.length <= maxLen) return [clean];
-      const out: string[] = [];
-      let rem = clean;
-      while (rem.length > maxLen) {
-        let cut = rem.lastIndexOf(" ", maxLen);
-        if (cut <= 0) cut = maxLen;
-        out.push(rem.slice(0, cut));
-        rem = rem.slice(cut).trimStart();
-      }
-      if (rem) out.push(rem);
-      return out;
-    };
-
-    const pageStreams = offer.filledPages.map((pageText, pIdx) => {
-      const lines: { font: "/F1" | "/F2"; size: number; text: string; yOffset?: number }[] = [
-        { font: "/F1", size: 9, text: `${offer.companyName}  |  ${offer.candidateName} (${offer.jobTitle})  |  Page ${pIdx + 1} of ${offer.filledPages!.length}` },
-        { font: "/F1", size: 8, text: "----------------------------------------------------------------------------------------------------", yOffset: -12 },
-      ];
-      for (const rawLine of pageText.split(/\r?\n/)) {
-        const wrapped = wrapLine(rawLine);
-        for (const w of wrapped) {
-          if (lines.length < 56) {
-            lines.push({ font: "/F2", size: 9, text: w, yOffset: -13 });
-          }
-        }
-      }
-      return buildStream(lines, 795);
-    });
-
-    const pageCount = pageStreams.length;
-    const objects: string[] = [];
-    const pageObjNums: number[] = [];
-    const fontBoldObj = 3 + pageCount;
-    const fontRegObj = 4 + pageCount;
-    const firstStreamObj = 5 + pageCount;
-
-    for (let i = 0; i < pageCount; i++) {
-      pageObjNums.push(3 + i);
-    }
-
-    objects.push(`1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n`);
-    objects.push(`2 0 obj\n<< /Type /Pages /Kids [${pageObjNums.map((n) => `${n} 0 R`).join(" ")}] /Count ${pageCount} >>\nendobj\n`);
-    for (let i = 0; i < pageCount; i++) {
-      const streamObjNum = firstStreamObj + i;
-      objects.push(
-        `${3 + i} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 ${fontBoldObj} 0 R /F2 ${fontRegObj} 0 R >> >> /Contents ${streamObjNum} 0 R >>\nendobj\n`
-      );
-    }
-    objects.push(`${fontBoldObj} 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>\nendobj\n`);
-    objects.push(`${fontRegObj} 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n`);
-    for (let i = 0; i < pageCount; i++) {
-      const s = pageStreams[i]!;
-      objects.push(`${firstStreamObj + i} 0 obj\n<< /Length ${s.length} >>\nstream\n${s}\nendstream\nendobj\n`);
-    }
-
-    let pdf = "%PDF-1.4\n";
-    const offsets: number[] = [0];
-    for (const obj of objects) {
-      offsets.push(pdf.length);
-      pdf += obj;
-    }
-    const xrefStart = pdf.length;
-    pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
-    for (let i = 1; i <= objects.length; i++) {
-      pdf += `${String(offsets[i]).padStart(10, "0")} 00000 n \n`;
-    }
-    pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefStart}\n%%EOF`;
-
-    const blob = new Blob([pdf], { type: "application/pdf" });
-    const url = URL.createObjectURL(blob);
-    return { blob, url, filename };
-  }
-
-  // ── PAGE 1: Appointment & Compensation ──
-  const page1Commands = [
-    { font: "/F1" as const, size: 14, text: (offer.companyName || "COMPANY NAME").toUpperCase() },
-    { font: "/F2" as const, size: 9, text: offer.companyAddress || "Technology Park, Silicon Valley, Cyber City", yOffset: -14 },
-    { font: "/F2" as const, size: 8.5, text: `${offer.companyEmail}  |  ${offer.companyWebsite}  |  ${offer.contactNumber}`, yOffset: -12 },
-    { font: "/F1" as const, size: 8, text: "--------------------------------------------------------------------------------------------------------------------------------", yOffset: -10 },
-    { font: "/F1" as const, size: 13, text: "OFFER LETTER", yOffset: -20 },
-    { font: "/F1" as const, size: 9, text: `Date: ${offer.offerDate}                    Reference No.: ${offer.referenceNo}`, yOffset: -15 },
-    { font: "/F2" as const, size: 9.5, text: "To,", yOffset: -18 },
-    { font: "/F1" as const, size: 10, text: offer.candidateName, yOffset: -13 },
-    { font: "/F2" as const, size: 9, text: offer.candidateAddress || "Candidate Residential Address", yOffset: -12 },
-    { font: "/F1" as const, size: 10, text: `Subject: Offer of Employment - ${offer.jobTitle}`, yOffset: -18 },
-    { font: "/F2" as const, size: 9.5, text: `Dear ${offer.candidateName},`, yOffset: -16 },
-    { font: "/F1" as const, size: 9.5, text: "Congratulations!", yOffset: -14 },
-    { font: "/F2" as const, size: 9, text: `We are pleased to offer you the position of ${offer.jobTitle} at ${offer.companyName}. Based on your`, yOffset: -15 },
-    { font: "/F2" as const, size: 9, text: "qualifications, skills, and performance during the selection process, we believe that you will be a", yOffset: -13 },
-    { font: "/F2" as const, size: 9, text: "valuable addition to our organization.", yOffset: -13 },
-    { font: "/F2" as const, size: 9, text: `Your employment is expected to commence on ${offer.joiningDate}, and your initial work location will be`, yOffset: -16 },
-    { font: "/F2" as const, size: 9, text: `${offer.workLocation}. You will be working under the guidance of your reporting manager and will be`, yOffset: -13 },
-    { font: "/F2" as const, size: 9, text: "responsible for duties associated with your position.", yOffset: -13 },
-    { font: "/F1" as const, size: 10.5, text: "1. Compensation & Complete Salary Breakup", yOffset: -20 },
-    { font: "/F2" as const, size: 9, text: `Your Annual Cost to Company (CTC) will be Rs. ${offer.annualCtc} (${offer.ctcInWords}).`, yOffset: -14 },
-    { font: "/F2" as const, size: 8.5, text: `Basic (40%): Rs. ${breakup.fmt(breakup.basicAnnual)}/yr  |  HRA (20%): Rs. ${breakup.fmt(breakup.hraAnnual)}/yr  |  Special Allowance: Rs. ${breakup.fmt(breakup.specialAllowanceAnnual)}/yr`, yOffset: -12 },
-    { font: "/F1" as const, size: 8.5, text: `Gross Salary: Rs. ${breakup.fmt(breakup.grossAnnual)}/yr (Rs. ${breakup.fmt(breakup.grossMonthly)}/mo)  |  Employer PF + Gratuity: Rs. ${breakup.fmt(breakup.employerPfAnnual + breakup.gratuityAnnual)}/yr`, yOffset: -12 },
-    { font: "/F2" as const, size: 8.5, text: `Deductions (Employee PF + Prof. Tax + Est. TDS): Rs. ${breakup.fmt(breakup.totalDeductionsAnnual)}/yr`, yOffset: -12 },
-    { font: "/F1" as const, size: 9, text: `Net Take-Home Pay: Rs. ${breakup.fmt(breakup.netAnnual)}/yr (Rs. ${breakup.fmt(breakup.netMonthly)}/month)`, yOffset: -13 },
-    { font: "/F1" as const, size: 10.5, text: "2. Joining Formalities", yOffset: -18 },
-    { font: "/F2" as const, size: 9, text: "You are requested to report to the HR department on your joining date to complete the required", yOffset: -14 },
-    { font: "/F2" as const, size: 9, text: "documentation and onboarding procedures.", yOffset: -13 },
-    { font: "/F1" as const, size: 10.5, text: "3. Employment Type", yOffset: -18 },
-    { font: "/F2" as const, size: 9, text: `Your employment will be on a ${offer.employmentType} basis, subject to the terms and conditions outlined in`, yOffset: -14 },
-    { font: "/F2" as const, size: 9, text: "this letter.", yOffset: -13 },
-    { font: "/F2" as const, size: 8, text: "[Page 1 of 3 - Official Appointment & Compensation Terms]", yOffset: -38 },
-  ];
-
-  // ── PAGE 2: Terms and Conditions ──
-  const page2Commands = [
-    { font: "/F1" as const, size: 12, text: "PAGE 2 - TERMS AND CONDITIONS" },
-    { font: "/F1" as const, size: 8, text: "--------------------------------------------------------------------------------------------------------------------------------", yOffset: -12 },
-    { font: "/F1" as const, size: 10.5, text: "4. Probation Period", yOffset: -20 },
-    { font: "/F2" as const, size: 9, text: `You will be on probation for a period of ${offer.probationPeriod} from your date of joining. Your performance`, yOffset: -14 },
-    { font: "/F2" as const, size: 9, text: "and professional conduct will be evaluated during this period.", yOffset: -13 },
-    { font: "/F1" as const, size: 10.5, text: "5. Working Hours", yOffset: -18 },
-    { font: "/F2" as const, size: 9, text: `Your standard working days will be ${offer.workingDays}, and your working hours will be`, yOffset: -14 },
-    { font: "/F2" as const, size: 9, text: `${offer.workingHours}, subject to company policies and applicable laws.`, yOffset: -13 },
-    { font: "/F1" as const, size: 10.5, text: "6. Leave and Benefits", yOffset: -18 },
-    { font: "/F2" as const, size: 9, text: "You will be entitled to leave, holidays, and other employee benefits in accordance with company", yOffset: -14 },
-    { font: "/F2" as const, size: 9, text: "policies and applicable statutory requirements.", yOffset: -13 },
-    { font: "/F1" as const, size: 10.5, text: "7. Roles and Responsibilities", yOffset: -18 },
-    { font: "/F2" as const, size: 9, text: "You are expected to perform the duties assigned to your position, maintain professional conduct,", yOffset: -14 },
-    { font: "/F2" as const, size: 9, text: "and comply with organizational policies and procedures.", yOffset: -13 },
-    { font: "/F1" as const, size: 10.5, text: "8. Confidentiality", yOffset: -18 },
-    { font: "/F2" as const, size: 9, text: "You are required to maintain the confidentiality of all company information, client data,", yOffset: -14 },
-    { font: "/F2" as const, size: 9, text: "technical documents, and business-related information during and after your employment, except as", yOffset: -13 },
-    { font: "/F2" as const, size: 9, text: "permitted or required by law.", yOffset: -13 },
-    { font: "/F1" as const, size: 10.5, text: "9. Notice Period", yOffset: -18 },
-    { font: "/F2" as const, size: 9, text: `The notice period during probation will be ${offer.noticePeriodProbation} days. After confirmation, the applicable`, yOffset: -14 },
-    { font: "/F2" as const, size: 9, text: `notice period will be ${offer.noticePeriodConfirmed} days, subject to the employment agreement and applicable laws.`, yOffset: -13 },
-    { font: "/F1" as const, size: 10.5, text: "10. Background Verification", yOffset: -18 },
-    { font: "/F2" as const, size: 9, text: "This offer is subject to satisfactory verification of your educational qualifications, previous", yOffset: -14 },
-    { font: "/F2" as const, size: 9, text: "employment details, and other relevant documents.", yOffset: -13 },
-    { font: "/F2" as const, size: 8, text: "[Page 2 of 3 - Terms and Conditions]", yOffset: -45 },
-  ];
-
-  // ── PAGE 3: Offer Confirmation & Acceptance ──
-  const page3Commands = [
-    { font: "/F1" as const, size: 12, text: "PAGE 3 - OFFER CONFIRMATION" },
-    { font: "/F1" as const, size: 8, text: "--------------------------------------------------------------------------------------------------------------------------------", yOffset: -12 },
-    { font: "/F1" as const, size: 10.5, text: "11. Offer Validity", yOffset: -20 },
-    { font: "/F2" as const, size: 9, text: `This offer will remain valid until ${offer.offerExpiryDate}. You are requested to confirm your acceptance on`, yOffset: -14 },
-    { font: "/F2" as const, size: 9, text: "or before the specified date.", yOffset: -13 },
-    { font: "/F1" as const, size: 10.5, text: "12. General Terms", yOffset: -18 },
-    { font: "/F2" as const, size: 9, text: "Your employment will be governed by the terms mentioned in this letter, applicable company policies,", yOffset: -14 },
-    { font: "/F2" as const, size: 9, text: "and relevant employment laws.", yOffset: -13 },
-    { font: "/F2" as const, size: 9, text: "You may be required to sign an employment agreement or appointment letter during onboarding.", yOffset: -14 },
-    { font: "/F2" as const, size: 9, text: `We are delighted to welcome you to ${offer.companyName} and look forward to a successful and rewarding`, yOffset: -16 },
-    { font: "/F2" as const, size: 9, text: "professional association.", yOffset: -13 },
-    { font: "/F1" as const, size: 9.5, text: "Best Regards,", yOffset: -18 },
-    { font: "/F1" as const, size: 10, text: offer.hrManagerName || "Tanuja HR", yOffset: -14 },
-    { font: "/F2" as const, size: 9, text: `${offer.hrDesignation || "Head of Human Resources"} | ${offer.companyName}`, yOffset: -12 },
-    { font: "/F2" as const, size: 9, text: "Authorized Signature: ____________________________________________________", yOffset: -18 },
-    { font: "/F1" as const, size: 8, text: "--------------------------------------------------------------------------------------------------------------------------------", yOffset: -16 },
-    { font: "/F1" as const, size: 11, text: "ACCEPTANCE OF OFFER", yOffset: -16 },
-    { font: "/F2" as const, size: 9, text: `I, ${offer.candidateName}, confirm that I have read and understood the terms and conditions mentioned`, yOffset: -14 },
-    { font: "/F2" as const, size: 9, text: "in this offer letter.", yOffset: -12 },
-    { font: "/F2" as const, size: 9, text: `I hereby accept the offer of employment for the position of ${offer.jobTitle} at ${offer.companyName}.`, yOffset: -14 },
-    { font: "/F1" as const, size: 9.5, text: `Candidate Name: ${offer.candidateName}`, yOffset: -18 },
-    { font: "/F2" as const, size: 9, text: `Candidate Signature: ${offer.signedName ? `[Digitally Signed: ${offer.signedName} on ${offer.signedAt || "Verified"}]` : "____________________________________________________"}`, yOffset: -16 },
-    { font: "/F2" as const, size: 9, text: `Date: ${offer.signedAt ? offer.signedAt.slice(0, 10) : "[DD/MM/YYYY]"}                          Joining Date: ${offer.joiningDate}`, yOffset: -16 },
-    { font: "/F1" as const, size: 8, text: "--------------------------------------------------------------------------------------------------------------------------------", yOffset: -16 },
-    { font: "/F2" as const, size: 8, text: `${offer.companyName}  |  ${offer.companyAddress}  |  ${offer.companyEmail}  |  ${offer.companyWebsite}`, yOffset: -13 },
-    { font: "/F2" as const, size: 7.5, text: "*This offer letter is confidential and intended solely for the candidate named above.*", yOffset: -11 },
-    { font: "/F2" as const, size: 8, text: "[Page 3 of 3 - Confirmation & Acceptance]", yOffset: -14 },
-  ];
-
-  const stream1 = buildStream(page1Commands, 790);
-  const stream2 = buildStream(page2Commands, 790);
-  const stream3 = buildStream(page3Commands, 790);
-
-  const len1 = stream1.length;
-  const len2 = stream2.length;
-  const len3 = stream3.length;
-
-  const pdfSource = `%PDF-1.4
-1 0 obj
-<< /Type /Catalog /Pages 2 0 R >>
-endobj
-2 0 obj
-<< /Type /Pages /Kids [3 0 R 4 0 R 5 0 R] /Count 3 >>
-endobj
-3 0 obj
-<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 6 0 R /F2 7 0 R >> >> /Contents 8 0 R >>
-endobj
-4 0 obj
-<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 6 0 R /F2 7 0 R >> >> /Contents 9 0 R >>
-endobj
-5 0 obj
-<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 6 0 R /F2 7 0 R >> >> /Contents 10 0 R >>
-endobj
-6 0 obj
-<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>
-endobj
-7 0 obj
-<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
-endobj
-8 0 obj
-<< /Length ${len1} >>
-stream
-${stream1}
-endstream
-endobj
-9 0 obj
-<< /Length ${len2} >>
-stream
-${stream2}
-endstream
-endobj
-10 0 obj
-<< /Length ${len3} >>
-stream
-${stream3}
-endstream
-endobj
-xref
-0 11
-0000000000 65535 f 
-0000000009 00000 n 
-0000000058 00000 n 
-0000000127 00000 n 
-0000000256 00000 n 
-0000000385 00000 n 
-0000000514 00000 n 
-0000000595 00000 n 
-0000000671 00000 n 
-0000000800 00000 n 
-0000000929 00000 n 
-trailer
-<< /Size 11 /Root 1 0 R >>
-startxref
-${1200 + len1 + len2 + len3}
-%%EOF`;
-
-  const blob = new Blob([pdfSource], { type: "application/pdf" });
-  const url = URL.createObjectURL(blob);
-  return { blob, url, filename };
-}
 
 // Inline editable document field components for interactive live editing on the document sheets
 const DocInput: React.FC<{
@@ -743,7 +315,7 @@ export function OfferModule({
         email: d.candidateEmail,
         jobTitle: d.jobTitle,
         stage: "OFFER_DRAFT_READY",
-        message: `Offer Letter automatically prepared for ${d.candidateName} (${d.jobTitle}) — ready for HR approval.`,
+        message: `Offer Letter automatically prepared for ${d.candidateName} (${d.jobTitle}) Ã¢â‚¬â€ ready for HR approval.`,
         timestamp: new Date().toISOString(),
         read: false,
       }));
@@ -761,7 +333,7 @@ export function OfferModule({
       const sig = { name: file.name, dataUrl, uploadedAt: new Date().toLocaleString() };
       setUploadedSignature(sig);
       localStorage.setItem("bh_offer_esignature", JSON.stringify(sig));
-      setNotice(`✓ E-Signature "${file.name}" uploaded and attached to offer letters.`);
+      setNotice(`Ã¢Å“â€œ E-Signature "${file.name}" uploaded and attached to offer letters.`);
       setTimeout(() => setNotice(""), 4000);
     };
     reader.readAsDataURL(file);
@@ -824,7 +396,7 @@ export function OfferModule({
           rawText: content,
         }),
       }).catch(() => undefined);
-      setNotice(`✓ Offer Letter "${file.name}" (${pages.length} page${pages.length > 1 ? "s" : ""}) read and stored in memory.`);
+      setNotice(`Ã¢Å“â€œ Offer Letter "${file.name}" (${pages.length} page${pages.length > 1 ? "s" : ""}) read and stored in memory.`);
       setTimeout(() => setNotice(""), 4500);
     } catch {
       setNotice("Could not read file. Please upload a .pdf, .txt, .html, or .md offer letter.");
@@ -917,7 +489,7 @@ export function OfferModule({
     setOffers(updated);
     localStorage.setItem("bh_offers_list", JSON.stringify(updated));
     localStorage.setItem(`bh_offer_${activeOffer.candidateId}`, JSON.stringify(activeOffer));
-    setNotice("✓ Offer letter draft saved successfully!");
+    setNotice("Ã¢Å“â€œ Offer letter draft saved successfully!");
     setEditorMode("PREVIEW");
     setTimeout(() => setNotice(""), 3000);
   };
@@ -971,7 +543,7 @@ export function OfferModule({
         tenantSlug: tenant.slug,
         attachmentName: filename,
         attachmentBase64,
-        customHeading: `Congratulations — Your Offer from ${tenant.name || "Talentra AI"}`,
+        customHeading: `Congratulations Ã¢â‚¬â€ Your Offer from ${tenant.name || "Talentra AI"}`,
         customBody: `Dear ${approvedOffer.candidateName},\n\nCongratulations! We are thrilled to offer you the position of ${approvedOffer.jobTitle} at ${tenant.name || "Talentra AI"}.\n\nPlease find your official Offer Letter PDF attached to this email. You can also review and accept your offer in the Talentra AI Candidate Portal.`,
       });
 
@@ -985,11 +557,11 @@ export function OfferModule({
       setTimeout(() => URL.revokeObjectURL(url), 60000);
 
       setActiveOffer(approvedOffer);
-      setNotice(`✓ Offer Letter approved and officially emailed to ${approvedOffer.candidateEmail}!`);
+      setNotice(`Ã¢Å“â€œ Offer Letter approved and officially emailed to ${approvedOffer.candidateEmail}!`);
       setTimeout(() => setNotice(""), 5000);
     } catch (err) {
       console.error(err);
-      setNotice("✓ Offer approved and updated in candidate portal.");
+      setNotice("Ã¢Å“â€œ Offer approved and updated in candidate portal.");
       setTimeout(() => setNotice(""), 4000);
     } finally {
       setIsSending(false);
@@ -1032,7 +604,7 @@ export function OfferModule({
       localStorage.setItem("bh_admin_applications", JSON.stringify(updatedApps));
     }
 
-    setNotice("✓ Offer marked as ACCEPTED! Candidate ready for Onboarding.");
+    setNotice("Ã¢Å“â€œ Offer marked as ACCEPTED! Candidate ready for Onboarding.");
     setTimeout(() => setNotice(""), 3500);
   };
 
@@ -1053,7 +625,7 @@ export function OfferModule({
     <div className="space-y-6">
       {!activeOffer ? (
         <>
-          {/* ── CLEAN HEADER ── */}
+          {/* Ã¢â€â‚¬Ã¢â€â‚¬ CLEAN HEADER Ã¢â€â‚¬Ã¢â€â‚¬ */}
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <h1 className="text-2xl font-bold tracking-tight text-ink md:text-[28px]">Offers</h1>
@@ -1072,7 +644,7 @@ export function OfferModule({
             </div>
           </div>
 
-          {/* ── OFFER LETTER TEMPLATE & E-SIGNATURE UPLOAD ── */}
+          {/* Ã¢â€â‚¬Ã¢â€â‚¬ OFFER LETTER TEMPLATE & E-SIGNATURE UPLOAD Ã¢â€â‚¬Ã¢â€â‚¬ */}
           <Card className="p-5 space-y-3 border-line bg-white">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div>
@@ -1150,7 +722,7 @@ export function OfferModule({
             )}
           </Card>
 
-          {/* ── OFFER LETTER CANDIDATES LIST ── */}
+          {/* Ã¢â€â‚¬Ã¢â€â‚¬ OFFER LETTER CANDIDATES LIST Ã¢â€â‚¬Ã¢â€â‚¬ */}
           <Card className="p-5 space-y-4 border-line">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div>
@@ -1253,7 +825,7 @@ export function OfferModule({
 
                             <td className="py-3 px-3">
                               <span className="font-semibold text-ink text-xs">
-                                {existingOffer ? `S$ ${existingOffer.annualCtc}` : "—"}
+                                {existingOffer ? `S$ ${existingOffer.annualCtc}` : "Ã¢â‚¬â€"}
                               </span>
                             </td>
 
@@ -1264,11 +836,11 @@ export function OfferModule({
                                 </span>
                               ) : isPending ? (
                                 <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 text-amber-800 px-2.5 py-0.5 text-[10px] font-bold border border-amber-300">
-                                  <Clock size={11} /> Sent • Awaiting Sign
+                                  <Clock size={11} /> Sent Ã¢â‚¬Â¢ Awaiting Sign
                                 </span>
                               ) : isDraft ? (
                                 <span className="inline-flex items-center gap-1 rounded-full bg-blue-100 text-blue-800 px-2.5 py-0.5 text-[10px] font-bold border border-blue-300">
-                                  Drafted • Ready for Approval
+                                  Drafted Ã¢â‚¬Â¢ Ready for Approval
                                 </span>
                               ) : (
                                 <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 text-slate-700 px-2.5 py-0.5 text-[10px] font-semibold">
@@ -1328,7 +900,7 @@ export function OfferModule({
                                     onClick={() => onNavigateToOnboarding(existingOffer.candidateId)}
                                     className="text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white"
                                   >
-                                    Onboarding →
+                                    Onboarding Ã¢â€ â€™
                                   </Button>
                                 )}
                               </div>
@@ -1360,10 +932,10 @@ export function OfferModule({
                 </svg>
               </button>
               <h1 className="text-2xl font-bold tracking-tight text-ink">
-                Formal Offer Letter — {activeOffer.candidateName}
+                Formal Offer Letter Ã¢â‚¬â€ {activeOffer.candidateName}
               </h1>
               <p className="text-xs text-ink-muted">
-                {activeOffer.jobTitle} • Ref: {activeOffer.referenceNo}
+                {activeOffer.jobTitle} Ã¢â‚¬Â¢ Ref: {activeOffer.referenceNo}
               </p>
             </div>
             {notice && (
@@ -1380,12 +952,12 @@ export function OfferModule({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <span className="text-xs font-bold text-indigo-950">
-                      Uploaded Offer Letter Preview ({uploadedTemplate?.name || "Uploaded Document"} •{" "}
+                      Uploaded Offer Letter Preview ({uploadedTemplate?.name || "Uploaded Document"} Ã¢â‚¬Â¢{" "}
                       {activeOffer.filledPages?.length || uploadedTemplate?.pageCount || 1} Page
                       {(activeOffer.filledPages?.length || uploadedTemplate?.pageCount || 1) > 1 ? "s" : ""})
                     </span>
                     <p className="text-[11px] text-indigo-900/80">
-                      Exact uploaded pages preserved — only candidate details and CTC calculations are updated.
+                      Exact uploaded pages preserved Ã¢â‚¬â€ only candidate details and CTC calculations are updated.
                     </p>
                   </div>
                   <Button
@@ -1448,13 +1020,13 @@ export function OfferModule({
               </div>
             </div>
 
-            {/* ── EDIT MODE: WORD RICH TEXT EDITOR + DETAILS ── */}
+            {/* Ã¢â€â‚¬Ã¢â€â‚¬ EDIT MODE: WORD RICH TEXT EDITOR + DETAILS Ã¢â€â‚¬Ã¢â€â‚¬ */}
             {editorMode === "EDIT" && (
               <div className="max-h-[65vh] overflow-y-auto space-y-4 p-1">
                 <Card className="p-4 space-y-3 border-line">
                   <WordRichTextEditor
                     docKey={activeOffer.id}
-                    title={`Offer Letter — ${activeOffer.candidateName}`}
+                    title={`Offer Letter Ã¢â‚¬â€ ${activeOffer.candidateName}`}
                     value={
                       activeOffer.filledTemplateText ||
                       `<p>Dear <strong>${activeOffer.candidateName}</strong>,</p><p>We are delighted to offer you the position of <strong>${activeOffer.jobTitle}</strong> in the ${activeOffer.department} department at <strong>${activeOffer.companyName}</strong>.</p><p><strong>Annual CTC:</strong> S$${activeOffer.annualCtc} (${activeOffer.ctcInWords})<br/><strong>Joining Date:</strong> ${activeOffer.joiningDate}<br/><strong>Location:</strong> ${activeOffer.workLocation}</p>`
@@ -1718,15 +1290,15 @@ export function OfferModule({
               </div>
             )}
 
-            {/* ── PREVIEW MODE: DOCUMENT SHEETS (FULL WIDTH) ── */}
+            {/* Ã¢â€â‚¬Ã¢â€â‚¬ PREVIEW MODE: DOCUMENT SHEETS (FULL WIDTH) Ã¢â€â‚¬Ã¢â€â‚¬ */}
             {editorMode === "PREVIEW" && (
               <div className="max-h-[68vh] overflow-y-auto space-y-6 rounded-xl">
-                {/* ── PAGE 1 SHEET ── */}
+                {/* Ã¢â€â‚¬Ã¢â€â‚¬ PAGE 1 SHEET Ã¢â€â‚¬Ã¢â€â‚¬ */}
                 {(previewTab === "ALL" || previewTab === "PAGE_1") && (
                   <div className="w-full rounded-xl border border-line bg-white shadow-sm p-8 sm:p-10 text-slate-800 space-y-4 font-sans text-xs">
                     {/* Page Header */}
                     <div className="flex items-center justify-between text-[10px] text-slate-400 border-b border-slate-100 pb-2">
-                      <span className="font-semibold uppercase tracking-wider">{activeOffer.companyName} • OFFICIAL EMPLOYMENT OFFER</span>
+                      <span className="font-semibold uppercase tracking-wider">{activeOffer.companyName} Ã¢â‚¬Â¢ OFFICIAL EMPLOYMENT OFFER</span>
                     </div>
 
                     <div className="space-y-1">
@@ -1815,7 +1387,7 @@ export function OfferModule({
                     </div>
 
                     <div className="pt-1 flex items-center gap-1.5 flex-wrap">
-                      <span className="font-bold text-slate-900 text-xs">Subject: Offer of Employment –</span>
+                      <span className="font-bold text-slate-900 text-xs">Subject: Offer of Employment Ã¢â‚¬â€œ</span>
                       <DocInput
                         value={activeOffer.jobTitle}
                         onChange={(val) => setActiveOffer({ ...activeOffer, jobTitle: val })}
@@ -1976,12 +1548,12 @@ export function OfferModule({
                   </div>
                 )}
 
-                {/* ── PAGE 2 SHEET ── */}
+                {/* Ã¢â€â‚¬Ã¢â€â‚¬ PAGE 2 SHEET Ã¢â€â‚¬Ã¢â€â‚¬ */}
                 {(previewTab === "ALL" || previewTab === "PAGE_2") && (
                   <div className="w-full rounded-xl border border-line bg-white shadow-sm p-8 sm:p-10 text-slate-800 space-y-4 font-sans text-xs">
                     {/* Page Header */}
                     <div className="flex items-center justify-between text-[10px] text-slate-400 border-b border-slate-100 pb-2">
-                      <span className="font-semibold uppercase tracking-wider">{activeOffer.companyName} • TERMS & CONDITIONS</span>
+                      <span className="font-semibold uppercase tracking-wider">{activeOffer.companyName} Ã¢â‚¬Â¢ TERMS & CONDITIONS</span>
                     </div>
 
                     <div className="text-center py-1">
@@ -2083,12 +1655,12 @@ export function OfferModule({
                   </div>
                 )}
 
-                {/* ── PAGE 3 SHEET ── */}
+                {/* Ã¢â€â‚¬Ã¢â€â‚¬ PAGE 3 SHEET Ã¢â€â‚¬Ã¢â€â‚¬ */}
                 {(previewTab === "ALL" || previewTab === "PAGE_3") && (
                   <div className="w-full rounded-xl border border-line bg-white shadow-sm p-8 sm:p-10 text-slate-800 space-y-4 font-sans text-xs">
                     {/* Page Header */}
                     <div className="flex items-center justify-between text-[10px] text-slate-400 border-b border-slate-100 pb-2">
-                      <span className="font-semibold uppercase tracking-wider">{activeOffer.companyName} • OFFER CONFIRMATION</span>
+                      <span className="font-semibold uppercase tracking-wider">{activeOffer.companyName} Ã¢â‚¬Â¢ OFFER CONFIRMATION</span>
                     </div>
 
                     <div className="text-center py-1">
@@ -2208,7 +1780,7 @@ export function OfferModule({
 
                     {/* Footer */}
                     <div className="text-center text-[10px] text-slate-500 space-y-0.5">
-                      <p className="font-bold text-slate-700">{activeOffer.companyName} • {activeOffer.companyAddress}</p>
+                      <p className="font-bold text-slate-700">{activeOffer.companyName} Ã¢â‚¬Â¢ {activeOffer.companyAddress}</p>
                       <p>{activeOffer.companyEmail} | {activeOffer.companyWebsite}</p>
                       <p className="italic text-slate-400 pt-1">
                         *This offer letter is confidential and intended solely for the candidate named above.*
@@ -2219,7 +1791,7 @@ export function OfferModule({
               </div>
             )}
 
-            {/* ── FOOTER ACTIONS ── */}
+            {/* Ã¢â€â‚¬Ã¢â€â‚¬ FOOTER ACTIONS Ã¢â€â‚¬Ã¢â€â‚¬ */}
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-t border-line pt-3">
               <div className="flex items-center gap-2">
                 <Button variant="primary" onClick={handleSaveDraft} className="text-xs font-semibold">

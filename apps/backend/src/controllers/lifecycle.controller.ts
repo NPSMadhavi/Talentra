@@ -1,5 +1,12 @@
+import mammoth from "mammoth";
+import { getDocumentProxy } from "unpdf";
 import { prisma, type Prisma } from "@verity/db";
-import { ACCEPTED_DOCUMENT_MIME } from "@verity/shared";
+import {
+  ACCEPTED_DOCUMENT_MIME,
+  buildExecutiveOfferPdfBytes,
+  resolveOfferDate,
+  titleCaseLocation,
+} from "@verity/shared";
 import { ah, HttpError, notFound } from "../utils/errors.js";
 import { tenantOf } from "../utils/request.js";
 
@@ -167,10 +174,32 @@ export const uploadOfferTemplate = ah(async (req, res) => {
 
   let rawText = typeof req.body?.rawText === "string" ? req.body.rawText : "";
   if (!rawText && file?.buffer) {
-    // Extract readable ASCII/UTF-8 text from uploaded .txt/.docx/.pdf buffer
-    const utf8 = file.buffer.toString("utf8");
-    const printable = utf8.replace(/[^\x20-\x7E\r\n\t]/g, " ").replace(/\s{3,}/g, "\n").trim();
-    rawText = printable.length >= 40 ? printable : defaultOfferTemplateText();
+    const lowerName = fileName.toLowerCase();
+    try {
+      if (lowerName.endsWith(".docx")) {
+        const res = await mammoth.extractRawText({ buffer: file.buffer });
+        rawText = (res.value || "").replace(/\r\n/g, "\n").trim();
+      } else if (lowerName.endsWith(".pdf") || file.mimetype === "application/pdf") {
+        const doc = await getDocumentProxy(new Uint8Array(file.buffer));
+        const pageTexts: string[] = [];
+        for (let p = 1; p <= doc.numPages; p++) {
+          const page = await doc.getPage(p);
+          const content = await page.getTextContent();
+          const lines = (content.items as Array<{ str?: string; hasEOL?: boolean }>)
+            .map((it) => `${it.str || ""}${it.hasEOL ? "\n" : " "}`)
+            .join("");
+          pageTexts.push(lines.trim());
+        }
+        rawText = pageTexts.filter(Boolean).join("\n\n").trim();
+      } else {
+        rawText = file.buffer.toString("utf8").replace(/\r\n/g, "\n").trim();
+      }
+    } catch {
+      rawText = "";
+    }
+    if (rawText.length < 40) {
+      rawText = defaultOfferTemplateText();
+    }
   }
   if (!rawText.trim()) {
     rawText = defaultOfferTemplateText();
@@ -288,6 +317,57 @@ export const generateOfferForCandidate = ah(async (req, res) => {
   });
 
   res.json({ ok: true, offer });
+});
+
+export const downloadOfferPdf = ah(async (req, res) => {
+  const tenant = tenantOf(req);
+  const offerId = String(req.params.offerId || "");
+  const offer = await prisma.offer.findFirst({
+    where: { id: offerId, application: { tenantId: tenant.id } },
+    include: {
+      application: {
+        include: {
+          user: true,
+          candidate: true,
+          job: true,
+        },
+      },
+    },
+  });
+  if (!offer) throw notFound("offer");
+
+  const app = offer.application;
+  const candidateName =
+    app.user.displayName ||
+    [app.candidate?.firstName, app.candidate?.lastName].filter(Boolean).join(" ") ||
+    app.user.email;
+  const loc = titleCaseLocation(app.job.location || app.candidate?.city || "Headquarters");
+  const addr = titleCaseLocation(app.candidate?.city || app.job.location || "Headquarters");
+
+  const pdfBytes = buildExecutiveOfferPdfBytes({
+    companyName: tenant.name || "Talentra AI",
+    companyEmail: tenant.supportEmail || undefined,
+    referenceNo: app.reference,
+    offerDate: resolveOfferDate(offer.updatedAt.toISOString(), 0),
+    offerExpiryDate: resolveOfferDate(offer.respondBy?.toISOString(), 7),
+    joiningDate: resolveOfferDate(undefined, 21),
+    candidateName,
+    candidateEmail: app.user.email,
+    candidateAddress: addr,
+    roleTitle: app.job.title,
+    department: app.job.department || "Engineering",
+    employmentType: app.job.employmentType || "Full-Time Permanent",
+    workLocation: loc,
+    annualCtc: offer.annualCtc || 0,
+    bodyText: offer.generatedText || undefined,
+    acceptedSignature: offer.signatureName || undefined,
+    acceptedAt: offer.respondedAt?.toISOString() || undefined,
+  });
+
+  const safeName = candidateName.replace(/[^a-zA-Z0-9_-]+/g, "_") || "Candidate";
+  res.setHeader("Content-Type", "application/pdf");
+  res.setHeader("Content-Disposition", `attachment; filename="${safeName}_Offer_Letter.pdf"`);
+  res.send(Buffer.from(pdfBytes));
 });
 
 /**
