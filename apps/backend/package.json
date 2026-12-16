@@ -9,7 +9,8 @@
     "start": "node --env-file=../../.env dist/index.js",
     "start:production": "node dist/index.js",
     "typecheck": "tsc --noEmit",
-    "tenant:create": "tsx --env-file=../../.env src/scripts/create-tenant.ts"
+    "tenant:create": "tsx --env-file=../../.env src/scripts/create-tenant.ts",
+    "db:repair-urls": "tsx --env-file=../../.env src/scripts/repair-company-urls.ts"
   },
   "dependencies": {
     "@prisma/client": "6.19.3",

@@ -949,31 +949,6 @@ export function SuperAdminPage() {
               <RefreshCw className={`w-3.5 h-3.5 ${loadingData ? "animate-spin" : ""}`} />
               Refresh
             </button>
-            {activeTab === "super-admins" ? (
-              <button
-                type="button"
-                onClick={() => {
-                  setAddSaError(null);
-                  setShowAddSuperAdminModal(true);
-                }}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#007EA7] hover:bg-[#0B1B48] text-white text-xs font-semibold shadow-xs transition"
-              >
-                <UserPlus className="w-3.5 h-3.5" />
-                Add Super Admin
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => {
-                  setCreateCompanyError(null);
-                  setShowCreateCompanyModal(true);
-                }}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#007EA7] hover:bg-[#0B1B48] text-white text-xs font-semibold shadow-xs transition"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                Create Company &amp; Admin
-              </button>
-            )}
           </div>
         </header>
 

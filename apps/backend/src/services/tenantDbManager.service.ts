@@ -95,6 +95,19 @@ export function invalidateCompanyCache(slugOrId?: string) {
   companyRecordCache.delete(slugOrId.toLowerCase());
 }
 
+export async function evictCompanyClient(companyId: string): Promise<void> {
+  const tc = tenantClientPool.get(companyId);
+  if (tc) {
+    tenantClientPool.delete(companyId);
+    await tc.$disconnect().catch(() => undefined);
+  }
+  const cc = companyClientPool.get(companyId);
+  if (cc) {
+    companyClientPool.delete(companyId);
+    await cc.$disconnect().catch(() => undefined);
+  }
+}
+
 export async function resolveDefaultActiveCompany(): Promise<Company | null> {
   const hit = companyRecordCache.get("__default__");
   if (hit && Date.now() - hit.at < RECORD_TTL_MS) return hit.company;
@@ -206,6 +219,40 @@ export async function disconnectAllTenantClients(): Promise<void> {
   await Promise.allSettled(disconnects);
 }
 
+export async function repairCompanyDatabaseUrl(
+  company: Company,
+): Promise<{ company: Company; dbName: string; latencyMs: number }> {
+  const expectedDbName = (company.dbName || deriveCompanyDbName(company.slug)).replace(/^\/+/, "");
+  const dbUrl = deriveDbUrlForName(expectedDbName);
+
+  const startedAt = Date.now();
+  const testClient = new PrismaClient({
+    datasources: { db: { url: dbUrl } },
+    log: ["error"],
+  });
+  try {
+    await testClient.$queryRawUnsafe("SELECT 1");
+  } finally {
+    await testClient.$disconnect().catch(() => undefined);
+  }
+  const latencyMs = Date.now() - startedAt;
+
+  const updated = await masterPrisma.company.update({
+    where: { id: company.id },
+    data: {
+      dbName: expectedDbName,
+      databaseUrl: encryptDbUrl(dbUrl),
+    },
+  });
+
+  invalidateCompanyCache(company.slug);
+  invalidateCompanyCache(company.id);
+  await evictCompanyClient(company.id);
+
+  logger.info({ companyId: company.id, slug: company.slug, dbName: expectedDbName, latencyMs }, "Repaired company databaseUrl");
+  return { company: updated, dbName: expectedDbName, latencyMs };
+}
+
 export async function checkCompanyDbHealth(companyId: string): Promise<{ ok: boolean; latencyMs: number; error?: string }> {
   const start = Date.now();
   try {
@@ -265,7 +312,7 @@ export async function provisionCompanyDatabase(input: {
     await pgAdmin.$disconnect();
   }
 
-  // 2. Push the full Company Prisma schema (matching Hexacheme & all controllers, including AssessmentTemplate/AssessmentQuestion)
+  // 2. Push the full Company Prisma schema (including AssessmentTemplate/AssessmentQuestion)
   const schemaPath = path.join(REPO_ROOT, "packages/db/prisma/schema.prisma");
   const prismaBin = path.join(REPO_ROOT, "node_modules/prisma/build/index.js");
   if (!fs.existsSync(schemaPath)) {

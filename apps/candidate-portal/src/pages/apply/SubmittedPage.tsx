@@ -1,16 +1,12 @@
-import { useTranslation } from "react-i18next";
-import { useParams } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
 import { useMe, useOverview } from "@/api/hooks";
-import { BrandMark } from "@/components/layout/BrandMark";
-import { Footer } from "@/components/layout/Footer";
+import { TalentraLogo } from "@/components/layout/BrandMark";
 import { useTenantCtx } from "@/components/layout/TenantContext";
-import { ButtonAnchor, ButtonLink } from "@/components/ui/Button";
 import { ErrorState, PageLoader } from "@/components/ui/feedback";
-import { Calendar, Check, Clipboard } from "@/components/ui/icons";
+import { Check } from "@/components/ui/icons";
 
 export function SubmittedPage() {
   const tenant = useTenantCtx();
-  const { t } = useTranslation();
   const { appId = "" } = useParams();
   const overview = useOverview(tenant.slug, appId);
   const me = useMe();
@@ -23,9 +19,9 @@ export function SubmittedPage() {
         const parsed = JSON.parse(local);
         o = {
           id: appId,
-          reference: parsed.reference || `APP-${appId.slice(-6)}`,
+          reference: parsed.reference || `TAL-${appId.slice(-6).toUpperCase()}`,
           stage: "SUBMITTED",
-          job: parsed.job || { title: "Software Developer", location: "Hybrid" },
+          job: parsed.job || { title: "Role", location: "Hybrid" },
           events: [],
         } as any;
       } catch {}
@@ -33,46 +29,86 @@ export function SubmittedPage() {
   }
 
   if (overview.isPending && !o) return <PageLoader />;
-  if (overview.isError && !o) return <main className="page py-16"><ErrorState error={overview.error} /></main>;
+  if (overview.isError && !o) {
+    return (
+      <main className="mx-auto max-w-[880px] px-6 py-16">
+        <ErrorState error={overview.error} />
+      </main>
+    );
+  }
   if (!o) return <PageLoader />;
-  const steps = [
-    { icon: <Check />, title: t("apply.submitted.n1Title"), body: t("apply.submitted.n1Body"), tone: "bg-info-soft text-info-ink" },
-    { icon: <Clipboard />, title: t("apply.submitted.n2Title"), body: t("apply.submitted.n2Body"), tone: "bg-warn-soft text-warn-ink" },
-    { icon: <Calendar />, title: t("apply.submitted.n3Title"), body: t("apply.submitted.n3Body"), tone: "bg-ok-soft text-ok-ink" },
-  ];
+
+  const rawRef = String(o.reference || appId.slice(-6)).toUpperCase();
+  const displayRef = rawRef.startsWith("TAL-") ? rawRef : `TAL-${rawRef.replace(/^APP-|^BRU-|^BH-/, "")}`;
+
   return (
-    <div className="flex min-h-screen flex-col">
-      <header className="border-b border-line bg-white">
-        <div className="page flex min-h-[72px] items-center"><BrandMark /></div>
-      </header>
-      <main className="mx-auto flex w-full max-w-[880px] flex-col items-center gap-7 px-6 py-16 text-center">
-        <span className="success-check flex h-[88px] w-[88px] items-center justify-center rounded-full bg-ok-soft text-ok-ink shadow-[0_0_0_12px_#F0FAF7]">
-          <Check size={44} />
-        </span>
-        <div className="flex flex-col items-center gap-3">
-          <h1 className="text-4xl">{t("apply.submitted.title")}</h1>
-          <p className="max-w-[560px] text-[17px] leading-relaxed text-ink-2">{t("apply.submitted.body", { job: o.job.title, tenant: tenant.name })}</p>
-          <p className="text-[13px] text-ink-muted">{t("apply.submitted.reference", { reference: o.reference })}{me.data ? ` · ${me.data.email}` : ""}</p>
+    <div className="min-h-screen bg-[#f5f7f9] font-sans text-[#1d2a4a]">
+      <header className="sticky top-0 z-30 border-b border-[#e3e8ef] bg-white/95 backdrop-blur-md">
+        <div className="mx-auto flex h-16 max-w-[1120px] items-center px-6">
+          <div className="flex items-center gap-2.5">
+            <TalentraLogo height={26} />
+            <span className="rounded-full bg-[#e8fbff] px-2.5 py-0.5 text-[11px] font-semibold text-[#1a77a7]">
+              Careers
+            </span>
+          </div>
         </div>
-        <section className="card flex w-full flex-col gap-6 text-left md:p-8">
-          <h2 className="text-[17px]">{t("apply.submitted.nextTitle")}</h2>
-          <div className="grid gap-4 md:grid-cols-3">
-            {steps.map((s) => (
-              <div key={s.title} className="flex flex-col gap-2.5 rounded-2xl bg-[#F7F9FC] p-4">
-                <span className={`flex h-11 w-11 items-center justify-center rounded-xl ${s.tone}`}>{s.icon}</span>
-                <p className="font-semibold">{s.title}</p>
-                <p className="text-[13px] leading-relaxed text-ink-muted">{s.body}</p>
+      </header>
+
+      <main className="mx-auto max-w-[720px] px-6 py-14">
+        <div className="rounded-[16px] border border-[#e3e8ef] bg-white px-6 py-12 text-center shadow-[0_1px_2px_rgba(15,27,61,0.04),0_8px_28px_rgba(15,27,61,0.06)] sm:px-10">
+          <span className="mx-auto mb-5 grid h-[72px] w-[72px] place-items-center rounded-full bg-[#e6f7f1] text-[#0f7a55] shadow-[0_0_0_8px_#f1fbf7]">
+            <Check size={34} />
+          </span>
+
+          <h1 className="font-display text-[26px] font-extrabold text-[#0f1b3d]">Application submitted!</h1>
+          <p className="mx-auto mt-2 max-w-[460px] text-[14.5px] text-[#5d6985]">
+            Thank you for applying for <strong className="text-[#0f1b3d]">{o.job.title}</strong> at {tenant.name || "Talentra AI"}.
+            {me.data?.email ? ` We sent a confirmation to ${me.data.email}.` : ""}
+          </p>
+
+          <div className="mt-5 inline-block rounded-[10px] bg-[#f1f4f8] px-4 py-2 text-[13px] font-semibold text-[#0f1b3d]">
+            Reference: <span className="font-mono text-[#1a77a7]">{displayRef}</span>
+          </div>
+
+          <div className="mx-auto mt-8 max-w-[460px] text-left">
+            {[
+              { n: "1", title: "AI Screening Review", body: "Your resume and screening answers are automatically evaluated against the role." },
+              { n: "2", title: "Assessment & Interviews", body: "Shortlisted candidates receive next-step assessment invites right in the portal." },
+              { n: "3", title: "Offer & Onboarding", body: "Track updates, offers, and onboarding milestones in one place." },
+            ].map((s, idx, arr) => (
+              <div key={s.n} className="relative flex gap-3.5 pb-5 last:pb-0">
+                {idx < arr.length - 1 && (
+                  <span aria-hidden className="absolute bottom-0 left-[13px] top-7 w-[2px] bg-[#e3e8ef]" />
+                )}
+                <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-[#eaf4f9] text-[12px] font-bold text-[#146592]">
+                  {s.n}
+                </span>
+                <div>
+                  <strong className="block text-[14px] text-[#0f1b3d]">{s.title}</strong>
+                  <span className="text-[13px] text-[#5d6985]">{s.body}</span>
+                </div>
               </div>
             ))}
           </div>
-          <div className="flex flex-wrap items-center gap-3 border-t border-line-soft pt-5">
-            <p className="min-w-[260px] flex-1 text-sm leading-relaxed text-ink-2">{t("apply.submitted.emailNote")}</p>
-            {tenant.careersUrl && <ButtonAnchor href={tenant.careersUrl} variant="ghost" size="lg">{t("apply.submitted.backToCareers")}</ButtonAnchor>}
-            <ButtonLink to={`/${tenant.slug}/applications/${o.id}`} size="lg">{t("apply.submitted.track")}</ButtonLink>
+
+          <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
+            {tenant.careersUrl && (
+              <a
+                href={tenant.careersUrl}
+                className="rounded-[12px] border border-[#d3dae5] bg-white px-5 py-2.5 text-[14px] font-semibold text-[#0f1b3d] no-underline transition hover:border-[#1a77a7] hover:text-[#1a77a7]"
+              >
+                Back to careers
+              </a>
+            )}
+            <Link
+              to={`/${tenant.slug}/applications/${o.id}`}
+              className="rounded-[12px] bg-[#1a77a7] px-6 py-2.5 text-[14px] font-semibold text-white no-underline shadow-[0_6px_16px_rgba(26,119,167,0.28)] transition hover:bg-[#146592]"
+            >
+              Track application →
+            </Link>
           </div>
-        </section>
+        </div>
       </main>
-      <Footer />
     </div>
   );
 }

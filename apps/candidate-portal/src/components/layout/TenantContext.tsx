@@ -50,7 +50,7 @@ export function TenantLayout() {
 
   if (q.isPending) return <PageLoader />;
   if (q.isError) {
-    if (slug === "talentra" || slug === "brutallyhired" || slug === "hexacheme" || !slug) {
+    if (slug === "talentra" || slug === "brutallyhired" || !slug) {
       return (
         <TenantCtx.Provider value={DEFAULT_TENANT}>
           <Outlet />

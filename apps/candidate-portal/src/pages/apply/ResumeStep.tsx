@@ -12,7 +12,7 @@ import { Button, ButtonLink } from "@/components/ui/Button";
 import { CheckRow, Pill } from "@/components/ui/Card";
 import { InlineError, Notice, Spinner } from "@/components/ui/feedback";
 import { Field, Input, Textarea } from "@/components/ui/form";
-import { Check, File as FileIcon, Sparkle } from "@/components/ui/icons";
+import { Check, File as FileIcon, Sparkle, Trash } from "@/components/ui/icons";
 import { FileDrop, TagInput } from "@/components/ui/misc";
 import { useFormat } from "@/lib/format";
 import { useApply } from "./ApplyLayout";
@@ -191,14 +191,33 @@ export function ResumeStep() {
   const navigate = useNavigate();
   const me = useMe();
   const { draft, nextPath, pathFor } = useApply();
+  const updateDraft = useUpdateDraft(tenant.slug, draft.id);
   const upload = useUploadResume(tenant.slug, draft.id);
   const saveSummary = useSaveResumeSummary(tenant.slug, draft.id);
-  const [editing, setEditing] = useState(false);
+  const [removedLocal, setRemovedLocal] = useState(false);
   const [localSummary, setLocalSummary] = useState<ResumeSummary | null>(null);
   const replaceInput = useRef<HTMLInputElement>(null);
   const status = draft.resumeReadStatus;
 
+  const handleRemoveResume = () => {
+    setRemovedLocal(true);
+    setLocalSummary(null);
+    try {
+      const local = localStorage.getItem(`bh_draft_${draft.id}`);
+      if (local) {
+        const parsed = JSON.parse(local);
+        delete parsed.resume;
+        delete parsed.resumeSummary;
+        delete parsed.resumeDataUrl;
+        parsed.resumeReadStatus = "UNAVAILABLE";
+        localStorage.setItem(`bh_draft_${draft.id}`, JSON.stringify(parsed));
+      }
+    } catch {}
+    void updateDraft.mutateAsync({ resumeId: null } as any).catch(() => undefined);
+  };
+
   const parseAndSaveClientSummary = async (file: File) => {
+    setRemovedLocal(false);
     const extracted = await extractResumeSummaryFromFile(file);
     setLocalSummary(extracted);
     try {
@@ -229,21 +248,33 @@ export function ResumeStep() {
   }, [draft.resumeSummary, draft.resumeReadStatus, draft.resume, draft.id]);
 
   return (
-    <>
-      <section className="card flex flex-col gap-5 md:p-8" aria-labelledby="cv-h">
+    <div>
+      <div className="p-6 sm:p-8 flex flex-col gap-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 id="cv-h" className="text-[22px]">{t("apply.resume.cvTitle")}</h2>
+          <div>
+            <h2 id="cv-h" className="font-display text-[22px] font-bold text-[#0f1b3d]">Resume</h2>
+            <p className="mt-1 text-[14px] text-[#5d6985]">Upload your latest resume (PDF, DOC, DOCX, or TXT up to 5 MB).</p>
+          </div>
           <Pill tone="blue">{t("common.required")}</Pill>
         </div>
-        {draft.resume ? (
-          <div className="flex flex-wrap items-center gap-3.5 rounded-2xl border border-line px-4 py-3.5">
-            <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#FDECEC] text-[#B42318]"><FileIcon /></span>
+        {draft.resume && !removedLocal ? (
+          <div className="flex flex-wrap items-center gap-3.5 rounded-[14px] border border-[#bfe8d8] bg-[#e6f7f1] px-4 py-3.5">
+            <span className="flex h-11 w-11 items-center justify-center rounded-[12px] border border-[#bfe8d8] bg-white text-[#0f7a55]"><FileIcon /></span>
             <div className="min-w-0 flex-1">
-              <p className="truncate text-[15px] font-semibold">{draft.resume.name}</p>
-              <p className="text-[13px] text-ink-muted">{f.fileSize(draft.resume.sizeBytes)} · {t("apply.resume.uploaded", { date: f.relative(draft.resume.createdAt) })}</p>
+              <p className="truncate text-[14.5px] font-semibold text-[#0f1b3d]">{draft.resume.name}</p>
+              <p className="text-[12.5px] text-[#0f7a55]">{f.fileSize(draft.resume.sizeBytes)} · Uploaded</p>
             </div>
             {status === "READING" && <Pill tone="blue"><Spinner size={12} />{t("apply.resume.reading")}</Pill>}
-            <Button variant="text" loading={upload.isPending} onClick={() => replaceInput.current?.click()}>{t("common.replace")}</Button>
+            <Button variant="ghost" loading={upload.isPending} onClick={() => replaceInput.current?.click()}>{t("common.replace")}</Button>
+            <button
+              type="button"
+              onClick={handleRemoveResume}
+              title="Remove resume"
+              aria-label="Remove resume"
+              className="grid h-10 w-10 place-items-center rounded-[10px] border border-[#d3dae5] bg-white text-[#5d6985] transition hover:border-[#c2362f] hover:text-[#c2362f]"
+            >
+              <Trash size={16} />
+            </button>
             <input
               ref={replaceInput}
               type="file"
@@ -359,19 +390,14 @@ export function ResumeStep() {
         )}
         <InlineError error={upload.error} />
 
-        {draft.resume && (status === "READ" || Boolean(localSummary)) && (draft.resumeSummary || localSummary) && (
+        {draft.resume && !removedLocal && (status === "READ" || Boolean(localSummary)) && (draft.resumeSummary || localSummary) && (
           <div className="flex flex-col gap-1 rounded-2xl border border-[#DCE5FF] bg-[#F5F8FF] px-5 py-5">
             <div className="flex items-center gap-2.5">
               <Sparkle size={18} className="text-info-ink" />
               <p className="flex-1 font-semibold text-info-ink">{t("apply.resume.readTitle")}</p>
-              {!editing && <Button variant="text" onClick={() => setEditing(true)}>{t("common.edit")}</Button>}
             </div>
-            <p className="mb-2 text-[13px] text-ink-2">{t("apply.resume.readBody")}</p>
-            {editing ? (
-              <SummaryEditor initial={draft.resumeSummary ?? localSummary} onSaved={() => setEditing(false)} />
-            ) : (
-              <SummaryView s={(draft.resumeSummary ?? localSummary)!} />
-            )}
+            <p className="mb-2 text-[13px] text-ink-2">The hiring team sees this summary next to your resume.</p>
+            <SummaryView s={(draft.resumeSummary ?? localSummary)!} />
           </div>
         )}
         {draft.resume && status === "UNAVAILABLE" && !localSummary && (
@@ -383,24 +409,32 @@ export function ResumeStep() {
             <SummaryEditor initial={draft.resumeSummary ?? localSummary} onSaved={() => undefined} />
           </div>
         )}
-      </section>
 
-      <CoverLetter />
+        <div className="h-px bg-[#e3e8ef]" />
+        <CoverLetter />
 
-      <section className="card flex flex-col gap-3.5">
-        <h2 className="text-[17px]">{t("apply.resume.howUsed")}</h2>
-        <CheckRow icon={<Check size={15} />}>{t("apply.resume.used1")}</CheckRow>
-        <CheckRow icon={<Check size={15} />}>{t("apply.resume.used2")}</CheckRow>
-        <CheckRow icon={<Check size={15} />}>{t("apply.resume.used3")}</CheckRow>
-      </section>
-
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <ButtonLink to={pathFor("details")} variant="ghost" size="lg">{t("common.back")}</ButtonLink>
-        <div className="flex items-center gap-3">
-          {!draft.resume && <span className="text-[13px] text-ink-muted">{t("apply.resume.required")}</span>}
-          <Button size="lg" disabled={!draft.resume || status === "READING"} onClick={() => navigate(nextPath("resume"))}>{t("apply.resume.next")}</Button>
+        <div className="rounded-[12px] border border-[#e3e8ef] bg-[#fbfcfd] p-4 flex flex-col gap-2.5">
+          <h3 className="text-[14px] font-bold text-[#0f1b3d]">{t("apply.resume.howUsed")}</h3>
+          <CheckRow icon={<Check size={14} />}>{t("apply.resume.used1")}</CheckRow>
+          <CheckRow icon={<Check size={14} />}>{t("apply.resume.used2")}</CheckRow>
+          <CheckRow icon={<Check size={14} />}>{t("apply.resume.used3")}</CheckRow>
         </div>
       </div>
-    </>
+
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#e3e8ef] bg-[#fbfcfd] px-6 py-4 sm:px-8">
+        <ButtonLink to={pathFor("details")} variant="ghost" size="lg">← Back</ButtonLink>
+        <div className="flex items-center gap-3">
+          {(!draft.resume || removedLocal) && <span className="text-[13px] text-[#5d6985]">Upload a resume to continue</span>}
+          <button
+            type="button"
+            disabled={!draft.resume || removedLocal || status === "READING"}
+            onClick={() => navigate(nextPath("resume"))}
+            className="inline-flex items-center justify-center gap-2 rounded-[12px] bg-[#1a77a7] px-5 py-2.5 text-[14px] font-semibold text-white shadow-[0_6px_16px_rgba(26,119,167,0.28)] transition hover:bg-[#146592] disabled:cursor-not-allowed disabled:bg-[#a9c9da] disabled:shadow-none"
+          >
+            {draft.job.questions.length > 0 ? "Continue to Screening →" : "Continue to Review →"}
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }
