@@ -152,10 +152,10 @@ export function SignInPage() {
           <div className="flex flex-col items-center text-center space-y-3">
             {tenant.careersUrl ? (
               <a href={tenant.careersUrl} className="no-underline">
-                <BrandMark />
+                <BrandMark size={46} />
               </a>
             ) : (
-              <BrandMark />
+              <BrandMark size={46} />
             )}
             <div className="space-y-1.5 pt-1">
               <h2 id="signin-h" className="font-display text-[28px] sm:text-[30px] font-bold tracking-tight text-[#0B1F4D]">
@@ -166,12 +166,6 @@ export function SignInPage() {
               </p>
             </div>
           </div>
-
-          {forceReauth && (
-            <div className="rounded-xl border border-sky-200 bg-sky-50 px-3.5 py-2.5 text-center text-xs font-medium text-[#0B4F6C]">
-              Sign in with your candidate account to start this application.
-            </div>
-          )}
 
           {/* 6-Digit Email Code Flow */}
           <EmailCodeForm

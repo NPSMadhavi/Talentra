@@ -1,5 +1,3 @@
-import fs from "node:fs/promises";
-import path from "node:path";
 import { prisma, type Job } from "@verity/db";
 import { aiEnabled, env } from "../config/env.js";
 import { logger } from "../utils/logger.js";
@@ -27,88 +25,64 @@ export interface JobMcqBankConfig {
   questions: McqBankItem[];
 }
 
-function getMcqBankFilePath(tenantSlug: string): string {
-  const safe = tenantSlug.replace(/[^a-zA-Z0-9_-]/g, "_");
-  return path.join(env.STORAGE_DIR || "./storage", `mcq_banks_${safe}.json`);
-}
-
-async function readAllBanks(tenantSlug: string): Promise<Record<string, JobMcqBankConfig>> {
-  try {
-    const raw = await fs.readFile(getMcqBankFilePath(tenantSlug), "utf-8");
-    return JSON.parse(raw) as Record<string, JobMcqBankConfig>;
-  } catch {
-    return {};
-  }
-}
-
-async function writeAllBanks(tenantSlug: string, data: Record<string, JobMcqBankConfig>) {
-  const fp = getMcqBankFilePath(tenantSlug);
-  await fs.mkdir(path.dirname(fp), { recursive: true });
-  await fs.writeFile(fp, JSON.stringify(data, null, 2), "utf-8");
-}
-
 const BANK_META_PREFIX = "__mcq_meta__:";
 
 async function persistBankToDb(jobId: string, config: JobMcqBankConfig): Promise<void> {
-  try {
-    const job = await prisma.job.findUnique({
-      where: { id: jobId },
-      select: { id: true, tenantId: true, title: true, assessmentTemplateId: true },
-    });
-    if (!job) return;
+  const job = await prisma.job.findUnique({
+    where: { id: jobId },
+    select: { id: true, tenantId: true, title: true, assessmentTemplateId: true },
+  });
+  if (!job) return;
 
-    const metaTopic = `${BANK_META_PREFIX}${JSON.stringify({
-      curatedTargetCount: config.curatedTargetCount,
-      candidateDrawCount: config.candidateDrawCount,
-      durationMinutes: config.durationMinutes ?? 60,
-      confirmed: config.confirmed,
-      generatedAt: config.generatedAt,
-      model: config.model,
-    })}`;
+  const metaTopic = `${BANK_META_PREFIX}${JSON.stringify({
+    curatedTargetCount: config.curatedTargetCount,
+    candidateDrawCount: config.candidateDrawCount,
+    durationMinutes: config.durationMinutes ?? 60,
+    confirmed: config.confirmed,
+    generatedAt: config.generatedAt,
+    model: config.model,
+  })}`;
 
-    const questionRows = config.questions.map((q, idx) => ({
-      order: idx + 1,
-      type: "SINGLE_CHOICE" as const,
-      prompt: q.prompt,
-      options: q.options,
-      correct: [q.correctOptionIndex >= 0 ? q.correctOptionIndex : 0],
-      points: q.selected ? (q.points > 0 ? q.points : 10) : 0,
-    }));
+  const questionRows = config.questions.map((q, idx) => ({
+    order: idx + 1,
+    type: "SINGLE_CHOICE" as const,
+    prompt: q.prompt,
+    options: q.options,
+    correct: [q.correctOptionIndex >= 0 ? q.correctOptionIndex : 0],
+    points: q.selected ? (q.points > 0 ? q.points : 10) : 0,
+  }));
 
-    if (job.assessmentTemplateId) {
-      await prisma.$transaction([
-        prisma.assessmentTemplate.update({
-          where: { id: job.assessmentTemplateId },
-          data: {
-            title: `${job.title} — Round 1 MCQ Bank`,
-            durationMinutes: config.durationMinutes ?? 60,
-            topics: [job.title, metaTopic],
-          },
-        }),
-        prisma.assessmentQuestion.deleteMany({ where: { templateId: job.assessmentTemplateId } }),
-        prisma.assessmentQuestion.createMany({
-          data: questionRows.map((row) => ({ ...row, templateId: job.assessmentTemplateId! })),
-        }),
-      ]);
-    } else {
-      const created = await prisma.assessmentTemplate.create({
+  if (job.assessmentTemplateId) {
+    await prisma.$transaction([
+      prisma.assessmentTemplate.update({
+        where: { id: job.assessmentTemplateId },
         data: {
-          tenantId: job.tenantId,
           title: `${job.title} — Round 1 MCQ Bank`,
-          description: `JD-driven 100->70 MCQ bank for ${job.title}`,
           durationMinutes: config.durationMinutes ?? 60,
-          proctored: true,
           topics: [job.title, metaTopic],
-          questions: { create: questionRows },
         },
-      });
-      await prisma.job.update({
-        where: { id: job.id },
-        data: { assessmentTemplateId: created.id },
-      });
-    }
-  } catch (err) {
-    logger.warn({ err, jobId }, "Failed to persist MCQ bank to PostgreSQL");
+      }),
+      prisma.assessmentQuestion.deleteMany({ where: { templateId: job.assessmentTemplateId } }),
+      prisma.assessmentQuestion.createMany({
+        data: questionRows.map((row) => ({ ...row, templateId: job.assessmentTemplateId! })),
+      }),
+    ]);
+  } else {
+    const created = await prisma.assessmentTemplate.create({
+      data: {
+        tenantId: job.tenantId,
+        title: `${job.title} — Round 1 MCQ Bank`,
+        description: `JD-driven 100->70 MCQ bank for ${job.title}`,
+        durationMinutes: config.durationMinutes ?? 60,
+        proctored: true,
+        topics: [job.title, metaTopic],
+        questions: { create: questionRows },
+      },
+    });
+    await prisma.job.update({
+      where: { id: job.id },
+      data: { assessmentTemplateId: created.id },
+    });
   }
 }
 
@@ -216,16 +190,8 @@ Output ONLY compact JSON:
   }
 }
 
-export async function getJobMcqBank(tenantSlug: string, jobId: string): Promise<JobMcqBankConfig | null> {
-  const all = await readAllBanks(tenantSlug);
-  if (all[jobId]) return all[jobId]!;
-  const fromDb = await loadBankFromDb(jobId);
-  if (fromDb) {
-    all[jobId] = fromDb;
-    await writeAllBanks(tenantSlug, all).catch(() => undefined);
-    return fromDb;
-  }
-  return null;
+export async function getJobMcqBank(_tenantSlug: string, jobId: string): Promise<JobMcqBankConfig | null> {
+  return loadBankFromDb(jobId);
 }
 
 /**
@@ -298,14 +264,12 @@ export async function generateMcqBank100(
     questions: finalQuestions,
   };
 
-  const all = await readAllBanks(tenantSlug);
-  all[job.id] = config;
-  await Promise.all([writeAllBanks(tenantSlug, all), persistBankToDb(job.id, config)]);
-  return config;
+  await persistBankToDb(job.id, config);
+  return (await loadBankFromDb(job.id)) ?? config;
 }
 
 export async function curateJobMcqBank(
-  tenantSlug: string,
+  _tenantSlug: string,
   jobId: string,
   input: {
     selectedIds?: string[];
@@ -316,8 +280,7 @@ export async function curateJobMcqBank(
     questions?: McqBankItem[];
   },
 ): Promise<JobMcqBankConfig> {
-  const all = await readAllBanks(tenantSlug);
-  const existing = all[jobId];
+  const existing = await loadBankFromDb(jobId);
   const job = await prisma.job.findUniqueOrThrow({ where: { id: jobId } });
 
   const curatedTargetCount =
@@ -365,9 +328,8 @@ export async function curateJobMcqBank(
     model: existing?.model || "curated",
     questions: baseQuestions,
   };
-  all[jobId] = updated;
-  await Promise.all([writeAllBanks(tenantSlug, all), persistBankToDb(jobId, updated)]);
-  return updated;
+  await persistBankToDb(jobId, updated);
+  return (await loadBankFromDb(jobId)) ?? updated;
 }
 
 /**

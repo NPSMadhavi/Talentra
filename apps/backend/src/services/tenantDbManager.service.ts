@@ -186,7 +186,7 @@ export async function disconnectAllTenantClients(): Promise<void> {
 export async function checkCompanyDbHealth(companyId: string): Promise<{ ok: boolean; latencyMs: number; error?: string }> {
   const start = Date.now();
   try {
-    const { db } = await getCompanyPrisma(companyId);
+    const { db } = await getTenantDb(companyId);
     await db.$queryRawUnsafe("SELECT 1");
     return { ok: true, latencyMs: Date.now() - start };
   } catch (err: any) {
@@ -233,47 +233,71 @@ export async function provisionCompanyDatabase(input: {
     await pgAdmin.$disconnect();
   }
 
-  // 2. Push the clean Company Prisma schema onto the newly created database
-  const schemaPath = path.join(REPO_ROOT, "packages/db/prisma/company.schema.prisma");
+  // 2. Push the full Company Prisma schema (matching Hexacheme & all controllers, including AssessmentTemplate/AssessmentQuestion)
+  const schemaPath = path.join(REPO_ROOT, "packages/db/prisma/schema.prisma");
   const prismaBin = path.join(REPO_ROOT, "node_modules/prisma/build/index.js");
   await execFileAsync(process.execPath, [prismaBin, "db", "push", `--schema=${schemaPath}`, "--skip-generate", "--accept-data-loss"], {
-    env: { ...process.env, COMPANY_DATABASE_URL: companyDbUrl },
+    env: { ...process.env, DATABASE_URL: companyDbUrl },
   });
 
-  // 3. Seed the Pre-Admin (COMPANY_OWNER) & Company Settings inside the isolated Company DB
-  const companyDb = new CompanyPrismaClient({ datasources: { db: { url: companyDbUrl } } });
+  // 3. Seed the Tenant, primary Admin User, PasswordCredential & Admin record inside the isolated Company DB
+  const tenantDb = new PrismaClient({ datasources: { db: { url: companyDbUrl } } });
   try {
+    const adminEmail = input.primaryAdminEmail.trim().toLowerCase();
+    const adminName = input.primaryAdminName.trim() || `${input.name.trim()} Admin`;
     const passwordHash = await hashPassword(input.tempPassword);
-    await companyDb.admin.upsert({
-      where: { email: input.primaryAdminEmail.trim().toLowerCase() },
-      create: {
-        email: input.primaryAdminEmail.trim().toLowerCase(),
-        passwordHash,
-        fullName: input.primaryAdminName.trim() || `${input.name} Admin`,
-        role: "COMPANY_OWNER",
-        designation: "Primary Company Administrator",
-        isActive: true,
-      },
-      update: {
-        passwordHash,
-        fullName: input.primaryAdminName.trim() || `${input.name} Admin`,
-        isActive: true,
-      },
-    });
 
-    await companyDb.companySetting.upsert({
-      where: { companySlug: cleanSlug },
+    const tenant = await tenantDb.tenant.upsert({
+      where: { slug: cleanSlug },
       create: {
-        companyName: input.name.trim(),
-        companySlug: cleanSlug,
+        slug: cleanSlug,
+        name: input.name.trim(),
         brandColor: "#008EC4",
       },
       update: {
-        companyName: input.name.trim(),
+        name: input.name.trim(),
+      },
+    });
+
+    const user = await tenantDb.user.upsert({
+      where: { email: adminEmail },
+      create: {
+        email: adminEmail,
+        displayName: adminName,
+        emailVerifiedAt: new Date(),
+      },
+      update: {
+        displayName: adminName,
+        emailVerifiedAt: new Date(),
+      },
+    });
+
+    await tenantDb.passwordCredential.upsert({
+      where: { userId: user.id },
+      create: { userId: user.id, passwordHash },
+      update: { passwordHash },
+    });
+
+    await tenantDb.admin.upsert({
+      where: { userId_tenantId: { userId: user.id, tenantId: tenant.id } },
+      create: {
+        userId: user.id,
+        tenantId: tenant.id,
+        email: adminEmail,
+        displayName: adminName,
+        role: "ADMIN",
+        title: "Primary Company Administrator",
+        isActive: true,
+      },
+      update: {
+        email: adminEmail,
+        displayName: adminName,
+        role: "ADMIN",
+        isActive: true,
       },
     });
   } finally {
-    await companyDb.$disconnect();
+    await tenantDb.$disconnect();
   }
 
   // 4. Register company in Main Control Plane DB with encrypted databaseUrl
