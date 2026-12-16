@@ -6,7 +6,7 @@ import { promisify } from "node:util";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, "../../../..");
-import { CompanyPrismaClient, masterPrisma, MasterPrismaClient, type Company } from "@verity/db";
+import { CompanyPrismaClient, masterPrisma, MasterPrismaClient, PrismaClient, type Company } from "@verity/db";
 import { env } from "../config/env.js";
 import { hashPassword } from "./password.service.js";
 import { HttpError } from "../utils/errors.js";
@@ -70,7 +70,9 @@ export function deriveMasterDbUrl(): string {
 
 const companyRecordCache = new Map<string, { company: Company; at: number }>();
 const companyClientPool = new Map<string, CompanyPrismaClient>();
+const tenantClientPool = new Map<string, PrismaClient>();
 const RECORD_TTL_MS = 15_000;
+const PLATFORM_DEFAULT_SLUGS = new Set(["talentra", "talentraai", "brutallyhired"]);
 
 export function invalidateCompanyCache(slugOrId?: string) {
   if (!slugOrId) {
@@ -80,24 +82,50 @@ export function invalidateCompanyCache(slugOrId?: string) {
   companyRecordCache.delete(slugOrId.toLowerCase());
 }
 
+export async function resolveDefaultActiveCompany(): Promise<Company | null> {
+  const hit = companyRecordCache.get("__default__");
+  if (hit && Date.now() - hit.at < RECORD_TTL_MS) return hit.company;
+  const company = await masterPrisma.company.findFirst({
+    where: { status: { in: ["ACTIVE", "TRIAL"] } },
+    orderBy: { createdAt: "asc" },
+  });
+  if (company) {
+    companyRecordCache.set("__default__", { company, at: Date.now() });
+  }
+  return company;
+}
+
 export async function resolveCompanyRecord(slugOrId: string): Promise<Company | null> {
   const raw = slugOrId.trim().toLowerCase();
   if (!raw) return null;
-  const key = raw === "talentra" || raw === "brutallyhired" ? "hexacheme" : raw;
 
-  const hit = companyRecordCache.get(key);
+  const hit = companyRecordCache.get(raw);
   if (hit && Date.now() - hit.at < RECORD_TTL_MS) return hit.company;
 
   let company = await masterPrisma.company.findFirst({
-    where: { OR: [{ slug: key }, { id: slugOrId }] },
+    where: { OR: [{ slug: raw }, { id: slugOrId }] },
   });
-  if (!company && raw !== key) {
-    company = await masterPrisma.company.findFirst({ where: { slug: raw } });
+  if (!company && PLATFORM_DEFAULT_SLUGS.has(raw)) {
+    company = await resolveDefaultActiveCompany();
   }
   if (company) {
-    companyRecordCache.set(key, { company, at: Date.now() });
+    companyRecordCache.set(raw, { company, at: Date.now() });
   }
   return company;
+}
+
+function resolveCompanyDbUrl(company: Company): string {
+  let dbUrl = "";
+  try {
+    dbUrl = decryptDbUrl(company.databaseUrl);
+    if (!dbUrl.startsWith("postgres")) dbUrl = "";
+  } catch {
+    dbUrl = "";
+  }
+  if (!dbUrl) {
+    dbUrl = deriveDbUrlForName(company.dbName || deriveCompanyDbName(company.slug));
+  }
+  return dbUrl;
 }
 
 export async function assertCompanyActive(slugOrId: string): Promise<Company> {
@@ -115,26 +143,44 @@ export async function assertCompanyActive(slugOrId: string): Promise<Company> {
   return company;
 }
 
+export async function getTenantDb(slugOrId: string): Promise<{ company: Company; db: PrismaClient }> {
+  const company = await assertCompanyActive(slugOrId);
+  let client = tenantClientPool.get(company.id);
+  if (!client) {
+    const dbUrl = resolveCompanyDbUrl(company);
+    client = new PrismaClient({
+      datasources: { db: { url: dbUrl } },
+      log: env.NODE_ENV === "development" ? ["warn", "error"] : ["error"],
+    });
+    tenantClientPool.set(company.id, client);
+  }
+  return { company, db: client };
+}
+
 export async function getCompanyPrisma(slugOrId: string): Promise<{ company: Company; db: CompanyPrismaClient }> {
   const company = await assertCompanyActive(slugOrId);
   let client = companyClientPool.get(company.id);
   if (!client) {
-    let dbUrl = "";
-    try {
-      dbUrl = decryptDbUrl(company.databaseUrl);
-      if (!dbUrl.startsWith("postgres")) dbUrl = "";
-    } catch {
-      dbUrl = "";
-    }
-    if (!dbUrl) {
-      dbUrl = deriveDbUrlForName(company.dbName || deriveCompanyDbName(company.slug));
-    }
+    const dbUrl = resolveCompanyDbUrl(company);
     client = new CompanyPrismaClient({
       datasources: { db: { url: dbUrl } },
     });
     companyClientPool.set(company.id, client);
   }
   return { company, db: client };
+}
+
+export async function disconnectAllTenantClients(): Promise<void> {
+  const disconnects: Promise<unknown>[] = [];
+  for (const client of tenantClientPool.values()) {
+    disconnects.push(client.$disconnect().catch(() => undefined));
+  }
+  for (const client of companyClientPool.values()) {
+    disconnects.push(client.$disconnect().catch(() => undefined));
+  }
+  tenantClientPool.clear();
+  companyClientPool.clear();
+  await Promise.allSettled(disconnects);
 }
 
 export async function checkCompanyDbHealth(companyId: string): Promise<{ ok: boolean; latencyMs: number; error?: string }> {

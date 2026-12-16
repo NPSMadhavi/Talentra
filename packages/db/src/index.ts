@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -33,13 +34,48 @@ function ensureRootEnvLoaded() {
 ensureRootEnvLoaded();
 
 const globalForPrisma = globalThis as unknown as {
-  __verityPrisma?: PrismaClient;
+  __verityPrismaBase?: PrismaClient;
   __verityMasterPrisma?: MasterPrismaClient;
+  __verityTenantDbAls?: AsyncLocalStorage<PrismaClient>;
 };
 
-export const prisma: PrismaClient =
-  globalForPrisma.__verityPrisma ??
-  new PrismaClient({ log: process.env.NODE_ENV === "development" ? ["warn", "error"] : ["error"] });
+const tenantDbAls: AsyncLocalStorage<PrismaClient> =
+  globalForPrisma.__verityTenantDbAls ?? new AsyncLocalStorage<PrismaClient>();
+
+export function runWithTenantDb<T>(client: PrismaClient, fn: () => T): T {
+  return tenantDbAls.run(client, fn);
+}
+
+export function getActiveTenantDb(): PrismaClient | undefined {
+  return tenantDbAls.getStore();
+}
+
+function getBasePrisma(): PrismaClient {
+  if (!globalForPrisma.__verityPrismaBase) {
+    globalForPrisma.__verityPrismaBase = new PrismaClient({
+      log: process.env.NODE_ENV === "development" ? ["warn", "error"] : ["error"],
+    });
+  }
+  return globalForPrisma.__verityPrismaBase;
+}
+
+/**
+ * Dynamic tenant-aware Prisma client proxy.
+ * When executed inside `runWithTenantDb(companyDb, ...)`, every query routes
+ * transparently to the active company's isolated PostgreSQL database.
+ */
+export const prisma: PrismaClient = new Proxy({} as PrismaClient, {
+  get(_target, prop) {
+    if (prop === "then") return undefined;
+    const active = tenantDbAls.getStore() ?? getBasePrisma();
+    const value = Reflect.get(active as object, prop, active);
+    return typeof value === "function" ? value.bind(active) : value;
+  },
+  has(_target, prop) {
+    const active = tenantDbAls.getStore() ?? getBasePrisma();
+    return prop in (active as object);
+  },
+});
 
 function resolveMasterDbUrl(): string | undefined {
   if (process.env.MASTER_DATABASE_URL) return process.env.MASTER_DATABASE_URL;
@@ -47,6 +83,7 @@ function resolveMasterDbUrl(): string | undefined {
   if (!base) return undefined;
   try {
     const u = new URL(base);
+    if (u.pathname === "/brutallyhired_master") return u.toString();
     u.pathname = "/brutallyhired_master";
     return u.toString();
   } catch {
@@ -64,6 +101,6 @@ export const masterPrisma: MasterPrismaClient =
   });
 
 if (process.env.NODE_ENV !== "production") {
-  globalForPrisma.__verityPrisma = prisma;
+  globalForPrisma.__verityTenantDbAls = tenantDbAls;
   globalForPrisma.__verityMasterPrisma = masterPrisma;
 }

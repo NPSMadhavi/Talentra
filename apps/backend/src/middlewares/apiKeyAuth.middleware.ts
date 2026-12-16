@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import type { RequestHandler } from "express";
-import { prisma } from "@verity/db";
+import { masterPrisma, runWithTenantDb, type PrismaClient } from "@verity/db";
+import { getTenantDb } from "../services/tenantDbManager.service.js";
 
 declare global {
   namespace Express {
@@ -15,6 +16,7 @@ declare global {
 interface CachedApiKey {
   id: string;
   tenantId: string;
+  companyId: string;
   keyHash: string;
   scopes: string[];
   allowedOrigins: string[];
@@ -89,24 +91,44 @@ export const apiKeyAuth: RequestHandler = async (req, res, next) => {
   const now = Date.now();
   let record = KEY_CACHE.get(computedHash);
 
+  let activeDb: PrismaClient | null = null;
   if (!record || now - record.cachedAt > CACHE_TTL_MS) {
-    const dbKey = await prisma.tenantApiKey.findUnique({
-      where: { keyHash: computedHash },
-      select: {
-        id: true,
-        tenantId: true,
-        keyHash: true,
-        scopes: true,
-        allowedOrigins: true,
-        isActive: true,
-        revokedAt: true,
-      },
+    const companies = await masterPrisma.company.findMany({
+      where: { status: { in: ["ACTIVE", "TRIAL"] } },
+      select: { id: true },
+      orderBy: { createdAt: "asc" },
     });
-    if (!dbKey) {
+    for (const company of companies) {
+      try {
+        const { db } = await getTenantDb(company.id);
+        const dbKey = await db.tenantApiKey.findUnique({
+          where: { keyHash: computedHash },
+          select: {
+            id: true,
+            tenantId: true,
+            keyHash: true,
+            scopes: true,
+            allowedOrigins: true,
+            isActive: true,
+            revokedAt: true,
+          },
+        });
+        if (dbKey) {
+          record = { ...dbKey, companyId: company.id, cachedAt: now };
+          KEY_CACHE.set(computedHash, record);
+          activeDb = db;
+          break;
+        }
+      } catch {
+        // Skip companies whose schema doesn't expose TenantApiKey yet
+      }
+    }
+    if (!record) {
       return res.status(401).json({ error: "invalid_api_key", message: "Invalid API key." });
     }
-    record = { ...dbKey, cachedAt: now };
-    KEY_CACHE.set(computedHash, record);
+  } else {
+    const resolved = await getTenantDb(record.companyId);
+    activeDb = resolved.db;
   }
 
   // Constant-time hash verification
@@ -135,12 +157,15 @@ export const apiKeyAuth: RequestHandler = async (req, res, next) => {
 
   // Throttle lastUsedAt DB updates to once per 60s per key
   const lastTouch = LAST_USED_TOUCH.get(record.id) || 0;
-  if (now - lastTouch > 60_000) {
+  if (now - lastTouch > 60_000 && activeDb) {
     LAST_USED_TOUCH.set(record.id, now);
-    void prisma.tenantApiKey
+    void activeDb.tenantApiKey
       .update({ where: { id: record.id }, data: { lastUsedAt: new Date() } })
       .catch(() => undefined);
   }
 
+  if (activeDb) {
+    return runWithTenantDb(activeDb, () => next());
+  }
   next();
 };

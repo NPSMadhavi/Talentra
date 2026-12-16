@@ -1,11 +1,12 @@
 import crypto from "node:crypto";
 import type { RequestHandler } from "express";
-import { CompanyStatus, masterPrisma, prisma } from "@verity/db";
+import { CompanyStatus, masterPrisma } from "@verity/db";
 import { env } from "../config/env.js";
 import { hashPassword, verifyPassword } from "../services/password.service.js";
 import {
   checkCompanyDbHealth,
   getCompanyPrisma,
+  getTenantDb,
   invalidateCompanyCache,
   provisionCompanyDatabase,
 } from "../services/tenantDbManager.service.js";
@@ -216,21 +217,28 @@ export const resetCompanyAdminPassword = ah(async (req, res) => {
   if (newPassword.length < 8) throw badRequest("newPassword must be at least 8 characters.");
   const passwordHash = await hashPassword(newPassword);
 
-  if (company.slug === "hexacheme") {
-    const admin = await prisma.admin.findFirst({ where: { email: company.primaryAdminEmail } });
+  // Support both tenant schema layouts (company.schema.prisma Admin.passwordHash and schema.prisma PasswordCredential)
+  let updated = false;
+  try {
+    const { db } = await getCompanyPrisma(company.id);
+    const res = await db.admin.updateMany({
+      where: { email: company.primaryAdminEmail },
+      data: { passwordHash },
+    });
+    if (res.count > 0) updated = true;
+  } catch {
+    // Fallback below if this tenant DB uses the full PascalCase schema
+  }
+  if (!updated) {
+    const { db } = await getTenantDb(company.id);
+    const admin = await db.admin.findFirst({ where: { email: company.primaryAdminEmail } });
     if (admin) {
-      await prisma.passwordCredential.upsert({
+      await db.passwordCredential.upsert({
         where: { userId: admin.userId },
         create: { userId: admin.userId, passwordHash },
         update: { passwordHash },
       });
     }
-  } else {
-    const { db } = await getCompanyPrisma(company.id);
-    await db.admin.updateMany({
-      where: { email: company.primaryAdminEmail },
-      data: { passwordHash },
-    });
   }
 
   await masterPrisma.superAdminAuditLog.create({

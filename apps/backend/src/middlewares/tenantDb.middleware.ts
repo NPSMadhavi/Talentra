@@ -1,0 +1,41 @@
+import { runWithTenantDb } from "@verity/db";
+import type { NextFunction, Request, Response } from "express";
+import { getTenantDb, resolveDefaultActiveCompany } from "../services/tenantDbManager.service.js";
+
+/**
+ * Resolves the active company database from Master DB (`brutallyhired_master`)
+ * and binds its isolated PrismaClient to AsyncLocalStorage for the request lifecycle.
+ * Skips `/super-admin` and `/health` so the Super Admin control plane never depends
+ * on any tenant database being present.
+ */
+export async function attachTenantDbContext(req: Request, _res: Response, next: NextFunction) {
+  try {
+    const reqPath = req.path || "";
+    if (
+      reqPath === "/health" ||
+      reqPath.startsWith("/super-admin") ||
+      reqPath.startsWith("/public/v1/careers")
+    ) {
+      return next();
+    }
+
+    const pathMatch = reqPath.match(/^\/t\/([^/]+)/);
+    const explicitSlug = pathMatch?.[1] ? decodeURIComponent(pathMatch[1]) : "";
+    const headerSlug = String(req.header("x-tenant-slug") || "").trim();
+    const querySlug = typeof req.query?.tenantSlug === "string" ? req.query.tenantSlug.trim() : "";
+    const cookieSlug = typeof req.cookies?.verity_tenant === "string" ? req.cookies.verity_tenant.trim() : "";
+
+    let targetSlug = explicitSlug || headerSlug || querySlug || cookieSlug;
+
+    if (!targetSlug) {
+      const def = await resolveDefaultActiveCompany();
+      if (!def) return next();
+      targetSlug = def.id;
+    }
+
+    const { db } = await getTenantDb(targetSlug);
+    return runWithTenantDb(db, () => next());
+  } catch (err) {
+    return next(err);
+  }
+}

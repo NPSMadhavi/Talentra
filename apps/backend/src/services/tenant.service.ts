@@ -9,11 +9,13 @@ export async function findTenantBySlug(slug: string): Promise<Tenant | null> {
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < TTL) return hit.tenant;
   let tenant = await prisma.tenant.findUnique({ where: { slug: key } });
-  if (!tenant && (key === "talentra" || key === "talentraai" || key === "hexacheme")) {
-    tenant = await prisma.tenant.findUnique({ where: { slug: "brutallyhired" } });
+  if (!tenant && (key === "talentra" || key === "talentraai" || key === "brutallyhired")) {
+    tenant = await prisma.tenant.findFirst({ orderBy: { createdAt: "asc" } });
   }
-  if (!tenant && key === "brutallyhired") {
-    tenant = await prisma.tenant.findUnique({ where: { slug: "talentra" } });
+  if (!tenant) {
+    tenant = await prisma.tenant.findFirst({
+      where: { OR: [{ slug: { equals: key, mode: "insensitive" } }, { name: { equals: key, mode: "insensitive" } }] },
+    });
   }
   if (tenant) cache.set(key, { tenant, at: Date.now() });
   return tenant;

@@ -1,4 +1,4 @@
-import { prisma } from "@verity/db";
+import { masterPrisma, runWithTenantDb } from "@verity/db";
 import { createServer } from "node:http";
 import { createApp } from "./app.js";
 import { env } from "./config/env.js";
@@ -9,6 +9,7 @@ import { initObjectDetectionPipeline } from "./services/proctoring/object-detect
 import { initializeOnnxPipeline } from "./services/proctoring/onnx-pipeline.service.js";
 import { getCachedRemoteHealth } from "./services/proctoring/remote-gpu.service.js";
 import { attachSocket } from "./services/realtime.service.js";
+import { disconnectAllTenantClients, getTenantDb } from "./services/tenantDbManager.service.js";
 import { logger } from "./utils/logger.js";
 
 const server = createServer(createApp());
@@ -44,16 +45,27 @@ server.listen(env.API_PORT, "0.0.0.0", () => {
   });
 });
 
-// Housekeeping: expired sessions, auth flows, codes and intents.
+// Housekeeping: expired sessions, auth flows, codes and intents across all active company DBs.
 const sweep = setInterval(async () => {
   const now = new Date();
   try {
-    await prisma.$transaction([
-      prisma.session.deleteMany({ where: { expiresAt: { lt: now } } }),
-      prisma.authFlow.deleteMany({ where: { expiresAt: { lt: now } } }),
-      prisma.emailCode.deleteMany({ where: { expiresAt: { lt: now } } }),
-      prisma.linkIntent.deleteMany({ where: { expiresAt: { lt: now } } }),
-    ]);
+    const companies = await masterPrisma.company.findMany({
+      where: { status: { in: ["ACTIVE", "TRIAL"] } },
+      select: { id: true, slug: true },
+    });
+    for (const company of companies) {
+      try {
+        const { db } = await getTenantDb(company.id);
+        await db.$transaction([
+          db.session.deleteMany({ where: { expiresAt: { lt: now } } }),
+          db.authFlow.deleteMany({ where: { expiresAt: { lt: now } } }),
+          db.emailCode.deleteMany({ where: { expiresAt: { lt: now } } }),
+          db.linkIntent.deleteMany({ where: { expiresAt: { lt: now } } }),
+        ]);
+      } catch (err) {
+        logger.debug({ company: company.slug, err }, "tenant sweep skipped");
+      }
+    }
   } catch (err) {
     logger.warn({ err }, "sweep failed");
   }
@@ -61,7 +73,20 @@ const sweep = setInterval(async () => {
 
 // Automation scheduler: 1-hour pre-slot Round 1 question generation & email dispatch (every 30s).
 const automationSweep = setInterval(() => {
-  void processScheduledRound1Assessments().catch((err) => logger.warn({ err }, "automation sweep failed"));
+  void (async () => {
+    const companies = await masterPrisma.company.findMany({
+      where: { status: { in: ["ACTIVE", "TRIAL"] } },
+      select: { id: true, slug: true },
+    });
+    for (const company of companies) {
+      try {
+        const { db } = await getTenantDb(company.id);
+        await runWithTenantDb(db, () => processScheduledRound1Assessments());
+      } catch (err) {
+        logger.debug({ company: company.slug, err }, "tenant automation sweep skipped");
+      }
+    }
+  })().catch((err) => logger.warn({ err }, "automation sweep failed"));
 }, 30_000);
 
 async function shutdown(signal: string) {
@@ -69,7 +94,8 @@ async function shutdown(signal: string) {
   clearInterval(sweep);
   clearInterval(automationSweep);
   server.close();
-  await prisma.$disconnect();
+  await disconnectAllTenantClients();
+  await masterPrisma.$disconnect();
   process.exit(0);
 }
 process.on("SIGTERM", () => void shutdown("SIGTERM"));
