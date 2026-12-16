@@ -1,10 +1,11 @@
 import crypto from "node:crypto";
 import type { RequestHandler } from "express";
-import { CompanyStatus, masterPrisma } from "@verity/db";
+import { CompanyStatus, MasterPrismaClient, masterPrisma } from "@verity/db";
 import { env } from "../config/env.js";
 import { hashPassword, verifyPassword } from "../services/password.service.js";
 import {
   checkCompanyDbHealth,
+  deriveAdminDbUrl,
   getCompanyPrisma,
   getTenantDb,
   invalidateCompanyCache,
@@ -352,4 +353,179 @@ export const updateSuperAdminStatus = ah(async (req, res) => {
   });
 
   res.json({ ok: true, superAdmin: updated });
+});
+
+export const updateCompany = ah(async (req, res) => {
+  const sa = (req as any).superAdmin;
+  const { id } = req.params;
+  const company = await masterPrisma.company.findUnique({ where: { id } });
+  if (!company) throw notFound("company");
+
+  const name = req.body?.name !== undefined ? String(req.body.name).trim() : company.name;
+  const rawSlug = req.body?.slug !== undefined ? String(req.body.slug).trim().toLowerCase() : company.slug;
+  const slug = rawSlug.replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "");
+  const primaryAdminEmail =
+    req.body?.primaryAdminEmail !== undefined
+      ? String(req.body.primaryAdminEmail).trim().toLowerCase()
+      : company.primaryAdminEmail;
+  const plan = req.body?.plan !== undefined ? String(req.body.plan).trim().toUpperCase() : company.plan;
+  const status = req.body?.status !== undefined ? (String(req.body.status).toUpperCase() as CompanyStatus) : company.status;
+  const dbName = req.body?.dbName !== undefined ? String(req.body.dbName).trim() : company.dbName;
+  const maxAdmins = req.body?.maxAdmins !== undefined ? Number(req.body.maxAdmins) : company.maxAdmins;
+  const maxJobs = req.body?.maxJobs !== undefined ? Number(req.body.maxJobs) : company.maxJobs;
+
+  if (!name || !slug) throw badRequest("Company name and slug are required.");
+  if (!["ACTIVE", "SUSPENDED", "TRIAL", "ARCHIVED"].includes(status)) {
+    throw badRequest("Invalid status. Must be ACTIVE, SUSPENDED, TRIAL, or ARCHIVED.");
+  }
+  if (slug !== company.slug) {
+    const taken = await masterPrisma.company.findUnique({ where: { slug } });
+    if (taken) throw new HttpError(409, "slug_exists", `Company slug "${slug}" is already in use.`);
+  }
+
+  const clearEncUrl = dbName !== company.dbName;
+
+  const updated = await masterPrisma.company.update({
+    where: { id },
+    data: {
+      name,
+      slug,
+      primaryAdminEmail,
+      plan,
+      status,
+      dbName,
+      maxAdmins: Number.isFinite(maxAdmins) && maxAdmins > 0 ? Math.floor(maxAdmins) : company.maxAdmins,
+      maxJobs: Number.isFinite(maxJobs) && maxJobs > 0 ? Math.floor(maxJobs) : company.maxJobs,
+      ...(clearEncUrl ? { databaseUrl: "" } : {}),
+    },
+  });
+
+  invalidateCompanyCache();
+
+  await masterPrisma.superAdminAuditLog.create({
+    data: {
+      superAdminId: sa.id,
+      companyId: updated.id,
+      action: "UPDATED_COMPANY",
+      metadata: { name: updated.name, slug: updated.slug, dbName: updated.dbName, status: updated.status, plan: updated.plan },
+    },
+  });
+
+  res.json({ ok: true, company: updated });
+});
+
+export const deleteCompany = ah(async (req, res) => {
+  const sa = (req as any).superAdmin;
+  const { id } = req.params;
+  const dropDatabase = String(req.query?.dropDatabase || req.body?.dropDatabase || "false") === "true";
+
+  const company = await masterPrisma.company.findUnique({ where: { id } });
+  if (!company) throw notFound("company");
+
+  await masterPrisma.superAdminAuditLog.create({
+    data: {
+      superAdminId: sa.id,
+      companyId: null,
+      action: "DELETED_COMPANY",
+      metadata: { deletedCompanyId: company.id, name: company.name, slug: company.slug, dbName: company.dbName, droppedDatabase: dropDatabase },
+    },
+  });
+
+  await masterPrisma.company.delete({ where: { id } });
+  invalidateCompanyCache();
+
+  if (dropDatabase && company.dbName && /^[a-zA-Z0-9_]+$/.test(company.dbName)) {
+    const adminDbUrl = deriveAdminDbUrl();
+    const pgAdmin = new MasterPrismaClient({ datasources: { db: { url: adminDbUrl } } });
+    try {
+      await pgAdmin.$executeRawUnsafe(
+        `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = $1 AND pid <> pg_backend_pid()`,
+        company.dbName,
+      );
+      await pgAdmin.$executeRawUnsafe(`DROP DATABASE IF EXISTS "${company.dbName}"`);
+    } finally {
+      await pgAdmin.$disconnect();
+    }
+  }
+
+  res.json({ ok: true, deletedId: id, droppedDatabase: dropDatabase });
+});
+
+export const updateSuperAdmin = ah(async (req, res) => {
+  const actor = (req as any).superAdmin;
+  const { id } = req.params;
+  const target = await masterPrisma.superAdmin.findUnique({ where: { id } });
+  if (!target) throw notFound("superAdmin");
+
+  const name = req.body?.name !== undefined ? String(req.body.name).trim() : target.name;
+  const email = req.body?.email !== undefined ? String(req.body.email).trim().toLowerCase() : target.email;
+  const isActive = req.body?.isActive !== undefined ? Boolean(req.body.isActive) : target.isActive;
+  const newPassword = req.body?.newPassword ? String(req.body.newPassword) : "";
+
+  if (!name || !email) throw badRequest("Name and email are required.");
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw badRequest("Please enter a valid email address.");
+  if (actor.id === id && !isActive) throw badRequest("You cannot deactivate your own active Super Admin account.");
+  if (newPassword && newPassword.length < 8) throw badRequest("New password must be at least 8 characters.");
+  if (email !== target.email) {
+    const taken = await masterPrisma.superAdmin.findUnique({ where: { email } });
+    if (taken) throw new HttpError(409, "super_admin_exists", `Email "${email}" is already registered.`);
+  }
+
+  const passwordHash = newPassword ? await hashPassword(newPassword) : undefined;
+  const updated = await masterPrisma.superAdmin.update({
+    where: { id },
+    data: {
+      name,
+      email,
+      isActive,
+      ...(passwordHash ? { passwordHash } : {}),
+    },
+    select: {
+      id: true,
+      email: true,
+      name: true,
+      isActive: true,
+      createdAt: true,
+      updatedAt: true,
+    },
+  });
+
+  await masterPrisma.superAdminAuditLog.create({
+    data: {
+      superAdminId: actor.id,
+      action: "UPDATED_SUPER_ADMIN",
+      metadata: { targetSuperAdminId: updated.id, email: updated.email, passwordChanged: Boolean(passwordHash) },
+    },
+  });
+
+  res.json({ ok: true, superAdmin: updated });
+});
+
+export const deleteSuperAdmin = ah(async (req, res) => {
+  const actor = (req as any).superAdmin;
+  const { id } = req.params;
+
+  if (actor.id === id) {
+    throw badRequest("You cannot delete your own active Super Admin account.");
+  }
+
+  const target = await masterPrisma.superAdmin.findUnique({ where: { id } });
+  if (!target) throw notFound("superAdmin");
+
+  const activeCount = await masterPrisma.superAdmin.count({ where: { isActive: true } });
+  if (target.isActive && activeCount <= 1) {
+    throw badRequest("Cannot delete the last active Super Admin account.");
+  }
+
+  await masterPrisma.superAdmin.delete({ where: { id } });
+
+  await masterPrisma.superAdminAuditLog.create({
+    data: {
+      superAdminId: actor.id,
+      action: "DELETED_SUPER_ADMIN",
+      metadata: { deletedSuperAdminId: target.id, email: target.email, name: target.name },
+    },
+  });
+
+  res.json({ ok: true, deletedId: id });
 });

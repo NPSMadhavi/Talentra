@@ -1573,7 +1573,7 @@ export function AdminDashboard() {
   const [newJobCompRange, setNewJobCompRange] = useState("");
   const [newJobCerts, setNewJobCerts] = useState("");
   const [newJobChannels, setNewJobChannels] = useState<string[]>([
-    "Brutallyhired Portal",
+    "Talentra Portal",
     "LinkedIn",
     "Indeed",
   ]);
@@ -1736,7 +1736,7 @@ export function AdminDashboard() {
       experience: newJobExp.trim() || undefined,
       keywords: newJobKeywords.trim() || undefined,
       compensationRange: newJobCompRange.trim() || undefined,
-      publishedChannels: channels.length > 0 ? channels : ["Brutallyhired Portal"],
+      publishedChannels: channels.length > 0 ? channels : ["Talentra Portal"],
       workplaceType: newJobWorkplace,
       status: "OPEN",
       employmentType: "FULL_TIME",
@@ -1772,7 +1772,7 @@ export function AdminDashboard() {
     setNewJobLoc("");
     setNewJobExp("");
     setNewJobKeywords("");
-    setNewJobChannels(["Brutallyhired Portal", "LinkedIn", "Indeed"]);
+    setNewJobChannels(["Talentra Portal", "LinkedIn", "Indeed"]);
     setNewJobWorkplace("HYBRID");
     setNewJobDesc("");
     setNewJobDescHtml("");
@@ -2451,7 +2451,7 @@ export function AdminDashboard() {
           compensationRange: newJobCompRange.trim() || undefined,
           mandatoryCertifications: newJobCerts.trim() || undefined,
           jdVersion: 1,
-          publishedChannels: newJobChannels.length > 0 ? newJobChannels : ["Brutallyhired Portal"],
+          publishedChannels: newJobChannels.length > 0 ? newJobChannels : ["Talentra Portal"],
           workplaceType: newJobWorkplace,
           status: "OPEN",
           description: newJobDesc.trim(),
@@ -2475,7 +2475,7 @@ export function AdminDashboard() {
           setNewJobLoc("");
           setNewJobExp("");
           setNewJobKeywords("");
-          setNewJobChannels(["Brutallyhired Portal", "LinkedIn", "Indeed"]);
+          setNewJobChannels(["Talentra Portal", "LinkedIn", "Indeed"]);
           setNewJobWorkplace("HYBRID");
           setNewJobDesc("");
           setGenerateError("");
@@ -6897,7 +6897,7 @@ export function AdminDashboard() {
               </div>
               <div className="flex justify-between">
                 <span className="text-ink-muted font-medium">From:</span>
-                <span className="font-medium text-ink">Brutallyhired Talent Team &lt;chandra2001ks@gmail.com&gt;</span>
+                <span className="font-medium text-ink">Talentra AI Talent Team &lt;chandra2001ks@gmail.com&gt;</span>
               </div>
               <div className="flex justify-between">
                 <span className="text-ink-muted font-medium">Sent At:</span>
@@ -6913,8 +6913,8 @@ export function AdminDashboard() {
             <div className="rounded-2xl border border-line-2 bg-[#F4F6FA] p-6 shadow-inner">
               <div className="max-w-[500px] mx-auto bg-white rounded-xl border border-[#E9EDF3] p-6 space-y-4 shadow-sm">
                 <div className="flex items-center gap-2 font-bold text-ink text-base border-b border-line pb-3">
-                  <span className="h-6 w-6 rounded-lg bg-brand text-white flex items-center justify-center text-xs">BH</span>
-                  Brutallyhired
+                  <span className="h-6 w-6 rounded-lg bg-brand text-white flex items-center justify-center text-xs">TA</span>
+                  Talentra AI
                 </div>
                 <h3 className="text-xl font-bold text-ink leading-snug">{previewEmailModal.heading}</h3>
                 <p className="text-sm leading-relaxed text-[#2A3647]">{previewEmailModal.body}</p>
@@ -6931,7 +6931,7 @@ export function AdminDashboard() {
                 </div>
 
                 <div className="pt-4 border-t border-line-soft text-[11px] text-[#5B6676]">
-                  You’re receiving this because you applied through Brutallyhired’s candidate portal.
+                  You’re receiving this because you applied through Talentra AI’s candidate portal.
                 </div>
               </div>
             </div>

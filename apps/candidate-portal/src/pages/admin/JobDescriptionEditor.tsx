@@ -38,7 +38,7 @@ export function JobDescriptionEditor({
   const [unsavedPromptOpen, setUnsavedPromptOpen] = useState(false);
   const [regenerateConfirmOpen, setRegenerateConfirmOpen] = useState(false);
   const [channels] = useState<string[]>(
-    publishedChannels.length > 0 ? publishedChannels : ["Brutallyhired Portal"],
+    publishedChannels.length > 0 ? publishedChannels : ["Talentra Portal"],
   );
 
   const editorRef = useRef<HTMLDivElement>(null);

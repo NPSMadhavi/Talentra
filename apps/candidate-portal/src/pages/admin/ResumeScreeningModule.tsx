@@ -342,7 +342,7 @@ export function ResumeScreeningModule({
           portalPath: `/${tenant.slug}/applications/${targetApp.id}`,
           tenantSlug: tenant.slug,
           customHeading: `Congratulations ${targetApp.candidateName || ""}!`,
-          customBody: `Your application for ${targetApp.jobTitle} at Brutallyhired has progressed to ${newStage}. Next step: Technical Assessment (Round 1).`,
+          customBody: `Your application for ${targetApp.jobTitle} at Talentra AI has progressed to ${newStage}. Next step: Technical Assessment (Round 1).`,
         });
       } catch (err) {
         console.warn("Notification notice:", err);
@@ -352,7 +352,7 @@ export function ResumeScreeningModule({
 
   // Helper to download mock resume
   const handleDownloadResume = (app: ApplicationItem) => {
-    const resumeText = `BRUTALLYHIRED CANDIDATE RESUME DOSSIER\n\nCandidate: ${app.candidateName || "Candidate"}\nEmail: ${app.email}\nPhone: ${app.phone || "+91 98480 11221"}\nLocation: ${app.city || "Visakhapatnam"}\nExperience: ${app.experience || "4 years"}\nApplied Position: ${app.jobTitle} (${app.department || "Engineering"})\n\nAI Resume Score: ${app.score || 88}/100\nHard Criteria Score: ${app.hardScore || 45}/50\nPreferred Criteria Score: ${app.preferredScore || 43}/50\n\nScreening Questions Responses:\n- Current CTC: ${app.currentCtc || "₹ 12.0 LPA"}\n- Expected CTC: ${app.expectedCtc || "₹ 18.0 LPA"}\n- Notice Period: ${app.noticePeriod || "30 Days (Negotiable)"}\n- Location Comfort: ${app.locationComfort || "Yes, comfortable with Hybrid / Onsite schedule"}\n\nRecruiter Notes:\n${app.notes || "Solid technical foundation, verified repository portfolio and relevant industry experience."}\n`;
+    const resumeText = `TALENTRA AI CANDIDATE RESUME DOSSIER\n\nCandidate: ${app.candidateName || "Candidate"}\nEmail: ${app.email}\nPhone: ${app.phone || "+91 98480 11221"}\nLocation: ${app.city || "Visakhapatnam"}\nExperience: ${app.experience || "4 years"}\nApplied Position: ${app.jobTitle} (${app.department || "Engineering"})\n\nAI Resume Score: ${app.score || 88}/100\nHard Criteria Score: ${app.hardScore || 45}/50\nPreferred Criteria Score: ${app.preferredScore || 43}/50\n\nScreening Questions Responses:\n- Current CTC: ${app.currentCtc || "₹ 12.0 LPA"}\n- Expected CTC: ${app.expectedCtc || "₹ 18.0 LPA"}\n- Notice Period: ${app.noticePeriod || "30 Days (Negotiable)"}\n- Location Comfort: ${app.locationComfort || "Yes, comfortable with Hybrid / Onsite schedule"}\n\nRecruiter Notes:\n${app.notes || "Solid technical foundation, verified repository portfolio and relevant industry experience."}\n`;
     const blob = new Blob([resumeText], { type: "text/plain" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");

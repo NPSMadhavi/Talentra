@@ -21,6 +21,21 @@ const SvgIcon = ({ className = "w-4 h-4", children }: IconProps & { children: Re
 const Activity = (p: IconProps) => (
   <SvgIcon {...p}><polyline points="22 12 18 12 15 21 9 3 6 12 2 12" /></SvgIcon>
 );
+const Pencil = (p: IconProps) => (
+  <SvgIcon {...p}>
+    <path d="M12 20h9" />
+    <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
+  </SvgIcon>
+);
+const Trash2 = (p: IconProps) => (
+  <SvgIcon {...p}>
+    <polyline points="3 6 5 6 21 6" />
+    <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
+    <path d="M10 11v6" />
+    <path d="M14 11v6" />
+    <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" />
+  </SvgIcon>
+);
 const Building2 = (p: IconProps) => (
   <SvgIcon {...p}>
     <path d="M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18Z" />
@@ -283,6 +298,34 @@ export function SuperAdminPage() {
   const [newAdminPassword, setNewAdminPassword] = useState("");
   const [resetBusy, setResetBusy] = useState(false);
 
+  // Edit Company modal
+  const [editCompany, setEditCompany] = useState<CompanyRow | null>(null);
+  const [editCompanyForm, setEditCompanyForm] = useState({
+    name: "",
+    slug: "",
+    dbName: "",
+    plan: "ENTERPRISE",
+    status: "ACTIVE",
+    primaryAdminEmail: "",
+    maxAdmins: 25,
+    maxJobs: 100,
+  });
+  const [editCompanyBusy, setEditCompanyBusy] = useState(false);
+
+  // Delete Company modal
+  const [deleteCompanyTarget, setDeleteCompanyTarget] = useState<CompanyRow | null>(null);
+  const [dropCompanyDb, setDropCompanyDb] = useState(false);
+  const [deleteCompanyBusy, setDeleteCompanyBusy] = useState(false);
+
+  // Edit Super Admin modal
+  const [editSa, setEditSa] = useState<SuperAdminUser | null>(null);
+  const [editSaForm, setEditSaForm] = useState({ name: "", email: "", newPassword: "", isActive: true });
+  const [editSaBusy, setEditSaBusy] = useState(false);
+
+  // Delete Super Admin modal
+  const [deleteSaTarget, setDeleteSaTarget] = useState<SuperAdminUser | null>(null);
+  const [deleteSaBusy, setDeleteSaBusy] = useState(false);
+
   const loadDashboard = useCallback(async () => {
     setLoadingData(true);
     setBannerError(null);
@@ -498,6 +541,113 @@ export function SuperAdminPage() {
       setBannerError(err instanceof Error ? err.message : "Failed to reset admin password.");
     } finally {
       setResetBusy(false);
+    }
+  }
+
+  function openEditCompany(c: CompanyRow) {
+    setEditCompany(c);
+    setEditCompanyForm({
+      name: c.name,
+      slug: c.slug,
+      dbName: c.dbName,
+      plan: c.plan || "ENTERPRISE",
+      status: c.status,
+      primaryAdminEmail: c.primaryAdminEmail,
+      maxAdmins: c.maxAdmins || 25,
+      maxJobs: c.maxJobs || 100,
+    });
+  }
+
+  async function handleUpdateCompany(e: FormEvent) {
+    e.preventDefault();
+    if (!editCompany) return;
+    setEditCompanyBusy(true);
+    setBannerError(null);
+    setBannerSuccess(null);
+    try {
+      await saFetch(`/companies/${editCompany.id}`, {
+        method: "PATCH",
+        body: JSON.stringify(editCompanyForm),
+      });
+      setBannerSuccess(`Updated company "${editCompanyForm.name}".`);
+      setEditCompany(null);
+      await loadDashboard();
+    } catch (err: unknown) {
+      setBannerError(err instanceof Error ? err.message : "Failed to update company.");
+    } finally {
+      setEditCompanyBusy(false);
+    }
+  }
+
+  async function handleDeleteCompany() {
+    if (!deleteCompanyTarget) return;
+    setDeleteCompanyBusy(true);
+    setBannerError(null);
+    setBannerSuccess(null);
+    try {
+      await saFetch(`/companies/${deleteCompanyTarget.id}?dropDatabase=${dropCompanyDb ? "true" : "false"}`, {
+        method: "DELETE",
+      });
+      setBannerSuccess(
+        dropCompanyDb
+          ? `Deleted "${deleteCompanyTarget.name}" and dropped database "${deleteCompanyTarget.dbName}".`
+          : `Removed "${deleteCompanyTarget.name}" from the control plane (database preserved).`,
+      );
+      setDeleteCompanyTarget(null);
+      setDropCompanyDb(false);
+      await loadDashboard();
+    } catch (err: unknown) {
+      setBannerError(err instanceof Error ? err.message : "Failed to delete company.");
+    } finally {
+      setDeleteCompanyBusy(false);
+    }
+  }
+
+  function openEditSuperAdmin(sa: SuperAdminUser) {
+    setEditSa(sa);
+    setEditSaForm({
+      name: sa.name,
+      email: sa.email,
+      newPassword: "",
+      isActive: sa.isActive !== false,
+    });
+  }
+
+  async function handleUpdateSuperAdmin(e: FormEvent) {
+    e.preventDefault();
+    if (!editSa) return;
+    setEditSaBusy(true);
+    setBannerError(null);
+    setBannerSuccess(null);
+    try {
+      await saFetch(`/super-admins/${editSa.id}`, {
+        method: "PATCH",
+        body: JSON.stringify(editSaForm),
+      });
+      setBannerSuccess(`Updated Super Admin "${editSaForm.name}".`);
+      setEditSa(null);
+      await loadDashboard();
+    } catch (err: unknown) {
+      setBannerError(err instanceof Error ? err.message : "Failed to update Super Admin.");
+    } finally {
+      setEditSaBusy(false);
+    }
+  }
+
+  async function handleDeleteSuperAdmin() {
+    if (!deleteSaTarget) return;
+    setDeleteSaBusy(true);
+    setBannerError(null);
+    setBannerSuccess(null);
+    try {
+      await saFetch(`/super-admins/${deleteSaTarget.id}`, { method: "DELETE" });
+      setBannerSuccess(`Deleted Super Admin "${deleteSaTarget.email}".`);
+      setDeleteSaTarget(null);
+      await loadDashboard();
+    } catch (err: unknown) {
+      setBannerError(err instanceof Error ? err.message : "Failed to delete Super Admin.");
+    } finally {
+      setDeleteSaBusy(false);
     }
   }
 
@@ -788,7 +938,7 @@ export function SuperAdminPage() {
             <h1 className="text-base font-bold text-[#0B1B48] truncate">{pageTitle[activeTab]}</h1>
             <span className="hidden sm:inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-medium text-slate-600">
               <Database className="w-3 h-3 text-[#007EA7]" />
-              brutallyhired_master
+              Master DB
             </span>
           </div>
 
@@ -1119,6 +1269,15 @@ export function SuperAdminPage() {
                                   </button>
                                   <button
                                     type="button"
+                                    onClick={() => openEditCompany(c)}
+                                    disabled={busy}
+                                    title="Edit Company"
+                                    className="p-2 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-600 transition"
+                                  >
+                                    <Pencil className="w-4 h-4" />
+                                  </button>
+                                  <button
+                                    type="button"
                                     onClick={() => {
                                       setResetTarget(c);
                                       setNewAdminPassword("");
@@ -1150,6 +1309,18 @@ export function SuperAdminPage() {
                                       Activate
                                     </button>
                                   )}
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setDeleteCompanyTarget(c);
+                                      setDropCompanyDb(false);
+                                    }}
+                                    disabled={busy}
+                                    title="Delete Company"
+                                    className="p-2 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 transition"
+                                  >
+                                    <Trash2 className="w-4 h-4" />
+                                  </button>
                                 </div>
                               </td>
                             </tr>
@@ -1170,7 +1341,7 @@ export function SuperAdminPage() {
                 <div>
                   <h2 className="text-base font-bold text-[#0B1B48]">Control Plane Super Administrators</h2>
                   <p className="text-xs text-slate-500">
-                    Manage Super Admin accounts stored in <code className="font-mono">brutallyhired_master.super_admins</code>.
+                    Manage Super Admin accounts stored in <code className="font-mono">super_admins</code>.
                   </p>
                 </div>
                 <button
@@ -1233,20 +1404,41 @@ export function SuperAdminPage() {
                               {sa.createdAt ? new Date(sa.createdAt).toLocaleDateString() : "—"}
                             </td>
                             <td className="py-4 px-5 text-right">
-                              {!isSelf && (
+                              <div className="flex items-center justify-end gap-1.5">
                                 <button
                                   type="button"
-                                  disabled={busySaId === sa.id}
-                                  onClick={() => void handleToggleSuperAdminStatus(sa)}
-                                  className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border text-xs font-semibold transition ${
-                                    active
-                                      ? "border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-800"
-                                      : "border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-800"
-                                  }`}
+                                  onClick={() => openEditSuperAdmin(sa)}
+                                  title="Edit Super Admin"
+                                  className="p-2 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-600 transition"
                                 >
-                                  {active ? "Deactivate" : "Activate"}
+                                  <Pencil className="w-4 h-4" />
                                 </button>
-                              )}
+                                {!isSelf && (
+                                  <>
+                                    <button
+                                      type="button"
+                                      disabled={busySaId === sa.id}
+                                      onClick={() => void handleToggleSuperAdminStatus(sa)}
+                                      className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border text-xs font-semibold transition ${
+                                        active
+                                          ? "border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-800"
+                                          : "border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-800"
+                                      }`}
+                                    >
+                                      {active ? "Deactivate" : "Activate"}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={busySaId === sa.id}
+                                      onClick={() => setDeleteSaTarget(sa)}
+                                      title="Delete Super Admin"
+                                      className="p-2 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 transition"
+                                    >
+                                      <Trash2 className="w-4 h-4" />
+                                    </button>
+                                  </>
+                                )}
+                              </div>
                             </td>
                           </tr>
                         );
@@ -1637,6 +1829,278 @@ export function SuperAdminPage() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Edit Company Modal */}
+      {editCompany && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="w-full max-w-lg bg-white rounded-2xl shadow-2xl border border-slate-200 p-6">
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-base font-bold text-[#0B1B48]">Edit Company</h3>
+              <button type="button" onClick={() => setEditCompany(null)} className="text-slate-400 hover:text-slate-700">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handleUpdateCompany} className="space-y-3.5">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Company Name</label>
+                  <input
+                    required
+                    value={editCompanyForm.name}
+                    onChange={(e) => setEditCompanyForm((f) => ({ ...f, name: e.target.value }))}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Slug</label>
+                  <input
+                    required
+                    value={editCompanyForm.slug}
+                    onChange={(e) => setEditCompanyForm((f) => ({ ...f, slug: e.target.value }))}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm font-mono"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Database Name</label>
+                  <input
+                    required
+                    value={editCompanyForm.dbName}
+                    onChange={(e) => setEditCompanyForm((f) => ({ ...f, dbName: e.target.value }))}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Primary Admin Email</label>
+                  <input
+                    type="email"
+                    required
+                    value={editCompanyForm.primaryAdminEmail}
+                    onChange={(e) => setEditCompanyForm((f) => ({ ...f, primaryAdminEmail: e.target.value }))}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Plan</label>
+                  <select
+                    value={editCompanyForm.plan}
+                    onChange={(e) => setEditCompanyForm((f) => ({ ...f, plan: e.target.value }))}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm bg-white"
+                  >
+                    <option value="STARTER">STARTER</option>
+                    <option value="GROWTH">GROWTH</option>
+                    <option value="ENTERPRISE">ENTERPRISE</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Status</label>
+                  <select
+                    value={editCompanyForm.status}
+                    onChange={(e) => setEditCompanyForm((f) => ({ ...f, status: e.target.value }))}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm bg-white"
+                  >
+                    <option value="ACTIVE">ACTIVE</option>
+                    <option value="TRIAL">TRIAL</option>
+                    <option value="SUSPENDED">SUSPENDED</option>
+                    <option value="ARCHIVED">ARCHIVED</option>
+                  </select>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Max Admins</label>
+                  <input
+                    type="number"
+                    min={1}
+                    value={editCompanyForm.maxAdmins}
+                    onChange={(e) => setEditCompanyForm((f) => ({ ...f, maxAdmins: Number(e.target.value) }))}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Max Jobs</label>
+                  <input
+                    type="number"
+                    min={1}
+                    value={editCompanyForm.maxJobs}
+                    onChange={(e) => setEditCompanyForm((f) => ({ ...f, maxJobs: Number(e.target.value) }))}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm"
+                  />
+                </div>
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setEditCompany(null)}
+                  className="px-3.5 py-2 rounded-lg border border-slate-200 text-sm text-slate-600"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={editCompanyBusy}
+                  className="px-4 py-2 rounded-lg bg-[#007EA7] hover:bg-[#0B1B48] text-white text-sm font-semibold disabled:opacity-60"
+                >
+                  {editCompanyBusy ? "Saving..." : "Save Changes"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Company Modal */}
+      {deleteCompanyTarget && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="w-full max-w-md bg-white rounded-2xl shadow-2xl border border-slate-200 p-6">
+            <div className="flex items-center justify-between mb-3">
+              <h3 className="text-base font-bold text-rose-700">Delete Company</h3>
+              <button
+                type="button"
+                onClick={() => setDeleteCompanyTarget(null)}
+                className="text-slate-400 hover:text-slate-700"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="text-sm text-slate-600 mb-3">
+              Remove <strong>{deleteCompanyTarget.name}</strong> (<code className="font-mono text-xs">{deleteCompanyTarget.slug}</code>) from the control plane?
+            </p>
+            <label className="flex items-start gap-2.5 p-3 rounded-lg border border-rose-200 bg-rose-50 text-xs text-rose-800 mb-4 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={dropCompanyDb}
+                onChange={(e) => setDropCompanyDb(e.target.checked)}
+                className="mt-0.5"
+              />
+              <span>
+                Also permanently <strong>DROP</strong> PostgreSQL database{" "}
+                <code className="font-mono font-semibold">{deleteCompanyTarget.dbName}</code>. This cannot be undone.
+              </span>
+            </label>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setDeleteCompanyTarget(null)}
+                className="px-3.5 py-2 rounded-lg border border-slate-200 text-sm text-slate-600"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={deleteCompanyBusy}
+                onClick={() => void handleDeleteCompany()}
+                className="px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-sm font-semibold disabled:opacity-60"
+              >
+                {deleteCompanyBusy ? "Deleting..." : "Delete Company"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Edit Super Admin Modal */}
+      {editSa && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="w-full max-w-md bg-white rounded-2xl shadow-2xl border border-slate-200 p-6">
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-base font-bold text-[#0B1B48]">Edit Super Admin</h3>
+              <button type="button" onClick={() => setEditSa(null)} className="text-slate-400 hover:text-slate-700">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handleUpdateSuperAdmin} className="space-y-3.5">
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">Full Name</label>
+                <input
+                  required
+                  value={editSaForm.name}
+                  onChange={(e) => setEditSaForm((f) => ({ ...f, name: e.target.value }))}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">Email</label>
+                <input
+                  type="email"
+                  required
+                  value={editSaForm.email}
+                  onChange={(e) => setEditSaForm((f) => ({ ...f, email: e.target.value }))}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">New Password (optional, min 8 chars)</label>
+                <input
+                  type="password"
+                  minLength={8}
+                  value={editSaForm.newPassword}
+                  onChange={(e) => setEditSaForm((f) => ({ ...f, newPassword: e.target.value }))}
+                  placeholder="Leave blank to keep current password"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setEditSa(null)}
+                  className="px-3.5 py-2 rounded-lg border border-slate-200 text-sm text-slate-600"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={editSaBusy}
+                  className="px-4 py-2 rounded-lg bg-[#007EA7] hover:bg-[#0B1B48] text-white text-sm font-semibold disabled:opacity-60"
+                >
+                  {editSaBusy ? "Saving..." : "Save Changes"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Super Admin Modal */}
+      {deleteSaTarget && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="w-full max-w-md bg-white rounded-2xl shadow-2xl border border-slate-200 p-6">
+            <div className="flex items-center justify-between mb-3">
+              <h3 className="text-base font-bold text-rose-700">Delete Super Admin</h3>
+              <button
+                type="button"
+                onClick={() => setDeleteSaTarget(null)}
+                className="text-slate-400 hover:text-slate-700"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="text-sm text-slate-600 mb-4">
+              Permanently delete Super Admin <strong>{deleteSaTarget.name}</strong> ({deleteSaTarget.email})?
+            </p>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setDeleteSaTarget(null)}
+                className="px-3.5 py-2 rounded-lg border border-slate-200 text-sm text-slate-600"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={deleteSaBusy}
+                onClick={() => void handleDeleteSuperAdmin()}
+                className="px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-sm font-semibold disabled:opacity-60"
+              >
+                {deleteSaBusy ? "Deleting..." : "Delete Account"}
+              </button>
+            </div>
           </div>
         </div>
       )}

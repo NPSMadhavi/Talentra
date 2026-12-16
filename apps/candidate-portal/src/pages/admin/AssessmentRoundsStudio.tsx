@@ -632,7 +632,7 @@ function downloadTaskPdf(task: PracticalTask, jobTitle: string, candidateName: s
   const sanitize = (str: string) => str.replace(/\\/g, "\\\\").replace(/\(/g, "\\(").replace(/\)/g, "\\)");
 
   const lines: string[] = [
-    `BRUTALLYHIRED ASSESSMENT STUDIO`,
+    `TALENTRA AI ASSESSMENT STUDIO`,
     `ROUND 2: TECHNICAL PRACTICAL EVALUATION TASK`,
     `------------------------------------------------------------------------`,
     `Candidate: ${candidateName || "Candidate"}`,
