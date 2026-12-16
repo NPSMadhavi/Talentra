@@ -79,16 +79,7 @@ export const prisma: PrismaClient = new Proxy({} as PrismaClient, {
 
 function resolveMasterDbUrl(): string | undefined {
   if (process.env.MASTER_DATABASE_URL) return process.env.MASTER_DATABASE_URL;
-  const base = process.env.DATABASE_URL || process.env.POSTGRES_ADMIN_URL;
-  if (!base) return undefined;
-  try {
-    const u = new URL(base);
-    if (u.pathname === "/brutallyhired_master") return u.toString();
-    u.pathname = "/brutallyhired_master";
-    return u.toString();
-  } catch {
-    return undefined;
-  }
+  return process.env.DATABASE_URL || process.env.POSTGRES_ADMIN_URL || undefined;
 }
 
 const masterUrl = resolveMasterDbUrl();

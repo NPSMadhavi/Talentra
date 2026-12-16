@@ -3,7 +3,7 @@ import type { NextFunction, Request, Response } from "express";
 import { getTenantDb, resolveDefaultActiveCompany } from "../services/tenantDbManager.service.js";
 
 /**
- * Resolves the active company database from Master DB (`brutallyhired_master`)
+ * Resolves the active company database from the Master DB (`DATABASE_URL`)
  * and binds its isolated PrismaClient to AsyncLocalStorage for the request lifecycle.
  * Skips `/super-admin` and `/health` so the Super Admin control plane never depends
  * on any tenant database being present.

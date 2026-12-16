@@ -65,7 +65,7 @@ export function deriveAdminDbUrl(): string {
 }
 
 export function deriveMasterDbUrl(): string {
-  return env.MASTER_DATABASE_URL || deriveDbUrlForName("brutallyhired_master");
+  return env.MASTER_DATABASE_URL || env.DATABASE_URL || "";
 }
 
 const companyRecordCache = new Map<string, { company: Company; at: number }>();
