@@ -8,7 +8,7 @@ export const notFoundHandler: RequestHandler = (_req, _res, next) => next(new Ht
 
 export const errorHandler: ErrorRequestHandler = (err, req, res, _next) => {
   if (err instanceof HttpError) {
-    res.status(err.status).json({ error: { code: err.code, fields: err.fields } });
+    res.status(err.status).json({ error: { code: err.code, message: err.message, fields: err.fields } });
     return;
   }
   if (err instanceof MulterError) {

@@ -1,11 +1,24 @@
 import { execFile } from "node:child_process";
 import crypto from "node:crypto";
+import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const REPO_ROOT = path.resolve(__dirname, "../../../..");
+function findRepoRoot(startDir: string): string {
+  let dir = startDir;
+  for (let i = 0; i < 6; i++) {
+    if (fs.existsSync(path.join(dir, "packages/db/prisma/schema.prisma"))) {
+      return dir;
+    }
+    const parent = path.dirname(dir);
+    if (parent === dir) break;
+    dir = parent;
+  }
+  return path.resolve(startDir, "../../..");
+}
+const REPO_ROOT = findRepoRoot(__dirname);
 import { CompanyPrismaClient, masterPrisma, MasterPrismaClient, PrismaClient, type Company } from "@verity/db";
 import { env } from "../config/env.js";
 import { hashPassword } from "./password.service.js";
@@ -49,7 +62,7 @@ export function deriveCompanyDbName(slug: string): string {
     .toLowerCase()
     .replace(/[^a-z0-9-]+/g, "-")
     .replace(/^-+|-+$/g, "");
-  return `bh_company_${cleanSlug.replace(/-/g, "_")}`;
+  return `talentra_${cleanSlug.replace(/-/g, "_")}`;
 }
 
 export function deriveDbUrlForName(dbName: string): string {
@@ -239,6 +252,15 @@ export async function provisionCompanyDatabase(input: {
     if (rows.length === 0) {
       await pgAdmin.$executeRawUnsafe(`CREATE DATABASE "${dbName}"`);
     }
+  } catch (err: any) {
+    logger.error({ err, dbName, slug: cleanSlug }, "Failed to create company PostgreSQL database");
+    throw new HttpError(
+      500,
+      "db_create_failed",
+      err?.message?.includes("permission denied")
+        ? `PostgreSQL user lacks CREATEDB permission to create "${dbName}". Grant CREATEDB or create the DB manually.`
+        : `Failed to create database "${dbName}": ${err?.message || "Unknown PostgreSQL error"}`,
+    );
   } finally {
     await pgAdmin.$disconnect();
   }
@@ -246,9 +268,26 @@ export async function provisionCompanyDatabase(input: {
   // 2. Push the full Company Prisma schema (matching Hexacheme & all controllers, including AssessmentTemplate/AssessmentQuestion)
   const schemaPath = path.join(REPO_ROOT, "packages/db/prisma/schema.prisma");
   const prismaBin = path.join(REPO_ROOT, "node_modules/prisma/build/index.js");
-  await execFileAsync(process.execPath, [prismaBin, "db", "push", `--schema=${schemaPath}`, "--skip-generate", "--accept-data-loss"], {
-    env: { ...process.env, DATABASE_URL: companyDbUrl },
-  });
+  if (!fs.existsSync(schemaPath)) {
+    throw new HttpError(500, "schema_not_found", `Prisma schema not found at ${schemaPath}`);
+  }
+  if (!fs.existsSync(prismaBin)) {
+    throw new HttpError(500, "prisma_bin_not_found", `Prisma CLI not found at ${prismaBin}`);
+  }
+  try {
+    await execFileAsync(
+      process.execPath,
+      [prismaBin, "db", "push", `--schema=${schemaPath}`, "--skip-generate", "--accept-data-loss"],
+      { env: { ...process.env, DATABASE_URL: companyDbUrl } },
+    );
+  } catch (err: any) {
+    logger.error({ err, dbName, schemaPath }, "Failed to push Prisma schema to new company database");
+    throw new HttpError(
+      500,
+      "schema_push_failed",
+      `Created DB "${dbName}" but schema push failed: ${err?.stderr || err?.message || "Unknown error"}`,
+    );
+  }
 
   // 3. Seed the Tenant, primary Admin User, PasswordCredential & Admin record inside the isolated Company DB
   const tenantDb = new PrismaClient({ datasources: { db: { url: companyDbUrl } } });
