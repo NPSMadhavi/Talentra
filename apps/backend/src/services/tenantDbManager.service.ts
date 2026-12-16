@@ -115,15 +115,25 @@ export async function resolveCompanyRecord(slugOrId: string): Promise<Company | 
 }
 
 function resolveCompanyDbUrl(company: Company): string {
+  const expectedDbName = (company.dbName || deriveCompanyDbName(company.slug)).replace(/^\/+/, "");
   let dbUrl = "";
   try {
     dbUrl = decryptDbUrl(company.databaseUrl);
-    if (!dbUrl.startsWith("postgres")) dbUrl = "";
+    if (!dbUrl.startsWith("postgres")) {
+      dbUrl = "";
+    } else if (expectedDbName) {
+      const parsed = new URL(dbUrl);
+      const urlDbName = parsed.pathname.replace(/^\/+/, "");
+      if (urlDbName !== expectedDbName) {
+        // Stale encrypted URL points to a different DB (e.g. migrated from local); derive from current DATABASE_URL + dbName
+        dbUrl = "";
+      }
+    }
   } catch {
     dbUrl = "";
   }
   if (!dbUrl) {
-    dbUrl = deriveDbUrlForName(company.dbName || deriveCompanyDbName(company.slug));
+    dbUrl = deriveDbUrlForName(expectedDbName);
   }
   return dbUrl;
 }
