@@ -219,6 +219,42 @@ export async function disconnectAllTenantClients(): Promise<void> {
   await Promise.allSettled(disconnects);
 }
 
+export function resolvePrismaPaths() {
+  const schemaPath = path.join(REPO_ROOT, "packages/db/prisma/schema.prisma");
+  const masterSchemaPath = path.join(REPO_ROOT, "packages/db/prisma/master.schema.prisma");
+  const candidates = [
+    path.join(REPO_ROOT, "node_modules/prisma/build/index.js"),
+    path.join(REPO_ROOT, "apps/backend/node_modules/prisma/build/index.js"),
+    path.join(REPO_ROOT, "packages/db/node_modules/prisma/build/index.js"),
+  ];
+  const prismaBin = candidates.find((p) => fs.existsSync(p)) || candidates[0]!;
+  return { schemaPath, masterSchemaPath, prismaBin };
+}
+
+export async function migrateMasterDatabase(masterDbUrl?: string): Promise<void> {
+  const targetUrl = masterDbUrl || deriveMasterDbUrl();
+  if (!targetUrl) throw new HttpError(500, "db_config_missing", "Master DATABASE_URL is not configured.");
+  const { masterSchemaPath, prismaBin } = resolvePrismaPaths();
+  if (!fs.existsSync(masterSchemaPath)) throw new HttpError(500, "schema_not_found", `Master schema not found at ${masterSchemaPath}`);
+  if (!fs.existsSync(prismaBin)) throw new HttpError(500, "prisma_bin_not_found", `Prisma CLI not found at ${prismaBin}`);
+  await execFileAsync(
+    process.execPath,
+    [prismaBin, "db", "push", `--schema=${masterSchemaPath}`, "--skip-generate"],
+    { env: { ...process.env, MASTER_DATABASE_URL: targetUrl } },
+  );
+}
+
+export async function migrateTenantDatabase(companyDbUrl: string, allowDataLoss = false): Promise<void> {
+  const { schemaPath, prismaBin } = resolvePrismaPaths();
+  if (!fs.existsSync(schemaPath)) throw new HttpError(500, "schema_not_found", `Prisma schema not found at ${schemaPath}`);
+  if (!fs.existsSync(prismaBin)) throw new HttpError(500, "prisma_bin_not_found", `Prisma CLI not found at ${prismaBin}`);
+  const args = [prismaBin, "db", "push", `--schema=${schemaPath}`, "--skip-generate"];
+  if (allowDataLoss) args.push("--accept-data-loss");
+  await execFileAsync(process.execPath, args, {
+    env: { ...process.env, DATABASE_URL: companyDbUrl },
+  });
+}
+
 export async function repairCompanyDatabaseUrl(
   company: Company,
 ): Promise<{ company: Company; dbName: string; latencyMs: number }> {
@@ -312,23 +348,11 @@ export async function provisionCompanyDatabase(input: {
     await pgAdmin.$disconnect();
   }
 
-  // 2. Push the full Company Prisma schema (including AssessmentTemplate/AssessmentQuestion)
-  const schemaPath = path.join(REPO_ROOT, "packages/db/prisma/schema.prisma");
-  const prismaBin = path.join(REPO_ROOT, "node_modules/prisma/build/index.js");
-  if (!fs.existsSync(schemaPath)) {
-    throw new HttpError(500, "schema_not_found", `Prisma schema not found at ${schemaPath}`);
-  }
-  if (!fs.existsSync(prismaBin)) {
-    throw new HttpError(500, "prisma_bin_not_found", `Prisma CLI not found at ${prismaBin}`);
-  }
+  // 2. Push the full Company Prisma schema (safe, without --accept-data-loss)
   try {
-    await execFileAsync(
-      process.execPath,
-      [prismaBin, "db", "push", `--schema=${schemaPath}`, "--skip-generate", "--accept-data-loss"],
-      { env: { ...process.env, DATABASE_URL: companyDbUrl } },
-    );
+    await migrateTenantDatabase(companyDbUrl, false);
   } catch (err: any) {
-    logger.error({ err, dbName, schemaPath }, "Failed to push Prisma schema to new company database");
+    logger.error({ err, dbName }, "Failed to push Prisma schema to new company database");
     throw new HttpError(
       500,
       "schema_push_failed",

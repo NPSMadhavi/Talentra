@@ -6,7 +6,7 @@ import { Bell, LogOut } from "@/components/ui/icons";
 import { Avatar } from "@/components/ui/misc";
 import { useRealtime } from "@/hooks/useRealtime";
 import { pullSharedAdminState } from "@/lib/sharedStateSync";
-import { BrandMark } from "./BrandMark";
+import { TalentraLogo } from "./BrandMark";
 import { Footer } from "./Footer";
 import { useTenantCtx } from "./TenantContext";
 
@@ -58,7 +58,7 @@ export function PortalLayout() {
         (item: any) =>
           (!userEmail || !item.email || item.email.toLowerCase() === userEmail) &&
           item.event?.id &&
-          !readSet.has(item.event.id)
+          !readSet.has(item.event.id),
       ).length;
     } catch {
       return 0;
@@ -76,55 +76,67 @@ export function PortalLayout() {
     me.data?.email;
 
   return (
-    <div className="flex min-h-screen flex-col">
-      <header className="border-b border-line bg-white">
-        <div className="page flex min-h-[76px] flex-wrap items-center justify-between gap-x-6 gap-y-3 py-3">
-          <Link to={myAppTo} className="min-h-[44px] no-underline">
-            <BrandMark />
+    <div
+      className="flex min-h-screen flex-col text-[#1d2a4a]"
+      style={{
+        background:
+          "radial-gradient(60% 420px at 0 0, rgba(211,232,242,0.67), transparent), radial-gradient(50% 380px at 100% 0, rgba(213,240,241,0.67), transparent), #f5f7f9",
+      }}
+    >
+      <header className="sticky top-0 z-20 border-b border-[#e3e8ef] bg-white/85 backdrop-blur-md">
+        <div className="mx-auto flex h-[68px] max-w-[1160px] items-center justify-between gap-4 px-6">
+          <Link to={myAppTo} className="flex items-center gap-2.5 no-underline">
+            <TalentraLogo height={28} />
           </Link>
           <div className="flex items-center gap-2.5">
             <Link
               to={myAppTo}
-              className={`rounded-xl px-3.5 py-2 text-sm font-semibold no-underline transition-colors ${
+              className={`rounded-full px-4 py-2 text-[13.5px] font-semibold no-underline transition-colors ${
                 isMyAppActive
-                  ? "bg-brand-soft text-brand"
-                  : "text-ink-2 hover:bg-canvas hover:text-ink"
+                  ? "bg-[#eaf4f9] text-[#146592]"
+                  : "text-[#5d6985] hover:bg-[#f5f7f9] hover:text-[#0f1b3d]"
               }`}
             >
               My application
             </Link>
             <Link
               to={`${basePrefix}/notifications`}
-              className="relative flex h-11 w-11 items-center justify-center rounded-full border border-line text-ink-2 hover:bg-canvas"
+              className="relative flex h-10 w-10 items-center justify-center rounded-full border border-[#e3e8ef] bg-white text-[#5d6985] transition hover:border-[#1a77a7] hover:text-[#1a77a7]"
               aria-label={unread ? t("common.notificationsUnread", { count: unread }) : t("common.notifications")}
             >
-              <Bell />
+              <Bell size={18} />
               {unread > 0 && (
-                <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full border-2 border-white bg-brand px-1 text-[11px] font-bold text-brand-fg">
+                <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full border-2 border-white bg-[#1a77a7] px-1 text-[11px] font-bold text-white">
                   {unread}
                 </span>
               )}
             </Link>
-            <Link to={`${basePrefix}/profile`} aria-label={t("common.myProfile")} className="rounded-full no-underline">
+            <Link
+              to={`${basePrefix}/profile`}
+              aria-label={t("common.myProfile")}
+              className="flex items-center gap-2 rounded-full border border-[#e3e8ef] bg-white py-1 pl-1 pr-3 text-[13.5px] font-semibold text-[#0f1b3d] no-underline transition hover:border-[#1a77a7]"
+            >
               <Avatar name={candidateName} />
+              {candidateName && <span className="hidden max-w-[140px] truncate sm:inline">{candidateName}</span>}
             </Link>
             <button
               type="button"
-              className="flex h-11 w-11 items-center justify-center rounded-full border border-line text-ink-2 hover:bg-canvas"
+              className="flex h-10 w-10 items-center justify-center rounded-full border border-[#e3e8ef] bg-white text-[#5d6985] transition hover:border-[#c2362f] hover:text-[#c2362f]"
               aria-label={t("common.signOut")}
               onClick={() => {
                 const jobLink = sessionStorage.getItem("bh_candidate_job_link");
                 logout.mutate(undefined, {
-                  onSuccess: () => navigate(jobLink ? `/signin?${new URLSearchParams({ returnTo: jobLink })}` : "/", { replace: true }),
+                  onSuccess: () =>
+                    navigate(jobLink ? `/signin?${new URLSearchParams({ returnTo: jobLink })}` : "/", { replace: true }),
                 });
               }}
             >
-              <LogOut />
+              <LogOut size={17} />
             </button>
           </div>
         </div>
       </header>
-      <main className="page flex flex-1 flex-col gap-6 py-10">
+      <main className="mx-auto flex w-full max-w-[1160px] flex-1 flex-col gap-6 px-6 py-7">
         <div key={location.pathname} className="rise flex flex-col gap-6">
           <Outlet />
         </div>

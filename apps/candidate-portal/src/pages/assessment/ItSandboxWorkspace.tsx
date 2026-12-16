@@ -1,8 +1,8 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { clsx } from "clsx";
 import { Button } from "@/components/ui/Button";
 
-export type ItRuntime = "node" | "python" | "java" | "react";
+export type ItRuntime = "node" | "typescript" | "python" | "java" | "cpp" | "react";
 
 export interface SandboxFile {
   filename: string;
@@ -19,11 +19,49 @@ interface ItRunOutput {
   testResults: Array<{ id: string; title: string; passed: boolean; details: string }>;
 }
 
-const COMPILERS: Array<{ id: ItRuntime; label: string }> = [
-  { id: "node", label: "Node.js" },
-  { id: "python", label: "Python" },
-  { id: "java", label: "Java" },
-  { id: "react", label: "React" },
+const COMPILERS: Array<{ id: ItRuntime; label: string; ext: string; lang: string; starter: string }> = [
+  {
+    id: "node",
+    label: "JavaScript",
+    ext: "solution.js",
+    lang: "javascript",
+    starter: `function solve(input) {\n  // Write your JavaScript solution here\n  return input;\n}\n\nmodule.exports = { solve };\n`,
+  },
+  {
+    id: "typescript",
+    label: "TypeScript",
+    ext: "solution.ts",
+    lang: "typescript",
+    starter: `export function solve<T>(input: T): T {\n  // Write your TypeScript solution here\n  return input;\n}\n`,
+  },
+  {
+    id: "python",
+    label: "Python",
+    ext: "solution.py",
+    lang: "python",
+    starter: `def solve(data):\n    # Write your Python solution here\n    return data\n\nif __name__ == "__main__":\n    print("Ready")\n`,
+  },
+  {
+    id: "java",
+    label: "Java",
+    ext: "Solution.java",
+    lang: "java",
+    starter: `public class Solution {\n    public static String solve(String input) {\n        // Write your Java solution here\n        return input;\n    }\n    public static void main(String[] args) {\n        System.out.println("Ready");\n    }\n}\n`,
+  },
+  {
+    id: "cpp",
+    label: "C++",
+    ext: "solution.cpp",
+    lang: "cpp",
+    starter: `#include <iostream>\n#include <string>\n\nstd::string solve(const std::string& input) {\n    // Write your C++ solution here\n    return input;\n}\n\nint main() {\n    std::cout << "Ready" << std::endl;\n    return 0;\n}\n`,
+  },
+  {
+    id: "react",
+    label: "React",
+    ext: "App.tsx",
+    lang: "tsx",
+    starter: `import { useState } from "react";\n\nexport default function App() {\n  const [count, setCount] = useState(0);\n  return <button onClick={() => setCount((c) => c + 1)}>Count: {count}</button>;\n}\n`,
+  },
 ];
 
 export function ItSandboxWorkspace({
@@ -44,6 +82,26 @@ export function ItSandboxWorkspace({
   const [running, setRunning] = useState(false);
   const [runOutput, setRunOutput] = useState<ItRunOutput | null>(null);
   const [runError, setRunError] = useState<string | null>(null);
+  const draftsByRuntimeRef = useRef<Partial<Record<ItRuntime, SandboxFile[]>>>({
+    [initialRuntime]: files,
+  });
+  const editorRef = useRef<HTMLTextAreaElement>(null);
+
+  const handleSelectRuntime = (nextRuntime: ItRuntime) => {
+    if (nextRuntime === runtime) return;
+    draftsByRuntimeRef.current[runtime] = files;
+    const saved = draftsByRuntimeRef.current[nextRuntime];
+    if (saved && saved.length > 0) {
+      onChangeFiles(saved);
+    } else {
+      const spec = COMPILERS.find((c) => c.id === nextRuntime) ?? COMPILERS[0]!;
+      onChangeFiles([{ filename: spec.ext, language: spec.lang, content: spec.starter }]);
+    }
+    setActiveIdx(0);
+    setRuntime(nextRuntime);
+    setRunError(null);
+    requestAnimationFrame(() => editorRef.current?.focus());
+  };
 
   const activeFile = files[activeIdx] || files[0] || { filename: "src/index.ts", language: "typescript", content: "" };
   const lineCount = Math.max(16, activeFile.content.split(/\r?\n/).length);
@@ -124,15 +182,15 @@ export function ItSandboxWorkspace({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center rounded-lg border border-line bg-white p-0.5">
+          <div className="flex flex-wrap items-center rounded-lg border border-line bg-white p-0.5">
             {COMPILERS.map((c) => (
               <button
                 key={c.id}
                 type="button"
-                onClick={() => setRuntime(c.id)}
+                onClick={() => handleSelectRuntime(c.id)}
                 className={clsx(
                   "rounded-md px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer",
-                  runtime === c.id ? "bg-[#007EA7] text-white" : "text-ink-2 hover:text-ink",
+                  runtime === c.id ? "bg-[#1a77a7] text-white" : "text-ink-2 hover:text-ink",
                 )}
               >
                 {c.label}
@@ -156,6 +214,7 @@ export function ItSandboxWorkspace({
           ))}
         </div>
         <textarea
+          ref={editorRef}
           value={activeFile.content}
           onChange={(e) => updateActiveContent(e.target.value)}
           onKeyDown={handleKeyDown}

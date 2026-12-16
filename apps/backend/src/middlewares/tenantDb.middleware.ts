@@ -23,9 +23,10 @@ export async function attachTenantDbContext(req: Request, _res: Response, next: 
     const explicitSlug = pathMatch?.[1] ? decodeURIComponent(pathMatch[1]) : "";
     const headerSlug = String(req.header("x-tenant-slug") || "").trim();
     const querySlug = typeof req.query?.tenantSlug === "string" ? req.query.tenantSlug.trim() : "";
+    const bodySlug = typeof req.body?.tenantSlug === "string" ? req.body.tenantSlug.trim() : "";
     const cookieSlug = typeof req.cookies?.verity_tenant === "string" ? req.cookies.verity_tenant.trim() : "";
 
-    let targetSlug = explicitSlug || headerSlug || querySlug || cookieSlug;
+    let targetSlug = explicitSlug || headerSlug || querySlug || bodySlug || cookieSlug;
 
     if (!targetSlug) {
       const def = await resolveDefaultActiveCompany();

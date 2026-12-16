@@ -30,6 +30,8 @@
     "db:generate": "npm run generate --workspace=@verity/db",
     "db:migrate": "npm run migrate:dev --workspace=@verity/db --",
     "db:deploy": "npm run migrate:deploy --workspace=@verity/db",
+    "db:migrate:tenants": "npm run db:migrate:tenants --workspace=@verity/backend --",
+    "db:repair-urls": "npm run db:repair-urls --workspace=@verity/backend --",
     "db:studio": "npm run studio --workspace=@verity/db",
     "tenant:create": "npm run tenant:create --workspace=@verity/backend --",
     "infra:up": "docker compose up -d"
