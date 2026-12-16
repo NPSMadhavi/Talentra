@@ -142,17 +142,29 @@ export async function resolveCompanyRecord(slugOrId: string): Promise<Company | 
 
 function resolveCompanyDbUrl(company: Company): string {
   const expectedDbName = (company.dbName || deriveCompanyDbName(company.slug)).replace(/^\/+/, "");
+  const baseUrl = resolveBasePgUrl();
   let dbUrl = "";
   try {
     dbUrl = decryptDbUrl(company.databaseUrl);
     if (!dbUrl.startsWith("postgres")) {
       dbUrl = "";
-    } else if (expectedDbName) {
+    } else {
       const parsed = new URL(dbUrl);
       const urlDbName = parsed.pathname.replace(/^\/+/, "");
-      if (urlDbName !== expectedDbName) {
+      if (expectedDbName && urlDbName !== expectedDbName) {
         // Stale encrypted URL points to a different DB (e.g. migrated from local); derive from current DATABASE_URL + dbName
         dbUrl = "";
+      } else if (baseUrl.startsWith("postgres")) {
+        const baseParsed = new URL(baseUrl);
+        if (
+          parsed.hostname !== baseParsed.hostname ||
+          parsed.port !== baseParsed.port ||
+          parsed.username !== baseParsed.username ||
+          parsed.password !== baseParsed.password
+        ) {
+          // Credentials or host changed in .env (e.g. local -> Plesk); derive from current DATABASE_URL
+          dbUrl = "";
+        }
       }
     }
   } catch {

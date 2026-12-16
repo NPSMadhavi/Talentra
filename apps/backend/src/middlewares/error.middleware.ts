@@ -33,10 +33,11 @@ export const errorHandler: ErrorRequestHandler = (err, req, res, _next) => {
     }
   }
   if (err instanceof Prisma.PrismaClientInitializationError) {
-    logger.error({ err, path: req.path }, "database initialization error");
+    logger.error({ err, errorCode: err.errorCode, path: req.path }, "database initialization error");
     res.status(503).json({
       error: {
         code: "tenant_db_unavailable",
+        prismaCode: err.errorCode || undefined,
         message: "Unable to connect to workspace database.",
       },
     });
