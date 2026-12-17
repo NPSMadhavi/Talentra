@@ -23,7 +23,9 @@ type Options = {
 
 export async function api<T>(path: string, opts: Options = {}): Promise<T> {
   const method = opts.method ?? (opts.json !== undefined || opts.form || opts.body ? "POST" : "GET");
-  const headers: Record<string, string> = { accept: "application/json" };
+  // Common /admin portal: identify admin requests so backend reads the admin session cookie
+  // and resolves the tenant DB from the signed admin-company cookie.
+  const headers: Record<string, string> = { accept: "application/json", "x-talentra-portal": "admin" };
   if (method !== "GET") headers["x-verity-csrf"] = "1";
   let body: BodyInit | undefined;
   if (opts.json !== undefined) {

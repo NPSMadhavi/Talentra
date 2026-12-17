@@ -13,10 +13,10 @@ import { useTenantCtx } from "./TenantContext";
 export function PortalLayout() {
   const tenant = useTenantCtx();
   const { t } = useTranslation();
-  const me = useMe();
+  const me = useMe("candidate");
   const navigate = useNavigate();
   const location = useLocation();
-  const logout = useLogout();
+  const logout = useLogout("candidate");
   const tenantAppMatch = useMatch("/:tenant/applications/:appId/*");
   const rootAppMatch = useMatch("/applications/:appId/*");
   const appMatch = tenantAppMatch ?? rootAppMatch;

@@ -200,7 +200,8 @@ export const inviteStaff = ah(async (req, res) => {
       update: { passwordHash },
     });
   }
-  await sendTemplate({ to: email, template: "staff_invited", tenant, vars: {}, path: `/${tenant.slug}/admin` });
+  // Common admin login URL (no company-specific admin path)
+  await sendTemplate({ to: email, template: "staff_invited", tenant, vars: {}, path: `/admin` });
   res.status(201).json(admin);
 });
 

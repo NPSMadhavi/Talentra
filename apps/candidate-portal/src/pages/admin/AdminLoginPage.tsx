@@ -1,7 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAdminPasswordLogin, useRequestAdminPasswordReset } from "@/api/hooks";
-import { useTenantCtx } from "@/components/layout/TenantContext";
 import { TalentraLogo } from "@/components/layout/BrandMark";
 import { Button } from "@/components/ui/Button";
 import { InlineError, Notice } from "@/components/ui/feedback";
@@ -47,9 +46,7 @@ const PREVIEW_ROWS = [
 ];
 
 export function AdminLoginPage() {
-  const tenant = useTenantCtx();
   const navigate = useNavigate();
-  const returnTo = tenant.slug === "talentra" ? "/admin" : `/${tenant.slug}/admin`;
   const login = useAdminPasswordLogin();
   const reset = useRequestAdminPasswordReset();
   const [email, setEmail] = useState("");
@@ -61,16 +58,13 @@ export function AdminLoginPage() {
 
   const handleLogin = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    // Common /admin login: company resolved from master DB by admin email.
     login.mutate(
-      { email, password, tenantSlug: tenant.slug },
+      { email, password },
       {
-        onSuccess: (res) => {
-          const resolvedSlug = res?.tenantSlug;
-          const targetPath =
-            resolvedSlug && resolvedSlug !== "talentra" && resolvedSlug !== "brutallyhired"
-              ? `/${resolvedSlug}/admin`
-              : returnTo;
-          navigate(targetPath, { replace: true });
+        onSuccess: () => {
+          // All company admins land on the shared dashboard URL; tenant DB/branding is resolved server-side.
+          navigate("/admin", { replace: true });
         },
       },
     );
@@ -78,10 +72,7 @@ export function AdminLoginPage() {
 
   const handleResetRequest = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    reset.mutate(
-      { email, tenantSlug: tenant.slug },
-      { onSuccess: () => setResetSent(true) },
-    );
+    reset.mutate({ email }, { onSuccess: () => setResetSent(true) });
   };
 
   return (

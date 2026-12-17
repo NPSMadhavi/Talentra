@@ -545,17 +545,22 @@ function AdminSubPage({
 
 export function AdminDashboard() {
   const tenant = useTenantCtx();
+
   const navigate = useNavigate();
   const me = useMe("admin");
   const logout = useLogout("admin");
-  const staffMembership = me.data?.staffOf.find(
-    (membership) =>
-      membership.tenantSlug === tenant.slug ||
-      (tenant.slug === "talentra" && membership.tenantSlug === "brutallyhired") ||
-      (tenant.slug === "brutallyhired" && membership.tenantSlug === "talentra"),
-  );
+  // Common /admin URL: tenant is resolved from authenticated admin membership (master DB), not from URL.
+  const staffMembership =
+    me.data?.staffOf.find(
+      (membership) =>
+        membership.tenantSlug === tenant.slug ||
+        (tenant.slug === "talentra" && membership.tenantSlug === "brutallyhired") ||
+        (tenant.slug === "brutallyhired" && membership.tenantSlug === "talentra"),
+    ) ??
+    (me.data?.staffOf?.length === 1 ? me.data.staffOf[0] : null);
   const hasStaffAccess = Boolean(staffMembership);
-  const adminHomePath = tenant.slug === "talentra" ? "/admin" : `/${tenant.slug}/admin`;
+  const adminHomePath = "/admin";
+  const tenantSlug = staffMembership?.tenantSlug || tenant.slug; // resolved company slug (common /admin)
 
   const handleSignOut = () => {
     logout.mutate(undefined, {
@@ -739,8 +744,8 @@ export function AdminDashboard() {
       recipientName: app.candidateName || "Candidate",
       stage: "SHORTLISTED",
       jobTitle: app.jobTitle,
-      portalPath: `/${tenant.slug}/applications/${app.id}`,
-      tenantSlug: tenant.slug,
+      portalPath: `/${tenantSlug}/applications/${app.id}`,
+      tenantSlug: tenantSlug,
       customSubject: `Select Your Round 1 Time Slot — ${app.jobTitle}`,
       customHeading: `Choose Your Round 1 Slot`,
       customBody: `Dear ${app.candidateName || "Candidate"},\n\nPlease select your preferred Round 1 date and time from the available slots in your candidate portal:\n\n${slots.map((s) => `• ${s.label}`).join("\n")}\n\nYour Round 1 assessment button will enable 10 minutes before your scheduled time.`,
@@ -766,7 +771,7 @@ export function AdminDashboard() {
     const expiryDays = getScreeningDeadlineDays();
     const sentAtIso = new Date().toISOString();
     const expiresAtIso = new Date(Date.now() + expiryDays * 24 * 3600 * 1000).toISOString();
-    const screeningUrl = `${window.location.origin}/${tenant.slug}/applications/${app.id}/screening`;
+    const screeningUrl = `${window.location.origin}/${tenantSlug}/applications/${app.id}/screening`;
     const questionSummary = questions
       .map((q, idx) => `${idx + 1}. ${q.prompt}`)
       .join("\n");
@@ -828,8 +833,8 @@ export function AdminDashboard() {
       recipientName: app.candidateName || "Candidate",
       stage: "ASSESSMENT",
       jobTitle: app.jobTitle,
-      portalPath: `/${tenant.slug}/applications/${app.id}/screening`,
-      tenantSlug: tenant.slug,
+      portalPath: `/${tenantSlug}/applications/${app.id}/screening`,
+      tenantSlug: tenantSlug,
       customSubject: `Screening Test Questions (${expiryDays}-Day Link) — ${app.jobTitle}`,
       customHeading: `Complete Your Screening Test for ${app.jobTitle}`,
       customBody: `Hi ${app.candidateName || "Candidate"}, please complete the following screening questions in your candidate portal (${screeningUrl}) within ${expiryDays} days (expires ${new Date(expiresAtIso).toLocaleDateString()}):\n\n${questionSummary}`,
@@ -862,8 +867,8 @@ export function AdminDashboard() {
             recipientName: a.candidateName || "Candidate",
             stage: "ON_HOLD",
             jobTitle: a.jobTitle,
-            portalPath: `/${tenant.slug}/applications/${a.id}/screening`,
-            tenantSlug: tenant.slug,
+            portalPath: `/${tenantSlug}/applications/${a.id}/screening`,
+            tenantSlug: tenantSlug,
             customSubject: `Screening Deadline Expired — ${a.jobTitle}`,
             customHeading: `Screening Questionnaire Deadline Expired`,
             customBody: `Your ${expiryDays * 24}-hour screening deadline for ${a.jobTitle} has expired. Your application is marked as Screening Expired for HR review, and you can request an extension or accommodation in the portal.`,
@@ -901,8 +906,8 @@ export function AdminDashboard() {
             recipientName: a.candidateName || "Candidate",
             stage: "ASSESSMENT",
             jobTitle: a.jobTitle,
-            portalPath: `/${tenant.slug}/applications/${a.id}/screening`,
-            tenantSlug: tenant.slug,
+            portalPath: `/${tenantSlug}/applications/${a.id}/screening`,
+            tenantSlug: tenantSlug,
             customSubject: `Reminder: Complete Your Screening Test — ${a.jobTitle}`,
             customHeading: `24-Hour Reminder: Screening Test Pending`,
             customBody: `Hi ${a.candidateName || "Candidate"}, please complete your screening test for ${a.jobTitle} before the ${expiryDays}-day link expires.`,
@@ -922,12 +927,12 @@ export function AdminDashboard() {
     checkScreeningDeadlines();
     const interval = setInterval(checkScreeningDeadlines, 60000);
     return () => clearInterval(interval);
-  }, [applications, tenant.slug]);
+  }, [applications, tenantSlug]);
 
   const handleAssignRoundOne = async (app: ApplicationItem) => {
-    const examUrl = `${window.location.origin}/${tenant.slug}/applications/${app.id}/assessments/invite-${app.id}`;
+    const examUrl = `${window.location.origin}/${tenantSlug}/applications/${app.id}/assessments/invite-${app.id}`;
     try {
-      await api(tp(tenant.slug, `/admin/applications/${encodeURIComponent(app.id)}/stage`), {
+      await api(tp(tenantSlug, `/admin/applications/${encodeURIComponent(app.id)}/stage`), {
         method: "POST",
         json: { stage: "ASSESSMENT", note: "Round 1 practical assessment assigned." },
       });
@@ -986,8 +991,8 @@ export function AdminDashboard() {
       recipientName: app.candidateName || "Candidate",
       stage: "ASSESSMENT",
       jobTitle: app.jobTitle,
-      portalPath: `/${tenant.slug}/applications/${app.id}/assessments/invite-${app.id}`,
-      tenantSlug: tenant.slug,
+      portalPath: `/${tenantSlug}/applications/${app.id}/assessments/invite-${app.id}`,
+      tenantSlug: tenantSlug,
       customSubject: `Round 1 Practical Assessment Invitation — ${app.jobTitle}`,
       customHeading: `Your Round 1 Practical Assessment is Ready!`,
       customBody: `Congratulations ${app.candidateName || "Candidate"}! HR has assigned Round 1 (Technical & Architecture Practical Assessment) for the ${app.jobTitle} opening at Brutallyhired. Please open the candidate portal to complete your practical assessment before the deadline.`,
@@ -1015,7 +1020,7 @@ export function AdminDashboard() {
     if (!target) return;
 
     try {
-      await api(tp(tenant.slug, `/admin/applications/${encodeURIComponent(target.id)}/stage`), {
+      await api(tp(tenantSlug, `/admin/applications/${encodeURIComponent(target.id)}/stage`), {
         method: "POST",
         json: { stage: "INTERVIEW", note: "Candidate selected for Round 2." },
       });
@@ -1061,7 +1066,7 @@ export function AdminDashboard() {
     } catch { }
 
     // Ensure backend Round 2 project is generated if backend workflow is active
-    fetch(`/api/t/${tenant.slug}/workflow/applications/${target.id}/round2/generate`, {
+    fetch(`/api/t/${tenantSlug}/workflow/applications/${target.id}/round2/generate`, {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-verity-csrf": "1" },
       body: JSON.stringify({}),
@@ -1094,8 +1099,8 @@ export function AdminDashboard() {
       jobTitle: target.jobTitle,
       roundNumber: 2,
       roundTitle: "Round 2: Live Technical & System Deep-Dive",
-      portalPath: `/${tenant.slug}/applications/${target.id}/interviews`,
-      tenantSlug: tenant.slug,
+      portalPath: `/${tenantSlug}/applications/${target.id}/interviews`,
+      tenantSlug: tenantSlug,
       customSubject: `Congratulations! Select your slot for Round 2: Technical Deep-Dive — ${target.jobTitle}`,
       customHeading: `You've Passed Round 1! Choose your Round 2 Interview Slot`,
       customBody: `Congratulations ${target.candidateName || "Candidate"}! You have successfully passed Round 1 (Technical & Architecture Practical Assessment) for the ${target.jobTitle} position at Brutallyhired. HR has reviewed your submission and selected you for Round 2 (Live Technical & System Deep-Dive with ${round2InterviewerName}). Please open the candidate portal interviews module to select your preferred interview time slot.`,
@@ -1347,7 +1352,7 @@ export function AdminDashboard() {
     if (!silent) setDatabaseLoading(true);
     setDatabaseError(null);
     try {
-      const base = tp(tenant.slug, "/admin");
+      const base = tp(tenantSlug, "/admin");
       const [jobRes, appRes, staffRes, interviewRes, candRes] = await Promise.allSettled([
         api<{ items: AdminJobRecord[] }>(`${base}/jobs`),
         api<{ items: AdminApplicationRecord[] }>(`${base}/applications`),
@@ -1414,7 +1419,7 @@ export function AdminDashboard() {
     } finally {
       if (!silent) setDatabaseLoading(false);
     }
-  }, [tenant.slug, staffMembership?.role]);
+  }, [tenantSlug, staffMembership?.role]);
 
   useEffect(() => {
     if (!hasStaffAccess) return;
@@ -1534,7 +1539,7 @@ export function AdminDashboard() {
     let cancelled = false;
     (async () => {
       try {
-        const res = await fetch(`/api/t/${tenant.slug}/applications/${viewingResumeApp.id}/draft`, {
+        const res = await fetch(`/api/t/${tenantSlug}/applications/${viewingResumeApp.id}/draft`, {
           credentials: "include",
         });
         if (res.ok) {
@@ -1548,7 +1553,7 @@ export function AdminDashboard() {
       } catch { }
 
       try {
-        const res = await fetch(`/api/t/${tenant.slug}/profile`, { credentials: "include" });
+        const res = await fetch(`/api/t/${tenantSlug}/profile`, { credentials: "include" });
         if (res.ok) {
           const data = await res.json();
           if (
@@ -1565,7 +1570,7 @@ export function AdminDashboard() {
     return () => {
       cancelled = true;
     };
-  }, [viewingResumeApp, tenant.slug]);
+  }, [viewingResumeApp, tenantSlug]);
   const [aiAssessmentGenerating, setAiAssessmentGenerating] = useState(false);
   const [candidateAiExamUrl, setCandidateAiExamUrl] = useState<string | null>(null);
   const [copiedExamLink, setCopiedExamLink] = useState(false);
@@ -1648,7 +1653,7 @@ export function AdminDashboard() {
     }
 
     // Also fetch latest draft from backend database
-    fetch(`/api/t/${tenant.slug}/jobs-draft`)
+    fetch(`/api/t/${tenantSlug}/jobs-draft`)
       .then((r) => r.json())
       .then((data) => {
         if (data?.draft) {
@@ -1666,7 +1671,7 @@ export function AdminDashboard() {
         }
       })
       .catch(() => undefined);
-  }, [tenant.slug]);
+  }, [tenantSlug]);
 
   const handleAutoGenerateDesc = () => {
     setGenerateError("");
@@ -1713,7 +1718,7 @@ export function AdminDashboard() {
     setHasDraftLoaded(true);
 
     try {
-      await fetch(`/api/t/${tenant.slug}/jobs-draft`, {
+      await fetch(`/api/t/${tenantSlug}/jobs-draft`, {
         method: "POST",
         headers: { "Content-Type": "application/json", "x-verity-csrf": "1" },
         body: JSON.stringify(draftPayload),
@@ -1753,7 +1758,7 @@ export function AdminDashboard() {
     };
 
     try {
-      const created = await api<AdminJobRecord>(tp(tenant.slug, "/admin/jobs"), {
+      const created = await api<AdminJobRecord>(tp(tenantSlug, "/admin/jobs"), {
         method: "POST",
         json: toAdminJobPayload(newJobItem),
       });
@@ -1820,7 +1825,7 @@ export function AdminDashboard() {
     if (!activeReviewApp) return;
     const finalReason = selectedRejectReason + (rejectCustomNote.trim() ? ` — ${rejectCustomNote.trim()}` : "");
     try {
-      await api(tp(tenant.slug, `/admin/applications/${encodeURIComponent(activeReviewApp.id)}/stage`), {
+      await api(tp(tenantSlug, `/admin/applications/${encodeURIComponent(activeReviewApp.id)}/stage`), {
         method: "POST",
         json: { stage: rejectActionType, note: finalReason },
       });
@@ -1859,8 +1864,8 @@ export function AdminDashboard() {
       recipientName: activeReviewApp.candidateName || "Candidate",
       stage: rejectActionType as any,
       jobTitle: activeReviewApp.jobTitle,
-      portalPath: `/${tenant.slug}/applications/${activeReviewApp.id}`,
-      tenantSlug: tenant.slug,
+      portalPath: `/${tenantSlug}/applications/${activeReviewApp.id}`,
+      tenantSlug: tenantSlug,
       customHeading:
         rejectActionType === "REJECTED"
           ? `Application Update: ${activeReviewApp.jobTitle}`
@@ -1878,7 +1883,7 @@ export function AdminDashboard() {
   const handleRestoreCandidate = async () => {
     if (!activeReviewApp) return;
     try {
-      await api(tp(tenant.slug, `/admin/applications/${encodeURIComponent(activeReviewApp.id)}/stage`), {
+      await api(tp(tenantSlug, `/admin/applications/${encodeURIComponent(activeReviewApp.id)}/stage`), {
         method: "POST",
         json: { stage: "IN_REVIEW", note: "Application restored for review." },
       });
@@ -2233,7 +2238,7 @@ export function AdminDashboard() {
     const app = specificApp || activeReviewApp;
     if (!app) return;
     try {
-      await api(tp(tenant.slug, `/admin/applications/${encodeURIComponent(app.id)}/stage`), {
+      await api(tp(tenantSlug, `/admin/applications/${encodeURIComponent(app.id)}/stage`), {
         method: "POST",
         json: { stage: targetStage },
       });
@@ -2272,10 +2277,10 @@ export function AdminDashboard() {
     // Automatically dispatch email notification for milestone stages
     if (["SHORTLISTED", "ASSESSMENT", "INTERVIEW", "OFFER", "HIRED"].includes(targetStage)) {
       let portalPath = "";
-      if (targetStage === "ASSESSMENT") portalPath = `/${tenant.slug}/applications/${app.id}/assessments`;
-      if (targetStage === "INTERVIEW") portalPath = `/${tenant.slug}/applications/${app.id}/interviews`;
-      if (targetStage === "OFFER") portalPath = `/${tenant.slug}/applications/${app.id}/offer`;
-      if (targetStage === "HIRED") portalPath = `/${tenant.slug}/applications/${app.id}/onboarding`;
+      if (targetStage === "ASSESSMENT") portalPath = `/${tenantSlug}/applications/${app.id}/assessments`;
+      if (targetStage === "INTERVIEW") portalPath = `/${tenantSlug}/applications/${app.id}/interviews`;
+      if (targetStage === "OFFER") portalPath = `/${tenantSlug}/applications/${app.id}/offer`;
+      if (targetStage === "HIRED") portalPath = `/${tenantSlug}/applications/${app.id}/onboarding`;
 
       const sent = await sendEmailNotification({
         to: app.email,
@@ -2283,7 +2288,7 @@ export function AdminDashboard() {
         stage: targetStage as any,
         jobTitle: app.jobTitle,
         portalPath,
-        tenantSlug: tenant.slug,
+        tenantSlug: tenantSlug,
       });
 
       setEmailNotice({
@@ -2328,7 +2333,7 @@ export function AdminDashboard() {
     setAiAssessmentGenerating(true);
     try {
       let inviteId = `invite-${Date.now()}`;
-      let examUrl = `${window.location.origin}/${tenant.slug}/applications/${app.id}/assessments/${inviteId}`;
+      let examUrl = `${window.location.origin}/${tenantSlug}/applications/${app.id}/assessments/${inviteId}`;
       let templateTitle = `${app.jobTitle} AI Technical Assessment - ${app.candidateName || "Candidate"}`;
 
       // Call backend approve-assessment endpoint
@@ -2353,8 +2358,8 @@ export function AdminDashboard() {
         recipientName: app.candidateName || "Candidate",
         stage: "ASSESSMENT",
         jobTitle: app.jobTitle,
-        portalPath: `/${tenant.slug}/applications/${app.id}/assessments/${inviteId}`,
-        tenantSlug: tenant.slug,
+        portalPath: `/${tenantSlug}/applications/${app.id}/assessments/${inviteId}`,
+        tenantSlug: tenantSlug,
         customHeading: `AI Assessment Invitation: ${app.jobTitle}`,
         customBody: `You have been approved for the next stage of ${app.jobTitle} at Brutallyhired! Our AI has generated a customized technical MCQ assessment specifically calibrated to your skillset. Please click the exam link below to start your proctored assessment before the 72-hour deadline.`,
       });
@@ -2468,7 +2473,7 @@ export function AdminDashboard() {
         };
 
         try {
-          const created = await api<AdminJobRecord>(tp(tenant.slug, "/admin/jobs"), {
+          const created = await api<AdminJobRecord>(tp(tenantSlug, "/admin/jobs"), {
             method: "POST",
             json: toAdminJobPayload(item),
           });
@@ -2530,7 +2535,7 @@ export function AdminDashboard() {
           description: editJobDesc.trim(),
         };
         try {
-          const saved = await api<AdminJobRecord>(tp(tenant.slug, `/admin/jobs/${encodeURIComponent(editingJob.id)}`), {
+          const saved = await api<AdminJobRecord>(tp(tenantSlug, `/admin/jobs/${encodeURIComponent(editingJob.id)}`), {
             method: "PUT",
             json: toAdminJobPayload(updated),
           });
@@ -2555,7 +2560,7 @@ export function AdminDashboard() {
       confirmLabel: "Yes, Delete Job",
       onConfirm: async () => {
         try {
-          await api<void>(tp(tenant.slug, `/admin/jobs/${encodeURIComponent(job.id)}`), { method: "DELETE" });
+          await api<void>(tp(tenantSlug, `/admin/jobs/${encodeURIComponent(job.id)}`), { method: "DELETE" });
           await reloadDatabaseData();
           if (viewJobModal?.id === job.id) setViewJobModal(null);
           showFeedback(`Job opening "${job.title}" deleted from the database.`);
@@ -2587,7 +2592,7 @@ export function AdminDashboard() {
       confirmLabel: "Yes, Create Candidate",
       onConfirm: async () => {
         try {
-          await api(tp(tenant.slug, "/admin/applications"), {
+          await api(tp(tenantSlug, "/admin/applications"), {
             method: "POST",
             json: {
               name: candName.trim(),
@@ -2633,7 +2638,7 @@ export function AdminDashboard() {
       confirmLabel: "Yes, Save Changes",
       onConfirm: async () => {
         try {
-          await api(tp(tenant.slug, `/admin/applications/${encodeURIComponent(editingCandidate.id)}/candidate`), {
+          await api(tp(tenantSlug, `/admin/applications/${encodeURIComponent(editingCandidate.id)}/candidate`), {
             method: "PUT",
             json: {
               name: editCandName.trim(),
@@ -2673,9 +2678,9 @@ export function AdminDashboard() {
         try {
           if (app.id.startsWith("cand_only_")) {
             const candidateId = app.id.slice("cand_only_".length);
-            await api<void>(tp(tenant.slug, `/admin/candidates/${encodeURIComponent(candidateId)}`), { method: "DELETE" });
+            await api<void>(tp(tenantSlug, `/admin/candidates/${encodeURIComponent(candidateId)}`), { method: "DELETE" });
           } else {
-            await api<void>(tp(tenant.slug, `/admin/applications/${encodeURIComponent(app.id)}`), { method: "DELETE" });
+            await api<void>(tp(tenantSlug, `/admin/applications/${encodeURIComponent(app.id)}`), { method: "DELETE" });
           }
         } catch (error) {
           showFeedback(adminErrorMessage(error, "Unable to delete this candidate. Please retry."), "error");
@@ -2758,7 +2763,7 @@ export function AdminDashboard() {
 
         const remainingApps = applications.filter((candidate) => candidate.id !== app.id);
         setApplications(remainingApps);
-        void pushSharedAdminState(tenant.slug, { bh_admin_applications: remainingApps });
+        void pushSharedAdminState(tenantSlug, { bh_admin_applications: remainingApps });
         window.dispatchEvent(new Event("storage"));
         window.dispatchEvent(new CustomEvent("bh_application_updated", { detail: { action: "DELETED", appId: app.id } }));
         if (activeReviewApp?.id === app.id) {
@@ -2785,7 +2790,7 @@ export function AdminDashboard() {
       confirmLabel: "Send Invitation",
       onConfirm: async () => {
         try {
-          await api(tp(tenant.slug, "/admin/staff"), {
+          await api(tp(tenantSlug, "/admin/staff"), {
             method: "POST",
             json: {
               email: staffEmail.trim().toLowerCase(),
@@ -2829,7 +2834,7 @@ export function AdminDashboard() {
       confirmLabel: "Yes, Save Changes",
       onConfirm: async () => {
         try {
-          await api(tp(tenant.slug, `/admin/staff/${encodeURIComponent(editingStaff.id)}`), {
+          await api(tp(tenantSlug, `/admin/staff/${encodeURIComponent(editingStaff.id)}`), {
             method: "PUT",
             json: {
               role: editStaffRole,
@@ -2857,7 +2862,7 @@ export function AdminDashboard() {
     }
     setProfileSaving(true);
     try {
-      await api(tp(tenant.slug, "/admin/profile"), {
+      await api(tp(tenantSlug, "/admin/profile"), {
         method: "PUT",
         json: {
           displayName: profileName.trim() || undefined,
@@ -2967,7 +2972,7 @@ export function AdminDashboard() {
       confirmLabel: "Yes, Remove Member",
       onConfirm: async () => {
         try {
-          await api<void>(tp(tenant.slug, `/admin/staff/${encodeURIComponent(member.id)}`), { method: "DELETE" });
+          await api<void>(tp(tenantSlug, `/admin/staff/${encodeURIComponent(member.id)}`), { method: "DELETE" });
           setStaff((current) => current.filter((staffMember) => staffMember.id !== member.id));
           showFeedback(`Team member "${member.name}" removed from the hiring team.`);
         } catch (error) {
@@ -2988,15 +2993,6 @@ export function AdminDashboard() {
   if (me.isError) return <ErrorState error={me.error} onRetry={() => void me.refetch()} />;
   if (!me.data) return <AdminLoginPage />;
   if (!staffMembership) {
-    const primarySlug = me.data.staffOf?.[0]?.tenantSlug;
-    if (
-      (tenant.slug === "talentra" || tenant.slug === "brutallyhired") &&
-      primarySlug &&
-      primarySlug !== "talentra" &&
-      primarySlug !== "brutallyhired"
-    ) {
-      return <Navigate to={`/${primarySlug}/admin`} replace />;
-    }
     return (
       <main className="flex min-h-screen items-center justify-center bg-canvas px-4">
         <section className="max-w-md space-y-4 rounded-2xl border border-line bg-white p-8 text-center shadow-sm" role="alert">
@@ -4233,7 +4229,7 @@ export function AdminDashboard() {
                                       variant="primary"
                                       onClick={async () => {
                                         try {
-                                          await api(tp(tenant.slug, `/workflow/applications/${activeReviewApp.id}/round1/resume`), {
+                                          await api(tp(tenantSlug, `/workflow/applications/${activeReviewApp.id}/round1/resume`), {
                                             method: "POST",
                                           });
                                         } catch { }
@@ -4267,7 +4263,7 @@ export function AdminDashboard() {
                                           (activeReviewApp as any).holdReason ||
                                           "Application terminated by HR following proctoring / assessment review.";
                                         try {
-                                          await api(tp(tenant.slug, `/workflow/applications/${activeReviewApp.id}/round1/terminate`), {
+                                          await api(tp(tenantSlug, `/workflow/applications/${activeReviewApp.id}/round1/terminate`), {
                                             method: "POST",
                                             body: JSON.stringify({ reason }),
                                           });
@@ -4433,8 +4429,8 @@ export function AdminDashboard() {
                                   </div>
                                 </div>
 
-                                {/* Complete 4-Metric Marks Grid */}
-                                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                                {/* Clean 3-Metric Round 1 Summary Grid */}
+                                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
                                   <div className="rounded-xl border border-line bg-white p-3.5 space-y-0.5 shadow-xs">
                                     <span className="text-[10px] font-semibold text-ink-muted uppercase block">First Round Marks</span>
                                     <strong className={`text-lg font-bold block ${isPassed ? "text-teal-700" : isDisqualified || isRound1OnHold ? "text-rose-600" : "text-ink"}`}>
@@ -4454,72 +4450,65 @@ export function AdminDashboard() {
                                   </div>
 
                                   <div className="rounded-xl border border-line bg-white p-3.5 space-y-0.5 shadow-xs">
-                                    <span className="text-[10px] font-semibold text-ink-muted uppercase block">Proctoring Telemetry</span>
+                                    <span className="text-[10px] font-semibold text-ink-muted uppercase block">Proctoring Alerts</span>
                                     <strong className={`text-lg font-bold block ${isDisqualified || isRound1OnHold || r1ProctoringLogs.length > 0 ? "text-rose-600" : "text-teal-700"}`}>
                                       {isDisqualified || isRound1OnHold || r1ProctoringLogs.length > 0
-                                        ? `${r1ProctoringLogs.length || 5} Violation${(r1ProctoringLogs.length || 5) === 1 ? "" : "s"}`
-                                        : "Clean (0 Flags)"}
+                                        ? `${r1ProctoringLogs.length || 5} Alert${(r1ProctoringLogs.length || 5) === 1 ? "" : "s"}`
+                                        : "Clean (0 Alerts)"}
                                     </strong>
                                     <span className="text-[10px] text-ink-muted font-medium">
-                                      {r1ProctoringLogs.length > 0 || isRound1OnHold ? "Proctoring alerts recorded" : "Camera & Vision AI Active"}
+                                      {r1ProctoringLogs.length > 0 || isRound1OnHold ? "Review alerts & hold status below" : "Camera & screen proctored"}
                                     </span>
-                                  </div>
-
-                                  <div className="rounded-xl border border-line bg-white p-3.5 space-y-0.5 shadow-xs">
-                                    <span className="text-[10px] font-semibold text-ink-muted uppercase block">Hardware & Ports</span>
-                                    <strong className="text-lg font-bold text-ink block">Port 4899 Verified</strong>
-                                    <span className="text-[10px] text-ink-muted font-medium">1 Screen · USB Monitored</span>
                                   </div>
                                 </div>
 
-                                {(isRound1OnHold || isDisqualified || (activeReviewApp as any).holdReason || r1ProctoringLogs.length > 0) && (
-                                  <div className="rounded-xl border border-rose-200 bg-rose-50/50 p-4 space-y-3 text-xs">
-                                    <div className="flex flex-wrap items-center justify-between gap-2">
-                                      <span className="font-bold text-rose-900">
-                                        {isDisqualified ? "Round 1 Terminated — Proctoring Incident Logs" : "Round 1 On Hold — Reason & Proctoring Logs"}
-                                      </span>
-                                      <span className="rounded-full bg-rose-100 text-rose-800 px-2.5 py-0.5 text-[10px] font-bold">
-                                        {r1ProctoringLogs.length} Logged Event{r1ProctoringLogs.length === 1 ? "" : "s"}
-                                      </span>
-                                    </div>
-                                    <p className="text-rose-800 font-medium leading-relaxed">
-                                      {(activeReviewApp as any).holdReason ||
-                                        activeReviewApp.rejectionReason ||
-                                        "Assessment placed on hold after reaching the proctoring incident threshold."}
-                                    </p>
-                                    {r1ProctoringLogs.length > 0 ? (
-                                      <div className="space-y-1.5 max-h-60 overflow-y-auto pr-1">
-                                        {r1ProctoringLogs.map((log: any, idx: number) => (
-                                          <div
-                                            key={log.id || idx}
-                                            className="flex items-start justify-between gap-3 rounded-lg border border-rose-200 bg-white px-3 py-2"
-                                          >
-                                            <div className="space-y-0.5">
-                                              <div className="font-semibold text-ink">
-                                                #{log.incidentNumber || idx + 1} · {log.description || log.eventType || "Proctoring Alert"}
-                                              </div>
-                                              <div className="text-[10px] text-ink-muted">
-                                                Event: {log.eventType || "unknown"} • Source: {log.source || "VISION_AI"}
-                                              </div>
-                                            </div>
-                                            <div className="text-right shrink-0">
-                                              <span className="block text-[10px] font-mono text-ink-muted">
-                                                {log.timestamp ? new Date(log.timestamp).toLocaleTimeString() : ""}
-                                              </span>
-                                              <span className="inline-block rounded bg-rose-100 text-rose-700 px-1.5 py-0.5 text-[9px] font-bold uppercase">
-                                                {log.severity || "CRITICAL"}
-                                              </span>
-                                            </div>
-                                          </div>
-                                        ))}
+                                {(isRound1OnHold || isDisqualified || (activeReviewApp as any).holdReason || r1ProctoringLogs.length > 0) && (() => {
+                                  const seenLogKeys = new Set<string>();
+                                  const uniqueLogs = r1ProctoringLogs.filter((log: any) => {
+                                    const k = String(log.id || `${log.eventType || ""}|${log.description || ""}|${log.timestamp || ""}`);
+                                    if (seenLogKeys.has(k)) return false;
+                                    seenLogKeys.add(k);
+                                    return true;
+                                  });
+                                  return (
+                                    <div className="rounded-xl border border-rose-200 bg-rose-50/50 p-4 space-y-3 text-xs">
+                                      <div className="flex flex-wrap items-center justify-between gap-2">
+                                        <span className="font-bold text-rose-900">
+                                          {isDisqualified ? "Proctoring Alerts & Termination Status" : "Proctoring Alerts & Hold Status"}
+                                        </span>
+                                        <span className="rounded-full bg-rose-100 text-rose-800 px-2.5 py-0.5 text-[10px] font-bold">
+                                          {uniqueLogs.length} Alert{uniqueLogs.length === 1 ? "" : "s"}
+                                        </span>
                                       </div>
-                                    ) : (
-                                      <p className="text-[11px] text-rose-700">
-                                        No granular event rows attached; see hold reason above.
+                                      <p className="text-rose-800 font-medium leading-relaxed">
+                                        {(activeReviewApp as any).holdReason ||
+                                          activeReviewApp.rejectionReason ||
+                                          "Assessment placed on hold after reaching the proctoring incident threshold."}
                                       </p>
-                                    )}
-                                  </div>
-                                )}
+                                      {uniqueLogs.length > 0 && (
+                                        <div className="space-y-1.5 max-h-60 overflow-y-auto pr-1">
+                                          {uniqueLogs.map((log: any, idx: number) => (
+                                            <div
+                                              key={log.id || idx}
+                                              className="flex items-start justify-between gap-3 rounded-lg border border-rose-200 bg-white px-3 py-2"
+                                            >
+                                              <div className="space-y-0.5">
+                                                <div className="font-semibold text-ink">
+                                                  #{log.incidentNumber || idx + 1} · {log.description || log.eventType || "Proctoring Alert"}
+                                                </div>
+                                              </div>
+                                              <div className="text-right shrink-0">
+                                                <span className="block text-[10px] font-mono text-ink-muted">
+                                                  {log.timestamp ? new Date(log.timestamp).toLocaleTimeString() : ""}
+                                                </span>
+                                              </div>
+                                            </div>
+                                          ))}
+                                        </div>
+                                      )}
+                                    </div>
+                                  );
+                                })()}
 
                                 {/* Expand / Collapse 15 Questions Detail */}
                                 <div className="pt-2 flex items-center justify-between border-t border-teal-100">
@@ -4794,7 +4783,7 @@ export function AdminDashboard() {
                                 </div>
 
                                 <CandidateCtcApprovalBox
-                                  tenantSlug={tenant.slug}
+                                  tenantSlug={tenantSlug}
                                   applicationId={activeReviewApp.id}
                                   candidateName={activeReviewApp.candidateName || activeReviewApp.email}
                                   ctcInput={round3CtcInput}
@@ -5136,7 +5125,7 @@ export function AdminDashboard() {
                                                 type="button"
                                                 onClick={async () => {
                                                   const nextPub = !isOpen;
-                                                  const res = await fetch(`/api/t/${tenant.slug}/jobs/${j.id}/publish-toggle`, {
+                                                  const res = await fetch(`/api/t/${tenantSlug}/jobs/${j.id}/publish-toggle`, {
                                                     method: "POST",
                                                     headers: { "Content-Type": "application/json", "x-verity-csrf": "1" },
                                                     credentials: "include",
@@ -5261,331 +5250,12 @@ export function AdminDashboard() {
                           </h1>
                         </div>
 
-                        {/* Clean Sub-tab Navigation */}
-                        <div className="assessment-subnav flex border-b border-line space-x-6 text-sm font-semibold overflow-x-auto">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setAssessmentSubTab("ROUNDS");
-                              setActiveInspectSession(null);
-                            }}
-                            className={`pb-3 transition-colors flex items-center gap-2 border-b-2 whitespace-nowrap ${assessmentSubTab === "ROUNDS"
-                              ? "border-brand text-brand"
-                              : "border-transparent text-ink-muted hover:text-ink"
-                              }`}
-                          >
-                            <Dashboard size={16} />
-                            <span>Rounds</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setAssessmentSubTab("QUEUE");
-                              setActiveInspectSession(null);
-                            }}
-                            className={`pb-3 transition-colors flex items-center gap-2 border-b-2 whitespace-nowrap ${assessmentSubTab === "QUEUE"
-                              ? "border-brand text-brand"
-                              : "border-transparent text-ink-muted hover:text-ink"
-                              }`}
-                          >
-                            <Shield size={16} />
-                            <span>Proctoring &amp; evidence</span>
-                          </button>
+                        {/* ASSESSMENT ROUNDS STUDIO */}
+                        <div>
+                          <AssessmentRoundsStudio jobs={jobs} applications={applications} tenant={tenant} />
                         </div>
 
-                        {/* SUBTAB 0: ASSESSMENT ROUNDS STUDIO (Global Rounds Only) */}
-                        {assessmentSubTab === "ROUNDS" && (
-                          <div>
-                            <AssessmentRoundsStudio jobs={jobs} applications={applications} tenant={tenant} />
-                          </div>
-                        )}
 
-                        {/* SUBTAB 1: PROCTORING & EVIDENCE (Single Table + Full-Page Detail View) */}
-                        {assessmentSubTab === "QUEUE" && (
-                          activeInspectSession ? (
-                            <div className="space-y-5">
-                              <div className="flex flex-wrap items-center justify-between gap-3">
-                                <button
-                                  type="button"
-                                  title="Go back"
-                                  aria-label="Go back"
-                                  onClick={() => setActiveInspectSession(null)}
-                                  className="inline-flex items-center justify-center p-1 text-ink hover:text-brand transition-colors cursor-pointer"
-                                >
-                                  <svg className="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
-                                    <path d="M19 12H5" />
-                                    <path d="m12 19-7-7 7-7" />
-                                  </svg>
-                                </button>
-                                <span
-                                  className={`rounded-full px-3 py-1 text-xs font-bold ${activeInspectSession.riskLevel === "HIGH" || activeInspectSession.riskScore >= 80
-                                    ? "bg-rose-100 text-rose-800"
-                                    : "bg-emerald-100 text-emerald-800"
-                                    }`}
-                                >
-                                  AI Risk Score: {activeInspectSession.riskScore}/100 ({activeInspectSession.riskLevel === "HIGH" || activeInspectSession.riskScore >= 80 ? "HIGH" : "LOW"})
-                                </span>
-                              </div>
-
-                              {/* Candidate & Session Header */}
-                              <Card className="p-5 flex flex-wrap items-center justify-between gap-4">
-                                <div className="flex items-center gap-3.5">
-                                  <Avatar name={activeInspectSession.candidateName} size={44} />
-                                  <div>
-                                    <h2 className="text-base font-bold text-ink">{activeInspectSession.candidateName}</h2>
-                                    <p className="text-xs text-ink-muted">
-                                      {activeInspectSession.assessmentTitle} • {activeInspectSession.jobTitle || "Assessment"}
-                                    </p>
-                                  </div>
-                                </div>
-                                <div className="flex items-center gap-2">
-                                  {activeInspectSession.adjudication && (
-                                    <Pill tone={activeInspectSession.adjudication === "PASS" ? "teal" : activeInspectSession.adjudication === "FAIL" ? "red" : "amber"}>
-                                      {activeInspectSession.adjudication}
-                                    </Pill>
-                                  )}
-                                </div>
-                              </Card>
-
-                              {/* Complete Proctoring & Hardware Telemetry Grid */}
-                              <Card className="p-5 space-y-4">
-                                <h3 className="text-xs font-bold uppercase tracking-wider text-ink-muted">
-                                  Complete Proctoring &amp; Port Detection Details
-                                </h3>
-                                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-                                  <div className="rounded-xl border border-line bg-canvas/50 p-3 space-y-1">
-                                    <span className="text-[10px] font-semibold text-ink-muted uppercase block">Face Visibility</span>
-                                    <strong className={`text-sm font-bold block ${(activeInspectSession.aiSignals?.faceVisibilityPct ?? 100) < 85 ? "text-rose-600" : "text-emerald-700"}`}>
-                                      {activeInspectSession.aiSignals?.faceVisibilityPct ?? 100}% Tracking
-                                    </strong>
-                                  </div>
-                                  <div className="rounded-xl border border-line bg-canvas/50 p-3 space-y-1">
-                                    <span className="text-[10px] font-semibold text-ink-muted uppercase block">Extra Persons</span>
-                                    <strong className={`text-sm font-bold block ${(activeInspectSession.aiSignals?.extraPersonsCount ?? 0) > 0 ? "text-rose-600" : "text-ink"}`}>
-                                      {(activeInspectSession.aiSignals?.extraPersonsCount ?? 0) === 0 ? "None detected ✓" : `${activeInspectSession.aiSignals?.extraPersonsCount} detected`}
-                                    </strong>
-                                  </div>
-                                  <div className="rounded-xl border border-line bg-canvas/50 p-3 space-y-1">
-                                    <span className="text-[10px] font-semibold text-ink-muted uppercase block">Object / Phone Detection</span>
-                                    <strong className={`text-sm font-bold block ${activeInspectSession.aiSignals?.phoneDetected ? "text-rose-600" : "text-emerald-700"}`}>
-                                      {activeInspectSession.aiSignals?.phoneDetected ? "Phone / Object in frame" : "Clean ✓"}
-                                    </strong>
-                                  </div>
-                                  <div className="rounded-xl border border-line bg-canvas/50 p-3 space-y-1">
-                                    <span className="text-[10px] font-semibold text-ink-muted uppercase block">Display Monitors</span>
-                                    <strong className={`text-sm font-bold block ${(activeInspectSession.aiSignals?.monitorCount ?? 1) > 1 ? "text-amber-600" : "text-ink"}`}>
-                                      {(activeInspectSession.aiSignals?.monitorCount ?? 1) === 1 ? "1 Primary Screen ✓" : `${activeInspectSession.aiSignals?.monitorCount} Displays`}
-                                    </strong>
-                                  </div>
-                                  <div className="rounded-xl border border-line bg-canvas/50 p-3 space-y-1">
-                                    <span className="text-[10px] font-semibold text-ink-muted uppercase block">Port Detection (4899)</span>
-                                    <strong className={`text-sm font-bold block ${activeInspectSession.auditTrail?.some((ev: any) => String(ev.type || ev.event || "").toLowerCase().includes("port"))
-                                      ? "text-rose-600"
-                                      : "text-emerald-700"
-                                      }`}>
-                                      {activeInspectSession.auditTrail?.some((ev: any) => String(ev.type || ev.event || "").toLowerCase().includes("port"))
-                                        ? "External Port Alert"
-                                        : "No Data Ports ✓"}
-                                    </strong>
-                                  </div>
-                                  <div className="rounded-xl border border-line bg-canvas/50 p-3 space-y-1">
-                                    <span className="text-[10px] font-semibold text-ink-muted uppercase block">Focus Loss / Tab Switches</span>
-                                    <strong className={`text-sm font-bold block ${(activeInspectSession.aiSignals?.focusLossCount ?? 0) > 0 ? "text-amber-600" : "text-ink"}`}>
-                                      {activeInspectSession.aiSignals?.focusLossCount ?? 0} switches
-                                    </strong>
-                                  </div>
-                                  <div className="rounded-xl border border-line bg-canvas/50 p-3 space-y-1">
-                                    <span className="text-[10px] font-semibold text-ink-muted uppercase block">Network Latency</span>
-                                    <strong className="text-sm font-bold text-ink block">
-                                      {activeInspectSession.systemTest?.networkLatency ?? "24ms"}
-                                    </strong>
-                                  </div>
-                                  <div className="rounded-xl border border-line bg-canvas/50 p-3 space-y-1">
-                                    <span className="text-[10px] font-semibold text-ink-muted uppercase block">Autosave Checkpoints</span>
-                                    <strong className="text-sm font-bold text-ink block">
-                                      {activeInspectSession.autosaveCheckpoints ?? 0} verified
-                                    </strong>
-                                  </div>
-                                </div>
-                              </Card>
-
-                              {/* Audit Trail */}
-                              <Card className="p-5 space-y-3">
-                                <h3 className="text-xs font-bold uppercase tracking-wider text-ink-muted">
-                                  Incident &amp; Audit Trail
-                                </h3>
-                                <div className="max-h-64 overflow-y-auto rounded-xl border border-line bg-canvas/50 p-3 space-y-2">
-                                  {(!activeInspectSession.auditTrail || activeInspectSession.auditTrail.length === 0) ? (
-                                    <p className="text-xs text-ink-muted text-center py-4">No proctoring incidents recorded.</p>
-                                  ) : (
-                                    activeInspectSession.auditTrail.map((ev: any, i: number) => {
-                                      const evTime = ev.time || ev.timestamp || "—";
-                                      const evText = ev.event || ev.description || ev.type || "Telemetry event";
-                                      const isDanger = ev.tone === "danger" || ev.severity === "CRITICAL" || ev.severity === "HIGH";
-                                      const isWarn = ev.tone === "warn" || ev.severity === "MEDIUM";
-                                      return (
-                                        <div key={i} className="flex items-start gap-2.5 text-xs">
-                                          <span className="font-mono text-ink-muted shrink-0">[{evTime}]</span>
-                                          <span className={isDanger ? "text-rose-700 font-bold" : isWarn ? "text-amber-800 font-medium" : "text-ink"}>
-                                            {evText}
-                                          </span>
-                                        </div>
-                                      );
-                                    })
-                                  )}
-                                </div>
-                              </Card>
-
-                              {/* Adjudication Actions */}
-                              <Card className="p-4 flex flex-wrap items-center justify-between gap-3">
-                                <span className="text-xs text-ink-muted">
-                                  {activeInspectSession.adjudicationNote || "Finalize human reviewer decision for this session."}
-                                </span>
-                                <div className="flex flex-wrap items-center gap-2">
-                                  <button
-                                    type="button"
-                                    onClick={() => handleAdjudicate(activeInspectSession.id, "PASS")}
-                                    className="rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-3 py-1.5 transition-colors cursor-pointer"
-                                  >
-                                    ✓ Pass &amp; Advance
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleAdjudicate(activeInspectSession.id, "RETRY")}
-                                    className="rounded-lg border border-line bg-white hover:bg-canvas text-ink text-xs font-semibold px-3 py-1.5 transition-colors cursor-pointer"
-                                  >
-                                    ↺ Retry Exam
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleAdjudicate(activeInspectSession.id, "MANUAL_REVIEW")}
-                                    className="rounded-lg border border-amber-300 bg-amber-50 text-amber-800 text-xs font-semibold px-3 py-1.5 transition-colors cursor-pointer"
-                                  >
-                                    Committee Review
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleAdjudicate(activeInspectSession.id, "FAIL")}
-                                    className="rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold px-3 py-1.5 transition-colors cursor-pointer"
-                                  >
-                                    ✗ Fail &amp; Disqualify
-                                  </button>
-                                </div>
-                              </Card>
-                            </div>
-                          ) : (
-                            <div className="space-y-4">
-                              <div className="flex items-center justify-between">
-                                <div className="flex items-center gap-2">
-                                  <span className="text-xs font-semibold text-ink-muted">Filter by Risk:</span>
-                                  {[
-                                    { id: "ALL", label: "All Sessions" },
-                                    { id: "FLAGGED", label: "High Risk Flagged" },
-                                    { id: "CLEAN", label: "Clean / Low Risk" },
-                                  ].map((f) => (
-                                    <button
-                                      key={f.id}
-                                      type="button"
-                                      onClick={() => setAssessmentRiskFilter(f.id as any)}
-                                      className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition-all cursor-pointer ${assessmentRiskFilter === f.id
-                                        ? "bg-brand text-brand-fg"
-                                        : "border border-line bg-white text-ink-2 hover:bg-canvas"
-                                        }`}
-                                    >
-                                      {f.label}
-                                    </button>
-                                  ))}
-                                </div>
-                                <span className="text-xs text-ink-muted">
-                                  Showing{" "}
-                                  <strong>
-                                    {
-                                      assessmentSessions
-                                        .filter((s) => assessmentFilterMode === "ALL" || s.mode === assessmentFilterMode)
-                                        .filter(
-                                          (s) =>
-                                            assessmentRiskFilter === "ALL" ||
-                                            (assessmentRiskFilter === "FLAGGED" ? s.riskLevel === "HIGH" : s.riskLevel === "LOW")
-                                        ).length
-                                    }
-                                  </strong>{" "}
-                                  sessions
-                                </span>
-                              </div>
-
-                              {/* Single Clean Proctoring & Evidence Table */}
-                              <Card className="overflow-hidden p-0">
-                                <div className="overflow-x-auto">
-                                  <table className="w-full table-fixed min-w-[760px] text-left text-xs">
-                                    <thead>
-                                      <tr className="border-b border-line bg-canvas/50 text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
-                                        <th className="w-[28%] py-3.5 pl-6 pr-4">Candidate</th>
-                                        <th className="w-[30%] py-3.5 px-4">Assessment</th>
-                                        <th className="w-[16%] py-3.5 px-4">AI Risk Score</th>
-                                        <th className="w-[16%] py-3.5 px-4">Status</th>
-                                        <th className="w-[10%] py-3.5 pr-6 text-right">Details</th>
-                                      </tr>
-                                    </thead>
-                                    <tbody className="divide-y divide-line-soft stagger">
-                                      {assessmentSessions
-                                        .filter((s) => assessmentFilterMode === "ALL" || s.mode === assessmentFilterMode)
-                                        .filter(
-                                          (s) =>
-                                            assessmentRiskFilter === "ALL" ||
-                                            (assessmentRiskFilter === "FLAGGED" ? s.riskLevel === "HIGH" : s.riskLevel === "LOW")
-                                        )
-                                        .map((session) => (
-                                          <tr
-                                            key={session.id}
-                                            onClick={() => setActiveInspectSession(session)}
-                                            className="hover:bg-canvas/50 transition-colors cursor-pointer"
-                                          >
-                                            <td className="py-3.5 pl-6 pr-4">
-                                              <div className="flex items-center gap-3">
-                                                <Avatar name={session.candidateName} size={32} />
-                                                <div>
-                                                  <span className="font-bold text-ink block">{session.candidateName}</span>
-                                                  <span className="text-[11px] text-ink-muted block">{session.jobTitle || "Assessment"}</span>
-                                                </div>
-                                              </div>
-                                            </td>
-                                            <td className="py-3.5 px-4 font-medium text-ink">
-                                              {session.assessmentTitle}
-                                            </td>
-                                            <td className="py-3.5 px-4">
-                                              <span
-                                                className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${session.riskLevel === "HIGH" || session.riskScore >= 80
-                                                  ? "bg-rose-100 text-rose-800"
-                                                  : "bg-emerald-100 text-emerald-800"
-                                                  }`}
-                                              >
-                                                {session.riskScore}/100 ({session.riskLevel === "HIGH" || session.riskScore >= 80 ? "HIGH" : "LOW"})
-                                              </span>
-                                            </td>
-                                            <td className="py-3.5 px-4">
-                                              <span className="font-semibold text-ink-2">
-                                                {session.adjudication || session.status || "RECORDED"}
-                                              </span>
-                                            </td>
-                                            <td className="py-3.5 pr-6 text-right" onClick={(e) => e.stopPropagation()}>
-                                              <button
-                                                type="button"
-                                                onClick={() => setActiveInspectSession(session)}
-                                                className="rounded-lg border border-line bg-white px-3 py-1.5 text-xs font-semibold text-ink hover:border-brand hover:text-brand transition-colors cursor-pointer"
-                                              >
-                                                View →
-                                              </button>
-                                            </td>
-                                          </tr>
-                                        ))}
-                                    </tbody>
-                                  </table>
-                                </div>
-                              </Card>
-                            </div>
-                          )
-                        )}
 
                         {/* SUBTAB 2: INVITES & EXPIRY TRACKER */}
                         {assessmentSubTab === "INVITES" && (

@@ -5,23 +5,28 @@ import { initials } from "@/lib/format";
 import { useTenant } from "@/components/layout/TenantContext";
 
 export function AdminLoginPage() {
-  const { tenant } = useTenant();
+  const { tenant, setTenantSlug } = useTenant();
   const queryClient = useQueryClient();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
 
   const login = useMutation({
-    mutationFn: (v: { email: string; password: string; tenantSlug: string }) =>
-      api<{ ok: true }>("/auth/password/login", { method: "POST", json: v }),
-    onSuccess: () => {
+    mutationFn: (v: { email: string; password: string; tenantSlug?: string }) =>
+      api<{ ok: true; tenantSlug?: string; companyName?: string }>("/auth/password/login", { method: "POST", json: v }),
+    onSuccess: (res) => {
+      // Persist resolved company context for the current admin session (used by tenant DB middleware / UI).
+      if (res?.tenantSlug) {
+        setTenantSlug(res.tenantSlug);
+      }
       void queryClient.invalidateQueries({ queryKey: ["me"] });
     },
   });
 
   const handleLogin = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    login.mutate({ email, password, tenantSlug: tenant.slug });
+    // Common /admin login: do not send tenantSlug; backend resolves company by admin email via master DB.
+    login.mutate({ email, password });
   };
 
   return (

@@ -1,5 +1,5 @@
 import { lazy, Suspense } from "react";
-import { createBrowserRouter, Navigate, RouterProvider } from "react-router-dom";
+import { createBrowserRouter, Navigate, RouterProvider, useLocation } from "react-router-dom";
 import { PortalLayout } from "@/components/layout/PortalLayout";
 import { RequireAuth } from "@/components/layout/RequireAuth";
 import { TenantLayout } from "@/components/layout/TenantContext";
@@ -38,6 +38,15 @@ const AdminInterviewRoomPage = lazy(() =>
   import("@/pages/admin/AdminInterviewRoomPage").then((m) => ({ default: m.AdminInterviewRoomPage }))
 );
 
+function RedirectLegacyTenantAdmin() {
+  const location = useLocation();
+  // Company-specific admin URLs (e.g. /netopsys-ai/admin) -> common /admin URL.
+  if (location.pathname.endsWith("/admin/reset-password")) {
+    return <Navigate to={`/admin/reset-password${location.search}${location.hash}`} replace />;
+  }
+  return <Navigate to={`/admin${location.search}${location.hash}`} replace />;
+}
+
 const router = createBrowserRouter([
   { path: "/", element: <LandingPage /> },
   { path: "/signin", element: <SignInPage /> },
@@ -62,7 +71,7 @@ const router = createBrowserRouter([
         children: [
           { path: "/applications", element: <ApplicationsListPage /> },
           { path: "/applications/:appId", element: <OverviewPage /> },
-          { path: "/applications/:appId/screening", element: <ScreeningTestPage /> },
+          { path: "/applications/:appId/screening", element: <Navigate to="../" replace /> },
           { path: "/applications/:appId/assessments", element: <AssessmentsPage /> },
           { path: "/applications/:appId/assessments/:inviteId", element: <AssessmentPage /> },
           { path: "/applications/:appId/assessment/:inviteId", element: <AssessmentPage /> },
@@ -89,7 +98,7 @@ const router = createBrowserRouter([
   { path: "/super-admin", element: <SuperAdminPage /> },
   { path: "/admin", element: <AdminDashboard /> },
   { path: "/admin/*", element: <Navigate to="/admin" replace /> },
-  { path: "/dashboard", element: <AdminDashboard /> },
+  { path: "/dashboard", element: <Navigate to="/admin" replace /> },
   { path: "/auth/error", element: <AuthErrorPage /> },
   { path: "/auth/link/:intentId", element: <LinkAccountPage /> },
   { path: "/auth/verify-email/:intentId", element: <VerifyEmailPage /> },
@@ -99,18 +108,13 @@ const router = createBrowserRouter([
     children: [
       { index: true, element: <Navigate to="applications" replace /> },
       { path: "careers", element: <Navigate to="../applications" replace /> },
-      {
-        path: "admin/interview-room",
-        element: (
-          <Suspense fallback={<PageLoader />}>
-            <AdminInterviewRoomPage />
-          </Suspense>
-        ),
-      },
-      { path: "admin/reset-password", element: <AdminResetPasswordPage /> },
-      { path: "admin", element: <AdminDashboard /> },
-      { path: "admin/*", element: <AdminDashboard /> },
-      { path: "dashboard", element: <AdminDashboard /> },
+      // Remove dependency on company-specific admin URLs.
+      { path: "admin/login", element: <RedirectLegacyTenantAdmin /> },
+      { path: "admin/reset-password", element: <RedirectLegacyTenantAdmin /> },
+      { path: "admin/*", element: <RedirectLegacyTenantAdmin /> },
+      { path: "admin", element: <RedirectLegacyTenantAdmin /> },
+      { path: "dashboard/*", element: <RedirectLegacyTenantAdmin /> },
+      { path: "dashboard", element: <RedirectLegacyTenantAdmin /> },
       { path: "apply/:jobRef", element: <ApplyEntry /> },
       { path: "assessment/:inviteId", element: <AssessmentPage /> },
       { path: "assessments/:inviteId", element: <AssessmentPage /> },
@@ -134,7 +138,7 @@ const router = createBrowserRouter([
             children: [
               { path: "applications", element: <ApplicationsListPage /> },
               { path: "applications/:appId", element: <OverviewPage /> },
-              { path: "applications/:appId/screening", element: <ScreeningTestPage /> },
+              { path: "applications/:appId/screening", element: <Navigate to="../" replace /> },
               { path: "assessment/:inviteId", element: <AssessmentPage /> },
               { path: "assessments/:inviteId", element: <AssessmentPage /> },
               { path: "applications/:appId/assessments", element: <AssessmentsPage /> },

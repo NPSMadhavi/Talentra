@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { SessionUser } from "@verity/shared";
 import { clsx } from "clsx";
+import { useEffect } from "react";
 import { Link, NavLink, Outlet } from "react-router-dom";
 import { Avatar } from "@/components/ui/misc";
 import {
@@ -21,7 +22,7 @@ import { useTenant } from "./TenantContext";
 import { AdminLoginPage } from "@/pages/AdminLoginPage";
 
 export function AdminLayout() {
-  const { tenant } = useTenant();
+  const { tenant, setTenantSlug } = useTenant();
   const base = "";
   const queryClient = useQueryClient();
   const me = useQuery({
@@ -31,11 +32,27 @@ export function AdminLayout() {
   const logout = useMutation({
     mutationFn: () => api<void>("/auth/logout", { method: "POST" }),
     onSuccess: () => {
+      try {
+        localStorage.removeItem("talentra_admin_tenant_slug");
+      } catch {
+        // ignore
+      }
+      setTenantSlug("");
       queryClient.clear();
       void queryClient.invalidateQueries({ queryKey: ["me"] });
     },
   });
-  const membership = me.data?.staffOf.find((staff) => staff.tenantSlug === tenant.slug);
+  const membership = me.data?.staffOf.find((staff) => staff.tenantSlug === tenant.slug) ?? me.data?.staffOf[0] ?? null;
+
+  // Common /admin URL: after login (or on refresh with an existing session), resolve tenant from session.
+  useEffect(() => {
+    if (!me.data) return;
+    const resolved = membership?.tenantSlug;
+    if (resolved && resolved !== tenant.slug) {
+      setTenantSlug(resolved);
+    }
+  }, [me.data, membership?.tenantSlug, tenant.slug, setTenantSlug]);
+
   const handleSignOut = () => logout.mutate();
 
   if (me.isPending) return <PageLoader text="Checking your organization access..." />;

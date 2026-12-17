@@ -1198,7 +1198,7 @@ export function SuperAdminPage() {
                                 <div className="text-xs text-slate-500 flex items-center gap-2 mt-0.5">
                                   <code>/{c.slug}</code>
                                   <a
-                                    href={`/${c.slug}/admin`}
+                                    href="/admin"
                                     target="_blank"
                                     rel="noreferrer"
                                     className="inline-flex items-center gap-0.5 text-[#007EA7] hover:underline"
@@ -1598,7 +1598,7 @@ export function SuperAdminPage() {
                   </div>
                   <p className="text-xs text-slate-500 mt-0.5">
                     Seeded inside the new company&apos;s <code className="font-mono">admins</code> table for immediate login at{" "}
-                    <code className="font-mono">/{formSlug || "slug"}/admin</code>.
+                    <code className="font-mono">/admin</code>.
                   </p>
                 </div>
 

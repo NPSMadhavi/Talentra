@@ -15,12 +15,14 @@ const tenantSlugSchema = z.string().trim().min(1).max(64);
 export const adminPasswordLoginSchema = z.object({
   email: emailSchema,
   password: z.string().min(1).max(128),
-  tenantSlug: tenantSlugSchema,
+  // Optional to support common /admin login (company resolved from master DB by email).
+  tenantSlug: tenantSlugSchema.optional(),
 });
 
 export const adminPasswordResetRequestSchema = z.object({
   email: emailSchema,
-  tenantSlug: tenantSlugSchema,
+  // Optional to support common /admin login (company resolved from master DB by email).
+  tenantSlug: tenantSlugSchema.optional(),
 });
 
 export const adminPasswordResetSchema = z.object({

@@ -1257,7 +1257,7 @@ export function AssessmentPage() {
           {/* Left Main Step Card */}
           <section className="lg:col-span-8 card bg-white border border-line rounded-2xl p-4 sm:p-5 space-y-3.5">
             {inv.proctored && (
-              <div className="relative aspect-video max-h-[440px] w-full overflow-hidden rounded-xl bg-[#0F1714] border border-line flex items-center justify-center">
+              <div className="relative aspect-video md:aspect-[1.95/1] max-h-[440px] w-full overflow-hidden rounded-[20px] bg-[#0f1b3d] border border-[#e3e8ef] flex items-center justify-center">
                 {cameraOn ? (
                   <>
                     <video

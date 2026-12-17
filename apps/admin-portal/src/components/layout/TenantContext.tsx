@@ -1,6 +1,5 @@
 import type { TenantPublic } from "@verity/shared";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
-import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { api, tp } from "@/lib/api";
 import { applyBrand } from "@/lib/brand";
 
@@ -9,14 +8,14 @@ export type TenantAdminInfo = TenantPublic & {
 };
 
 export const DEFAULT_TENANT: TenantAdminInfo = {
-  slug: "brutallyhired",
+  slug: "talentra",
   name: "Talentra AI",
   logoUrl: null,
-  brandColor: "#094c3c",
+  brandColor: "#008EC4",
   careersUrl: null,
   privacyNoticeUrl: null,
   termsUrl: null,
-  supportEmail: "hr@brutallyhired.com",
+  supportEmail: "hr@talentra.ai",
   timezone: "Asia/Kolkata",
   talentPoolMonths: 12,
   eligibilityThreshold: 60,
@@ -38,25 +37,45 @@ export function useTenant() {
   return useContext(TenantContext);
 }
 
-export function TenantProvider({ children }: { children: ReactNode }) {
-  const params = useParams();
-  const navigate = useNavigate();
+const STORAGE_KEY = "talentra_admin_tenant_slug";
 
-  const routeTenant = params.tenant || "brutallyhired";
-  const [currentSlug, setCurrentSlug] = useState<string>(routeTenant);
+function readStoredSlug() {
+  try {
+    return localStorage.getItem(STORAGE_KEY) || "";
+  } catch {
+    return "";
+  }
+}
+
+export function TenantProvider({ children }: { children: ReactNode }) {
+  // Common /admin login: tenant is resolved dynamically after auth (or from local storage).
+  const [currentSlug, setCurrentSlug] = useState<string>(readStoredSlug());
   const [tenant, setTenant] = useState<TenantAdminInfo>(DEFAULT_TENANT);
   const [isLoading, setIsLoading] = useState(false);
 
   useEffect(() => {
     let active = true;
     async function load() {
+      // If we don't know the tenant yet (before login), keep a neutral branded shell.
+      if (!currentSlug) {
+        setTenant(DEFAULT_TENANT);
+        applyBrand(DEFAULT_TENANT.brandColor);
+        document.title = `${DEFAULT_TENANT.name} — Admin`;
+        return;
+      }
+
       setIsLoading(true);
       try {
         const data = await api<TenantAdminInfo>(tp(currentSlug, "/admin/settings"));
         if (active && data) {
           setTenant({ ...DEFAULT_TENANT, ...data });
-          applyBrand(data.brandColor || "#094c3c");
+          applyBrand(data.brandColor || DEFAULT_TENANT.brandColor);
           document.title = `${data.name} — Admin Dashboard`;
+          try {
+            localStorage.setItem(STORAGE_KEY, data.slug);
+          } catch {
+            // ignore
+          }
         }
       } catch {
         // Fallback to public tenant info or default
@@ -64,7 +83,7 @@ export function TenantProvider({ children }: { children: ReactNode }) {
           const pub = await api<TenantPublic>(tp(currentSlug));
           if (active && pub) {
             setTenant({ ...DEFAULT_TENANT, ...pub });
-            applyBrand(pub.brandColor || "#094c3c");
+            applyBrand(pub.brandColor || DEFAULT_TENANT.brandColor);
             document.title = `${pub.name} — Admin Dashboard`;
           }
         } catch {
@@ -85,8 +104,14 @@ export function TenantProvider({ children }: { children: ReactNode }) {
   }, [currentSlug]);
 
   const changeTenantSlug = (newSlug: string) => {
-    setCurrentSlug(newSlug);
-    navigate(`/${newSlug}/dashboard`);
+    const normalized = newSlug.trim().toLowerCase();
+    setCurrentSlug(normalized);
+    try {
+      if (normalized) localStorage.setItem(STORAGE_KEY, normalized);
+      else localStorage.removeItem(STORAGE_KEY);
+    } catch {
+      // ignore
+    }
   };
 
   return (

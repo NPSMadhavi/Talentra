@@ -1,23 +1,29 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useParams } from "react-router-dom";
-import { useMe, useOverview, useProfile, useWithdraw } from "@/api/hooks";
-import { Updates } from "@/components/journey/Updates";
+import { useMe, useOnboarding, useOverview, useProfile, useWithdraw } from "@/api/hooks";
 import { useTenantCtx } from "@/components/layout/TenantContext";
 import { Button } from "@/components/ui/Button";
 import { ErrorState, InlineError, PageLoader } from "@/components/ui/feedback";
-import { Arrow, Check, Clock, File, Pin } from "@/components/ui/icons";
+import { Calendar, Check, Clock, File, Pin, Shield, User } from "@/components/ui/icons";
 import { useFormat } from "@/lib/format";
 
 const STAGE_STEPS = [
   { key: "applied", label: "Applied", sub: "Submitted" },
-  { key: "review", label: "In review", sub: "Screening" },
-  { key: "assessment", label: "Assessment", sub: "Round 1 MCQ" },
-  { key: "livetask", label: "Live task", sub: "Round 2 Code" },
-  { key: "interview", label: "Interview", sub: "Final Round" },
-  { key: "offer", label: "Offer", sub: "Review & sign" },
+  { key: "review", label: "In review", sub: "Recruiter" },
+  { key: "assessment", label: "Assessment", sub: "Round 1" },
+  { key: "livetask", label: "Live task", sub: "Round 2" },
+  { key: "interview", label: "Interview", sub: "Round 3" },
+  { key: "offer", label: "Offer", sub: "Letter" },
   { key: "onboarding", label: "Onboarding", sub: "Documents" },
   { key: "firstday", label: "First day", sub: "Joining" },
+] as const;
+
+const V19_DEFAULT_DOCS = [
+  { key: "GOVT_ID", title: "Government photo ID", desc: "Passport or driver's licence", optional: false },
+  { key: "SIGNED_NDA", title: "Signed NDA", desc: "Confidentiality agreement", optional: false },
+  { key: "BANK_DETAILS", title: "Bank details form", desc: "For payroll setup", optional: false },
+  { key: "EDUCATION", title: "Education certificates", desc: "Degree or diploma", optional: true },
 ] as const;
 
 export function OverviewPage() {
@@ -25,9 +31,10 @@ export function OverviewPage() {
   const { t } = useTranslation();
   const f = useFormat();
   const { appId = "" } = useParams();
-  const me = useMe();
+  const me = useMe("candidate");
   const profile = useProfile(tenant.slug);
   const q = useOverview(tenant.slug, appId);
+  const onboarding = useOnboarding(tenant.slug, appId);
   const withdraw = useWithdraw(tenant.slug, appId);
   const [confirming, setConfirming] = useState(false);
   const [railOpen, setRailOpen] = useState(false);
@@ -69,18 +76,22 @@ export function OverviewPage() {
     if (st.includes("ROUND_2") || st.includes("LIVE_TASK") || st === "ROUND_1_PASSED") return 3;
     if (st === "ASSESSMENT" || st === "SCREENING_TEST" || st === "SHORTLISTED" || st === "TEST_SUBMITTED" || st === "ASSESSMENT_SUBMITTED") return 2;
     if (st === "IN_REVIEW" || st === "UNDER_REVIEW" || st === "ON_HOLD" || st === "REJECTED") return 1;
-    return 0;
+    return 1;
   })();
-  const progressPct = Math.round(((currentIdx + 1) / STAGE_STEPS.length) * 100);
 
-  let pillLabel = "Active";
-  let pillTone: "primary" | "wait" | "ok" = "primary";
-  let nextTitle = "The hiring team is reviewing your application";
-  let nextSub = "We'll notify you as soon as the next stage opens.";
+  const now = new Date();
+  const todayWeekday = now.toLocaleDateString("en-GB", { weekday: "long" });
+  const todayDate = now.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+
+  let pillLabel = "Waiting on Talentra";
+  let pillTone: "primary" | "wait" | "ok" = "wait";
+  let nextTitle = "A recruiter is reviewing your application";
+  let nextSub = "We'll email you and update this page as soon as there's news. Nothing is rejected automatically.";
+  let chips: string[] = [];
+  let bottomLeft = "Nothing to do right now. You can close this page.";
   let nextHref: string | null = null;
   let nextCta = "";
-  let keyDateLabel = "Application Reference";
-  let keyDateValue = o.reference;
+  let afterText = "";
 
   if (o.closed || action.type === "CLOSED") {
     pillLabel = action.type === "CLOSED" && action.reason === "WITHDRAWN" ? "Withdrawn" : "Closed";
@@ -90,130 +101,122 @@ export function OverviewPage() {
       action.type === "CLOSED" && action.reason === "WITHDRAWN"
         ? "You withdrew this application."
         : "This application is closed. Thank you for your interest.";
+    bottomLeft = "";
   } else if (action.type === "TAKE_ASSESSMENT") {
-    pillLabel = "Action required";
+    pillLabel = `Your turn · Closes ${f.dateTime(action.dueAt)}`;
+    pillTone = "primary";
     nextTitle = action.title || "Complete Round 1 Assessment";
-    nextSub = `Complete your proctored MCQ assessment before ${f.dateTime(action.dueAt)}.`;
+    nextSub = "Round 1 is an online assessment. Start when you have an uninterrupted block of time.";
+    chips = ["45 min once you start", "Online", `Closes ${f.dateTime(action.dueAt)}`];
     nextHref = `${base}/assessments/${action.inviteId}`;
-    nextCta = "Start assessment →";
-    keyDateLabel = "Assessment Due";
-    keyDateValue = f.dateTime(action.dueAt);
+    nextCta = "Start assessment";
+    bottomLeft = "";
   } else if (currentIdx === 3) {
-    pillLabel = "Round 2 Ready";
-    nextTitle = "Complete Round 2 Live Coding Task";
-    nextSub = "Open the multi-language code editor, run sample test cases, and submit your solution.";
+    pillLabel = "Your turn";
+    pillTone = "primary";
+    nextTitle = "Complete Round 2 Live Task";
+    nextSub = "Round 2. Solve a real problem in the proctored coding workspace.";
+    chips = ["60 min", "Proctored", "Live coding"];
     nextHref = `${base}/assessments/round-2?round=2`;
-    nextCta = "Open Live Task →";
-  } else if (o.stage === "ASSESSMENT") {
-    pillLabel = "Ready";
-    nextTitle = "Complete Round 1 Assessment";
-    nextSub = "Your Round 1 proctored assessment is ready to start immediately.";
-    nextHref = `${base}/assessments/invite-${o.id}`;
-    nextCta = "Start assessment →";
-  } else if (o.stage === "IN_REVIEW" || o.stage === "SHORTLISTED") {
-    pillLabel = "Next step";
-    nextTitle = "Complete your Screening Test";
-    nextSub = "Answer the screening questions to qualify for Round 1 Assessment.";
-    nextHref = `${base}/screening`;
-    nextCta = "Start screening test →";
-  } else if (action.type === "BOOK_INTERVIEW" || action.type === "ATTEND_INTERVIEW") {
-    pillLabel = action.type === "ATTEND_INTERVIEW" ? "Scheduled" : "Book slot";
-    nextTitle = action.type === "BOOK_INTERVIEW" ? "Book your Final Interview slot" : "Join your scheduled Final Interview";
+    nextCta = "Open live task";
+    bottomLeft = "";
+    afterText = "Next, we'll invite you to a final conversation with the hiring team.";
+  } else if (o.stage === "ASSESSMENT" || action.type === "AWAIT_ASSESSMENT_REVIEW") {
+    if (action.type === "AWAIT_ASSESSMENT_REVIEW") {
+      pillLabel = "Under review";
+      pillTone = "wait";
+      nextTitle = "Assessment submitted";
+      nextSub = "Your answers and integrity summary are with the hiring team.";
+      bottomLeft = "Nothing else to do here.";
+    } else {
+      pillLabel = "Your turn";
+      pillTone = "primary";
+      nextTitle = "Complete Round 1 Assessment";
+      nextSub = "Round 1 is an online assessment. Start when you have an uninterrupted block of time.";
+      chips = ["Online", "Proctored"];
+      nextHref = `${base}/assessments/invite-${o.id}`;
+      nextCta = "Start assessment";
+      bottomLeft = "";
+    }
+  } else if (action.type === "BOOK_INTERVIEW" || action.type === "ATTEND_INTERVIEW" || currentIdx === 4) {
+    pillLabel = action.type === "ATTEND_INTERVIEW" ? "Booked" : "Your turn";
+    pillTone = action.type === "ATTEND_INTERVIEW" ? "ok" : "primary";
+    nextTitle = action.type === "ATTEND_INTERVIEW" ? "Your interview is booked" : "Choose a time for your interview";
     nextSub =
       action.type === "ATTEND_INTERVIEW"
-        ? `Your interview is scheduled for ${f.dateTime(action.startsAt)}.`
-        : "Choose an available time slot with the hiring team.";
+        ? `Scheduled for ${f.dateTime(action.startsAt)}. Join 5 minutes early and check your camera and mic.`
+        : "Round 3. A conversation with the hiring team about your experience, the role and your questions.";
+    chips = ["60 min", "Video call"];
     nextHref = `${base}/interviews`;
-    nextCta = action.type === "BOOK_INTERVIEW" ? "Book Interview →" : "Open Interview →";
-    if (action.type === "ATTEND_INTERVIEW") {
-      keyDateLabel = "Interview Time";
-      keyDateValue = f.dateTime(action.startsAt);
+    nextCta = action.type === "ATTEND_INTERVIEW" ? "Join interview" : "Book interview slot";
+    bottomLeft = "";
+    afterText = "If you pass, we'll send your formal offer letter.";
+  } else if (action.type === "RESPOND_TO_OFFER" || currentIdx === 5) {
+    const isAccepted = st === "SELECTED";
+    if (isAccepted) {
+      pillLabel = "Accepted";
+      pillTone = "ok";
+      nextTitle = "Welcome aboard";
+      nextSub = "Next, upload a few documents so everything is ready for your first day.";
+      bottomLeft = "Offer accepted";
+      nextHref = `${base}/onboarding`;
+      nextCta = "Go to onboarding";
+    } else {
+      pillLabel = "Your turn";
+      pillTone = "primary";
+      nextTitle = "Your offer letter has been sent to your email";
+      nextSub = "Open the email or review your offer here. Once you accept, you'll move on to onboarding.";
+      nextHref = `${base}/offer`;
+      nextCta = "Review offer letter";
+      bottomLeft = "";
+      afterText = "Once you accept, you'll upload a few documents for onboarding.";
     }
-  } else if (action.type === "RESPOND_TO_OFFER") {
-    pillLabel = "Offer ready";
-    pillTone = "ok";
-    nextTitle = "Review & sign your formal job offer";
-    nextSub = `Please review your compensation breakup and respond by ${f.date(action.respondBy)}.`;
-    nextHref = `${base}/offer`;
-    nextCta = "Review Offer Letter →";
-    keyDateLabel = "Respond By";
-    keyDateValue = f.date(action.respondBy);
-  } else if (action.type === "COMPLETE_ONBOARDING" || action.type === "READY_TO_START") {
-    pillLabel = action.type === "READY_TO_START" ? "Onboarded" : "Documents pending";
-    pillTone = action.type === "READY_TO_START" ? "ok" : "primary";
-    nextTitle = action.type === "READY_TO_START" ? "All set for your first day" : "Complete your onboarding checklist";
-    nextSub =
-      action.type === "COMPLETE_ONBOARDING"
-        ? `${action.pending} onboarding document${action.pending === 1 ? "" : "s"} need your upload.`
-        : "Your onboarding documents and joining date are confirmed.";
+  } else if (action.type === "COMPLETE_ONBOARDING" || currentIdx === 6) {
+    const pendingCount = action.type === "COMPLETE_ONBOARDING" ? action.pending : 0;
+    pillLabel = pendingCount === 0 ? "All required documents verified" : "Your turn · Upload what's missing";
+    pillTone = pendingCount === 0 ? "ok" : "primary";
+    nextTitle = "Upload your documents";
+    nextSub = "We check each one and show the result here. Education certificates are optional.";
     nextHref = `${base}/onboarding`;
-    nextCta = "Open Onboarding →";
-  } else if (action.type === "AWAIT_ASSESSMENT_REVIEW") {
-    pillLabel = "Under review";
-    pillTone = "wait";
-    nextTitle = "Assessment submitted";
-    nextSub = "Your answers and integrity summary are with the hiring team.";
+    nextCta = pendingCount === 0 ? "See first-day details" : "Open onboarding";
+    bottomLeft = "";
+  } else if (action.type === "READY_TO_START" || currentIdx === 7) {
+    pillLabel = "You're all set";
+    pillTone = "ok";
+    nextTitle = "Everything is ready for your first day";
+    nextSub = "Your onboarding documents and joining details are confirmed.";
+    nextHref = `${base}/onboarding`;
+    nextCta = "View onboarding details";
+    bottomLeft = "";
+  } else {
+    afterText = "If your profile matches what we're looking for, you'll be invited to the Round 1 online assessment.";
   }
 
-  const advancedStages = ["OFFER", "SELECTED", "ONBOARDING", "HIRED"];
-  const r1Done = currentIdx >= 3 || advancedStages.includes(st);
-  const r2Done = currentIdx >= 4 || advancedStages.includes(st);
-  const r3Done = currentIdx >= 5 || advancedStages.includes(st);
-
-  const roundCards = [
-    {
-      num: "Round 1",
-      title: "Proctored Assessment",
-      status: r1Done ? "Completed" : currentIdx === 2 ? "Ready" : "Pending",
-      done: r1Done,
-      to: `${base}/assessments`,
-    },
-    {
-      num: "Round 2",
-      title: "Live Coding Task",
-      status: r2Done ? "Completed" : currentIdx === 3 ? "Ready" : "Upcoming",
-      done: r2Done,
-      to: `${base}/assessments/round-2?round=2`,
-    },
-    {
-      num: "Round 3",
-      title: "Final Interview",
-      status: r3Done ? "Completed" : currentIdx === 4 ? "Scheduled" : "Upcoming",
-      done: r3Done,
-      to: `${base}/interviews`,
-    },
-  ];
-
-  const tipsForStage =
-    currentIdx <= 2
-      ? [
-          "Ensure your webcam, microphone, and screen sharing permissions are ready.",
-          "Sit in a well-lit, quiet space with your face centered in the frame.",
-          "Review all answers on the final summary screen before submitting.",
-        ]
-      : currentIdx === 3
-        ? [
-            "You can switch between Python, JavaScript, TypeScript, Java, C++, and React.",
-            "Run sample test cases anytime to inspect stdout and pass/fail checks.",
-            "Submit your solution before the timer ends to advance to Final Interview.",
-          ]
-        : currentIdx === 4
-          ? [
-              "Book a time slot that fits your schedule and join 5 minutes early.",
-              "Check your camera and audio setup prior to joining the video room.",
-              "Keep your project walkthrough and architecture decisions handy.",
-            ]
-          : [
-              "Review your compensation breakup carefully before signing your offer.",
-              "Upload clear PDF/JPG/PNG copies of your verification documents.",
-              "Confirm or request your preferred joining date directly in Onboarding.",
-            ];
+  const onboardingDocs = onboarding.data?.tasks || [];
+  const docRows =
+    onboardingDocs.length > 0
+      ? onboardingDocs.map((d) => ({
+          id: d.id,
+          title: d.title,
+          desc: d.description || "Required verification document",
+          optional: !d.required,
+          status: String(d.status),
+        }))
+      : V19_DEFAULT_DOCS.map((d) => ({
+          id: d.key,
+          title: d.title,
+          desc: d.desc,
+          optional: d.optional,
+          status: "PENDING",
+        }));
+  const reqDocs = docRows.filter((d) => !d.optional);
+  const verifiedDocsCount = reqDocs.filter((d) => d.status === "VERIFIED" || d.status === "APPROVED").length;
 
   return (
     <div className="space-y-5">
-      {/* Role Header Card with Circular Progress Ring */}
+      {/* Role Hero Card with Today Date Card (v19) */}
       <section
-        className="relative flex flex-wrap items-center justify-between gap-6 overflow-hidden rounded-[28px] border border-white px-7 py-6 shadow-[0_20px_50px_rgba(26,119,167,0.12)] sm:px-9"
+        className="relative flex flex-wrap items-center justify-between gap-5 overflow-hidden rounded-[28px] border border-white px-7 py-5 shadow-[0_20px_50px_rgba(26,119,167,0.12)] sm:px-9"
         style={{ background: "linear-gradient(115deg, #fff, #eaf4f9 60%, #dcf1f2)" }}
       >
         <div
@@ -227,37 +230,25 @@ export function OverviewPage() {
           <h1 className="font-display text-[24px] font-extrabold leading-tight tracking-tight text-[#0f1b3d] sm:text-[28px]">
             {o.job.title}
           </h1>
-          <div className="mt-2 flex flex-wrap items-center gap-3 text-[13.5px] text-[#5d6985]">
-            <span className="font-semibold text-[#1d2a4a]">{tenant.name || "Talentra AI"}</span>
-            {o.job.location && (
-              <span className="inline-flex items-center gap-1">
-                <Pin size={13} /> {o.job.location}
-              </span>
-            )}
-            <span className="rounded-full bg-white/80 px-2.5 py-0.5 text-[12px] font-semibold text-[#146592] border border-[#d3e8f2]">
-              Ref: {o.reference}
-            </span>
-          </div>
+          <p className="mt-1 text-[14px] text-[#5d6985]">
+            {tenant.name || "Talentra AI"}
+            {o.job.location ? ` · ${o.job.location}` : ""}
+          </p>
         </div>
 
-        {/* Circular Progress Ring */}
-        <div
-          className="relative z-10 hidden h-[92px] w-[92px] shrink-0 place-items-center rounded-full sm:grid"
-          style={{
-            background: `conic-gradient(#1b9ab8 ${progressPct}%, #e3e8ef 0)`,
-          }}
-          aria-label={`Step ${currentIdx + 1} of ${STAGE_STEPS.length}`}
-        >
-          <div className="grid h-[74px] w-[74px] place-content-center rounded-full bg-white text-center">
-            <b className="font-display text-[20px] font-extrabold leading-none text-[#0f1b3d]">
-              {currentIdx + 1}/{STAGE_STEPS.length}
-            </b>
-            <small className="mt-0.5 text-[10.5px] font-medium text-[#5d6985]">Steps</small>
-          </div>
+        {/* Today Date Block (v19) */}
+        <div className="relative z-10 ml-auto hidden shrink-0 text-right sm:block">
+          <small className="block text-[13px] font-semibold text-[#5d6985]">{todayWeekday}</small>
+          <strong className="block whitespace-nowrap font-display text-[22px] font-extrabold leading-tight text-[#0f1b3d]">
+            {todayDate}
+          </strong>
+          <span className="mt-1 inline-block rounded-full border border-[#e3e8ef] bg-white px-3 py-0.5 text-[12px] font-bold text-[#146592]">
+            ● Today
+          </span>
         </div>
       </section>
 
-      {/* Mobile Step Toggle + 8-Step Application Rail */}
+      {/* Mobile Step Toggle + Full-Width 8-Step Application Rail */}
       {!o.closed && (
         <div>
           <button
@@ -310,7 +301,7 @@ export function OverviewPage() {
                           isDone ? "text-[#0f7a55]" : isHere ? "font-semibold text-[#146592]" : "text-[#8b95ad]"
                         }`}
                       >
-                        {isDone ? "Done" : isHere ? "Current" : step.sub}
+                        {isDone ? "Done" : isHere ? "You are here" : step.sub}
                       </small>
                     </div>
                   </li>
@@ -321,168 +312,219 @@ export function OverviewPage() {
         </div>
       )}
 
-      {/* Main 2-Column Workspace + Sidebar */}
-      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
-        <div className="space-y-5">
-          {/* Primary Workspace Card */}
-          <section className="overflow-hidden rounded-[26px] border border-[#e3e8ef] bg-white shadow-[0_24px_60px_rgba(15,27,61,0.08)]">
-            <div
-              className="relative border-b border-[#e3e8ef] px-6 pb-6 pt-7 sm:px-8"
-              style={{ background: "linear-gradient(120deg, #eaf4f9, #fff)" }}
+      {/* Single Full-Width Workspace Card (v19) */}
+      <section className="overflow-hidden rounded-[26px] border border-[#e3e8ef] bg-white shadow-[0_24px_60px_rgba(15,27,61,0.08)]">
+        <div
+          className="relative border-b border-[#e3e8ef] px-6 pb-6 pt-7 sm:px-8"
+          style={{ background: "linear-gradient(120deg, #eaf4f9, #fff)" }}
+        >
+          <div className="hidden sm:grid absolute right-7 top-7 h-16 w-16 place-items-center rounded-[20px] bg-gradient-to-br from-[#1a77a7] to-[#1b9ab8] text-white shadow-[0_12px_26px_rgba(26,119,167,0.28)]">
+            <Clock size={28} />
+          </div>
+          {pillLabel && (
+            <span
+              className={`inline-flex items-center gap-2 rounded-full px-3 py-1 text-[13px] font-semibold ${
+                pillTone === "ok"
+                  ? "bg-[#e6f7f1] text-[#0f7a55]"
+                  : pillTone === "wait"
+                    ? "bg-[#f1f4f8] text-[#5d6985]"
+                    : "bg-[#eaf4f9] text-[#146592]"
+              }`}
             >
-              <div className="hidden sm:grid absolute right-7 top-7 h-14 w-14 place-items-center rounded-[18px] bg-gradient-to-br from-[#1a77a7] to-[#1b9ab8] text-white shadow-[0_12px_26px_rgba(26,119,167,0.28)]">
-                <Clock size={26} />
-              </div>
-              <span
-                className={`inline-flex items-center gap-2 rounded-full px-3 py-1 text-[12.5px] font-semibold ${
-                  pillTone === "ok"
-                    ? "bg-[#e6f7f1] text-[#0f7a55]"
-                    : pillTone === "wait"
-                      ? "bg-[#f1f4f8] text-[#5d6985]"
-                      : "bg-[#eaf4f9] text-[#146592]"
-                }`}
-              >
-                <i className="h-2 w-2 rounded-full bg-current" />
-                {pillLabel}
-              </span>
-              <h2 className="mt-3.5 max-w-[26ch] font-display text-[24px] font-extrabold leading-tight text-[#0f1b3d] sm:text-[27px]">
-                {nextTitle}
-              </h2>
-              <p className="mt-1.5 max-w-[60ch] text-[14.5px] text-[#5d6985]">{nextSub}</p>
+              <i className="h-2 w-2 rounded-full bg-current" />
+              {pillLabel}
+            </span>
+          )}
+          <h2 className="mt-3.5 max-w-[24ch] font-display text-[24px] font-extrabold leading-tight text-[#0f1b3d] sm:text-[28px]">
+            {nextTitle}
+          </h2>
+          <p className="mt-1.5 max-w-[60ch] text-[15px] text-[#5d6985]">{nextSub}</p>
+          {chips.length > 0 && (
+            <div className="mt-3.5 flex flex-wrap gap-2">
+              {chips.map((c) => (
+                <span
+                  key={c}
+                  className="rounded-full border border-[#e3e8ef] bg-white px-3 py-1 text-[13.5px] font-medium text-[#1d2a4a]"
+                >
+                  {c}
+                </span>
+              ))}
             </div>
+          )}
+        </div>
 
-            {/* Round Summary Grid inside Workspace Card */}
-            {!o.closed && (
-              <div className="px-6 py-6 sm:px-8">
-                <h3 className="mb-3 text-[13px] font-bold uppercase tracking-wider text-[#5d6985]">
-                  Hiring Rounds
-                </h3>
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                  {roundCards.map((rc) => (
-                    <Link
-                      key={rc.num}
-                      to={rc.to}
-                      className="flex items-center justify-between gap-2 rounded-[16px] border border-[#e3e8ef] bg-[#f5f7f9] p-3.5 no-underline transition hover:border-[#1a77a7] hover:bg-white"
-                    >
-                      <div className="min-w-0">
-                        <span className="block text-[11px] font-semibold text-[#5d6985]">{rc.num}</span>
-                        <strong className="block truncate text-[13.5px] font-bold text-[#0f1b3d]">{rc.title}</strong>
-                      </div>
-                      <span
-                        className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
-                          rc.done
-                            ? "bg-[#e6f7f1] text-[#0f7a55]"
-                            : rc.status === "Ready" || rc.status === "Scheduled"
-                              ? "bg-[#eaf4f9] text-[#146592]"
-                              : "bg-white text-[#5d6985] border border-[#e3e8ef]"
-                        }`}
-                      >
-                        {rc.status}
-                      </span>
-                    </Link>
-                  ))}
+        {/* Stage-specific Body */}
+        <div className="px-6 py-6 sm:px-8">
+          {currentIdx === 1 && !o.closed && (
+            <div className="grid grid-cols-1 overflow-hidden rounded-[20px] border border-[#e3e8ef] bg-gradient-to-r from-white to-[#eaf4f9] sm:grid-cols-2">
+              <div className="flex items-center gap-3.5 px-5 py-5">
+                <span className="grid h-[42px] w-[42px] shrink-0 place-items-center rounded-[14px] bg-[#eaf4f9] text-[#1a77a7]">
+                  <Calendar size={20} />
+                </span>
+                <div>
+                  <span className="block text-[13px] text-[#5d6985]">Submitted</span>
+                  <b className="block font-semibold text-[#0f1b3d]">
+                    {o.submittedAt ? f.date(o.submittedAt) : todayDate}
+                  </b>
                 </div>
               </div>
-            )}
-
-            {/* Bottom Action Bar */}
-            <div className="flex flex-wrap items-center justify-between gap-4 border-t border-[#e3e8ef] bg-[#fbfcfd] px-6 py-4 sm:px-8">
-              <div className="text-[13.5px] text-[#5d6985]">
-                Stage: <b className="text-[#0f1b3d]">{STAGE_STEPS[currentIdx]?.label}</b>
+              <div className="flex items-center gap-3.5 border-t border-[#e3e8ef] px-5 py-5 sm:border-l sm:border-t-0">
+                <span className="grid h-[42px] w-[42px] shrink-0 place-items-center rounded-[14px] bg-[#eaf4f9] text-[#1a77a7]">
+                  <Check size={20} />
+                </span>
+                <div>
+                  <span className="block text-[13px] text-[#5d6985]">What you need to do</span>
+                  <b className="block font-semibold text-[#0f1b3d]">Nothing for now</b>
+                </div>
               </div>
+            </div>
+          )}
+
+          {currentIdx === 2 && action.type !== "AWAIT_ASSESSMENT_REVIEW" && !o.closed && (
+            <div>
+              <h3 className="font-display text-[15px] font-bold text-[#0f1b3d]">Before you start</h3>
+              <p className="mt-1.5 text-[14px] text-[#5d6985]">
+                Use a laptop with a steady connection. The assessment timer starts when you press Start and cannot be paused.
+              </p>
+            </div>
+          )}
+
+          {currentIdx === 6 && !o.closed && (
+            <div>
+              <div className="mb-3.5 h-1.5 overflow-hidden rounded-full bg-[#e3e8ef]">
+                <div
+                  className="h-full bg-gradient-to-r from-[#1a77a7] to-[#1b9ab8] transition-all duration-300"
+                  style={{ width: `${reqDocs.length > 0 ? Math.round((verifiedDocsCount / reqDocs.length) * 100) : 0}%` }}
+                />
+              </div>
+              <ul className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                {docRows.map((d) => {
+                  const isOk = d.status === "VERIFIED" || d.status === "APPROVED";
+                  const isChecking = d.status === "SUBMITTED" || d.status === "UPLOADED";
+                  return (
+                    <li
+                      key={d.id}
+                      className="flex items-center justify-between gap-3 rounded-[16px] border border-[#e3e8ef] p-4"
+                    >
+                      <div className="min-w-0">
+                        <b className="block text-[14.5px] font-semibold text-[#0f1b3d]">
+                          {d.title}
+                          {d.optional && <span className="ml-1 font-normal text-[13px] text-[#5d6985]">· optional</span>}
+                        </b>
+                        <span className="block text-[13.5px] text-[#5d6985]">{d.desc}</span>
+                      </div>
+                      <span
+                        className={`shrink-0 rounded-full px-2.5 py-1 text-[12.5px] font-semibold ${
+                          isOk
+                            ? "bg-[#e6f7f1] text-[#0f7a55]"
+                            : isChecking
+                              ? "bg-[#eaf4f9] text-[#146592]"
+                              : "bg-[#f1f4f8] text-[#5d6985]"
+                        }`}
+                      >
+                        {isOk ? "Verified" : isChecking ? "Checking" : "Pending"}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          )}
+
+          {currentIdx === 7 && !o.closed && (
+            <div className="grid grid-cols-1 overflow-hidden rounded-[20px] border border-[#e3e8ef] bg-gradient-to-r from-white to-[#eaf4f9] md:grid-cols-4">
+              <div className="flex items-center gap-3 px-4 py-5">
+                <span className="grid h-[42px] w-[42px] shrink-0 place-items-center rounded-[14px] bg-[#eaf4f9] text-[#1a77a7]">
+                  <Calendar size={19} />
+                </span>
+                <div>
+                  <span className="block text-[13px] text-[#5d6985]">Start</span>
+                  <b className="block text-[14px] font-semibold text-[#0f1b3d]">Confirmed</b>
+                </div>
+              </div>
+              <div className="flex items-center gap-3 border-t border-[#e3e8ef] px-4 py-5 md:border-l md:border-t-0">
+                <span className="grid h-[42px] w-[42px] shrink-0 place-items-center rounded-[14px] bg-[#eaf4f9] text-[#1a77a7]">
+                  <Pin size={19} />
+                </span>
+                <div>
+                  <span className="block text-[13px] text-[#5d6985]">Where</span>
+                  <b className="block text-[14px] font-semibold text-[#0f1b3d]">
+                    {o.job.location || tenant.name || "Office"}
+                  </b>
+                </div>
+              </div>
+              <div className="flex items-center gap-3 border-t border-[#e3e8ef] px-4 py-5 md:border-l md:border-t-0">
+                <span className="grid h-[42px] w-[42px] shrink-0 place-items-center rounded-[14px] bg-[#eaf4f9] text-[#1a77a7]">
+                  <User size={19} />
+                </span>
+                <div>
+                  <span className="block text-[13px] text-[#5d6985]">Ask for</span>
+                  <b className="block text-[14px] font-semibold text-[#0f1b3d]">Reception &amp; HR Team</b>
+                </div>
+              </div>
+              <div className="flex items-center gap-3 border-t border-[#e3e8ef] px-4 py-5 md:border-l md:border-t-0">
+                <span className="grid h-[42px] w-[42px] shrink-0 place-items-center rounded-[14px] bg-[#eaf4f9] text-[#1a77a7]">
+                  <Shield size={19} />
+                </span>
+                <div>
+                  <span className="block text-[13px] text-[#5d6985]">Bring</span>
+                  <b className="block text-[14px] font-semibold text-[#0f1b3d]">Government photo ID</b>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {afterText && (
+            <p className="mt-5 border-t border-[#e3e8ef] pt-4 text-[14px] text-[#5d6985]">
+              <b className="text-[#0f1b3d]">After this:</b> {afterText}
+            </p>
+          )}
+        </div>
+
+        {/* Bottom Action Bar */}
+        {(bottomLeft || nextHref) && (
+          <div className="flex flex-wrap items-center justify-between gap-4 border-t border-[#e3e8ef] bg-[#fbfcfd] px-6 py-4 sm:px-8">
+            <div className="text-[14.5px] text-[#5d6985]">{bottomLeft}</div>
+            <div className="ml-auto flex items-center gap-2.5">
               {nextHref && (
                 <Link
                   to={nextHref}
-                  className="inline-flex min-h-[44px] items-center justify-center rounded-full bg-gradient-to-r from-[#1a77a7] to-[#146592] px-6 py-2.5 text-[14px] font-semibold text-white no-underline shadow-[0_6px_16px_rgba(26,119,167,0.28)] transition hover:-translate-y-0.5"
+                  className="inline-flex min-h-[46px] items-center justify-center rounded-full bg-gradient-to-r from-[#1a77a7] to-[#146592] px-6 py-2.5 text-[14.5px] font-semibold text-white no-underline shadow-[0_6px_16px_rgba(26,119,167,0.28)] transition hover:-translate-y-0.5"
                 >
                   {nextCta}
                 </Link>
               )}
             </div>
-          </section>
-
-          {/* Updates Timeline Card */}
-          <section className="rounded-[22px] border border-[#e3e8ef] bg-white p-6 shadow-xs" aria-labelledby="up-h">
-            <div className="mb-4 flex items-center justify-between">
-              <h2 id="up-h" className="font-display text-[17px] font-bold text-[#0f1b3d]">
-                {t("overview.updates")}
-              </h2>
-              <span className="text-xs text-[#5d6985]">{t("overview.newestFirst")}</span>
-            </div>
-            <Updates events={o.events || []} />
-          </section>
-        </div>
-
-        {/* Right Sidebar (320px) */}
-        <aside className="space-y-4">
-          {/* Tips & Key Date Box */}
-          <div className="rounded-[22px] border border-[#e3e8ef] bg-white p-5">
-            <h3 className="font-display text-[16px] font-bold text-[#0f1b3d] mb-2.5">What helps right now</h3>
-            <ul className="space-y-2 text-[13.5px] text-[#5d6985]">
-              {tipsForStage.map((tip) => (
-                <li key={tip} className="flex items-start gap-2.5">
-                  <span className="font-extrabold text-[#1b9ab8]">✓</span>
-                  <span>{tip}</span>
-                </li>
-              ))}
-            </ul>
-            <div
-              className="mt-4 rounded-[16px] px-4 py-3.5"
-              style={{ background: "linear-gradient(120deg, #eaf4f9, #e3f4f5)" }}
-            >
-              <small className="block text-[11.5px] font-bold text-[#146592]">{keyDateLabel}</small>
-              <b className="text-[15px] font-bold text-[#0f1b3d]">{keyDateValue}</b>
-            </div>
           </div>
+        )}
+      </section>
 
-          {/* Quick Sections */}
-          <section className="rounded-[22px] border border-[#e3e8ef] bg-white p-5" aria-labelledby="sec-h">
-            <h2 id="sec-h" className="font-display text-[16px] font-bold text-[#0f1b3d] mb-2">
-              Your sections
-            </h2>
-            {[
-              { label: "Screening questions", to: `${base}/screening` },
-              { label: "Round 1 Assessment", to: `${base}/assessments` },
-              { label: "Round 2 Live Coding", to: `${base}/assessments/round-2?round=2` },
-              { label: "Final Interviews", to: `${base}/interviews` },
-              { label: "Offer letter", to: `${base}/offer` },
-              { label: "Onboarding", to: `${base}/onboarding` },
-            ].map((item) => (
-              <Link
-                key={item.label}
-                to={item.to}
-                className="flex items-center justify-between rounded-xl px-3 py-2.5 text-[13px] font-semibold text-[#0f1b3d] no-underline transition-colors hover:bg-[#f5f7f9]"
-              >
-                <span>{item.label}</span>
-                <Arrow size={14} className="text-[#5d6985]" />
-              </Link>
-            ))}
-          </section>
-
-          {canWithdraw && (
-            <section className="px-1">
-              {!confirming ? (
-                <Button variant="danger" onClick={() => setConfirming(true)}>
-                  {t("overview.withdraw")}
+      {canWithdraw && (
+        <section className="px-1">
+          {!confirming ? (
+            <button
+              type="button"
+              onClick={() => setConfirming(true)}
+              className="text-[13.5px] font-medium text-[#5d6985] underline underline-offset-4 hover:text-[#c2362f] cursor-pointer"
+            >
+              {t("overview.withdraw")}
+            </button>
+          ) : (
+            <div className="flex flex-col gap-3 rounded-2xl border border-danger-line bg-danger-soft p-4">
+              <p className="text-sm text-danger">{t("overview.withdrawConfirm")}</p>
+              <div className="flex flex-wrap gap-2">
+                <Button className="bg-danger text-white hover:brightness-95" loading={withdraw.isPending} onClick={() => withdraw.mutate()}>
+                  {t("overview.withdrawYes")}
                 </Button>
-              ) : (
-                <div className="flex flex-col gap-3 rounded-2xl border border-danger-line bg-danger-soft p-4">
-                  <p className="text-sm text-danger">{t("overview.withdrawConfirm")}</p>
-                  <div className="flex flex-wrap gap-2">
-                    <Button className="bg-danger text-white hover:brightness-95" loading={withdraw.isPending} onClick={() => withdraw.mutate()}>
-                      {t("overview.withdrawYes")}
-                    </Button>
-                    <Button variant="ghost" onClick={() => setConfirming(false)}>
-                      {t("common.cancel")}
-                    </Button>
-                  </div>
-                  <InlineError error={withdraw.error} />
-                </div>
-              )}
-            </section>
+                <Button variant="ghost" onClick={() => setConfirming(false)}>
+                  {t("common.cancel")}
+                </Button>
+              </div>
+              <InlineError error={withdraw.error} />
+            </div>
           )}
-        </aside>
-      </div>
+        </section>
+      )}
     </div>
   );
 }

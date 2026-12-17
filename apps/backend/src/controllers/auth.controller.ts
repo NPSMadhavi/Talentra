@@ -240,8 +240,8 @@ export const loginWithPassword = ah(async (req, res) => {
   const { email, password, tenantSlug } = parse(adminPasswordLoginSchema, req.body);
 
   const authenticateInCurrentTenant = async (resolvedCompany?: { id: string; slug: string; name: string } | null) => {
-    const effectiveSlug = resolvedCompany?.slug || tenantSlug;
-    const tenant = await findTenantBySlug(effectiveSlug);
+    const effectiveSlug = resolvedCompany?.slug || tenantSlug || "";
+    const tenant = effectiveSlug ? await findTenantBySlug(effectiveSlug) : await prisma.tenant.findFirst({ orderBy: { createdAt: "asc" } });
     const admin = await prisma.admin.findFirst({
       where: {
         isActive: true,
@@ -279,7 +279,9 @@ export const loginWithPassword = ah(async (req, res) => {
     }
 
     await startSession(req, res, user.id, "admin");
-    const companyRecord = resolvedCompany ?? (await resolveCompanyRecord(effectiveSlug));
+    const companyRecord =
+      resolvedCompany ??
+      (effectiveSlug ? await resolveCompanyRecord(effectiveSlug) : await resolveCompanyRecord(admin.tenant.slug));
     const finalSlug = companyRecord?.slug || (admin.tenant.slug === "brutallyhired" ? "talentra" : admin.tenant.slug);
     if (companyRecord) {
       setAdminCompanyCookie(res, companyRecord.id, companyRecord.slug);
@@ -291,7 +293,8 @@ export const loginWithPassword = ah(async (req, res) => {
     };
   };
 
-  if (isPlatformDefaultSlug(tenantSlug)) {
+  // Common /admin login (no tenant slug, or platform default): resolve the correct company DB by email via Master DB.
+  if (!tenantSlug || isPlatformDefaultSlug(tenantSlug)) {
     const resolved = await resolveAdminCompanyByEmail(email);
     if (!resolved) throw new HttpError(401, "invalid_credentials");
     const payload = await runWithTenantDb(resolved.db, () => authenticateInCurrentTenant(resolved.company));
@@ -305,8 +308,11 @@ export const loginWithPassword = ah(async (req, res) => {
 
 export const requestPasswordReset = ah(async (req, res) => {
   const { email, tenantSlug } = parse(adminPasswordResetRequestSchema, req.body);
-  const tenant = await findTenantBySlug(tenantSlug);
-  if (tenant) {
+
+  const issueResetForCurrentTenant = async (slugOverride?: string) => {
+    const effectiveSlug = slugOverride || tenantSlug || "";
+    const tenant = effectiveSlug ? await findTenantBySlug(effectiveSlug) : await prisma.tenant.findFirst({ orderBy: { createdAt: "asc" } });
+    if (!tenant) return;
     const admin = await prisma.admin.findFirst({
       where: {
         tenantId: tenant.id,
@@ -335,23 +341,37 @@ export const requestPasswordReset = ah(async (req, res) => {
           resetRequestedAt: now,
         },
       });
+      // Common /admin reset flow (no tenant slug in URL)
+      const resetPath = `/admin/reset-password?token=${token}`;
       const result = await sendTemplate({
         to: user.email,
         template: "password_reset",
         tenant,
         vars: { minutes: 30 },
-        path: `/${tenant.slug}/admin/reset-password?token=${token}`,
+        path: resetPath,
         buttonLabel: "Reset password",
       });
       if (!result.sent) {
-        logger.error({ error: result.error, tenantSlug }, "admin password reset email could not be sent");
+        logger.error({ error: result.error, tenantSlug: tenant.slug }, "admin password reset email could not be sent");
         await prisma.passwordCredential.updateMany({
           where: { userId: user.id, resetTokenHash: tokenHash },
           data: { resetTokenHash: null, resetExpiresAt: null, resetRequestedAt: null },
         });
       }
     }
+  };
+
+  // Common /admin reset (no tenant slug): resolve company by admin email via Master DB.
+  if (!tenantSlug || isPlatformDefaultSlug(tenantSlug)) {
+    const resolved = await resolveAdminCompanyByEmail(email);
+    if (resolved) {
+      await runWithTenantDb(resolved.db, () => issueResetForCurrentTenant(resolved.company.slug));
+    }
+    res.status(202).json({ ok: true });
+    return;
   }
+
+  await issueResetForCurrentTenant();
   res.status(202).json({ ok: true });
 });
 

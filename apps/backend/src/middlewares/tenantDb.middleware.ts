@@ -40,15 +40,21 @@ export async function attachTenantDbContext(req: Request, res: Response, next: N
 
     const directSlug = explicitSlug || headerSlug || querySlug || bodySlug;
 
-    // Generic /admin password login resolves the exact company DB by admin email inside loginWithPassword.
-    if (reqPath === "/auth/password/login" && (!directSlug || isPlatformDefaultSlug(directSlug))) {
+    // Generic /admin login/reset (common /admin URL) resolves the correct company DB by admin email
+    // inside the auth controller using the master database. Skip tenant DB attach here.
+    if (isLoginRoute && (!directSlug || isPlatformDefaultSlug(directSlug))) {
       return next();
     }
 
     const portal = resolvePortalFromRequest(req);
-    const adminCompany = !directSlug && portal === "admin" ? readAdminCompanyCookie(req) : null;
+    const adminCompany = portal === "admin" ? readAdminCompanyCookie(req) : null;
 
+    // For common /admin login, clients may still call /t/<default>/admin/* before they know the company slug.
+    // Prefer the authenticated admin company cookie when the direct slug is missing or a platform default alias.
     let targetSlug = directSlug || adminCompany?.companyId || cookieSlug;
+    if (adminCompany && (!directSlug || isPlatformDefaultSlug(directSlug))) {
+      targetSlug = adminCompany.companyId;
+    }
 
     if (!targetSlug) {
       const def = await resolveDefaultActiveCompany();
