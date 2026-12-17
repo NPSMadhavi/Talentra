@@ -5,7 +5,7 @@ import "./i18n";
 import "./styles/index.css";
 import { App } from "./App";
 import { ToastProvider } from "./components/layout/Toasts";
-import { ApiError } from "./lib/api";
+import { ApiError, onPortalAuthExpired } from "./lib/api";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -17,6 +17,22 @@ const queryClient = new QueryClient({
       retry: (count, err) => !(err instanceof ApiError && err.status >= 400 && err.status < 500) && count < 1,
     },
   },
+});
+
+let handlingAuthExpiry = false;
+onPortalAuthExpired((portal) => {
+  if (portal === "super-admin" || handlingAuthExpiry) return;
+  handlingAuthExpiry = true;
+  queryClient.setQueryData(["me", portal], null);
+  void fetch(`/api/auth/logout?portal=${portal}`, {
+    method: "POST",
+    headers: { "x-verity-csrf": "1", "x-talentra-portal": portal },
+    credentials: "include",
+  })
+    .catch(() => undefined)
+    .finally(() => {
+      handlingAuthExpiry = false;
+    });
 });
 
 createRoot(document.getElementById("root")!).render(

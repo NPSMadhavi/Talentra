@@ -1,6 +1,6 @@
 import { Router } from "express";
 import * as c from "../controllers/auth.controller.js";
-import { requireUser } from "../middlewares/auth.middleware.js";
+import { noStoreAuthHeaders, requireUser } from "../middlewares/auth.middleware.js";
 import {
   emailCodeLimiter,
   passwordLoginLimiter,
@@ -9,6 +9,7 @@ import {
 
 /** Sign-in (OIDC + email codes), session and identity linking. */
 export const authRoutes = Router({ mergeParams: true });
+authRoutes.use(noStoreAuthHeaders);
 
 authRoutes.get("/providers", c.getProviders);
 authRoutes.get("/me", c.getCurrentUser);

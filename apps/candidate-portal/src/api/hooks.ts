@@ -7,10 +7,10 @@ import type {
   OfferDto, OnboardingDto, Paginated, ProctoringEventsInput, ProfileDto, ProfileInput, ResumeSummary, SessionUser,
   SubmitApplicationInput, TenantPublic,
 } from "@verity/shared";
-import { api, tp } from "@/lib/api";
+import { api, detectPortal, tp } from "@/lib/api";
 
 export const qk = {
-  me: ["me"] as const,
+  me: (portal: "admin" | "candidate" = "candidate") => ["me", portal] as const,
   providers: ["providers"] as const,
   tenant: (s: string) => ["tenant", s] as const,
   job: (s: string, ref: string) => ["job", s, ref] as const,
@@ -43,31 +43,42 @@ export function invalidateApplication(qc: QueryClient, slug: string, appId?: str
 
 // ── Session & auth ─────────────────────────
 
-export const useMe = () =>
-  useQuery({ queryKey: qk.me, queryFn: () => api<{ user: SessionUser | null }>("/auth/me").then((r) => r.user), staleTime: 5 * 60_000 });
+export const useMe = (portal?: "admin" | "candidate") => {
+  const resolvedPortal: "admin" | "candidate" = portal ?? (detectPortal() === "admin" ? "admin" : "candidate");
+  return useQuery({
+    queryKey: qk.me(resolvedPortal),
+    queryFn: () => api<{ user: SessionUser | null }>(`/auth/me?portal=${resolvedPortal}`, { portal: resolvedPortal }).then((r) => r.user),
+    staleTime: 30_000,
+    refetchOnWindowFocus: true,
+  });
+};
 
 export const useProviders = () =>
   useQuery({ queryKey: qk.providers, queryFn: () => api<{ providers: AuthProviderKey[] }>("/auth/providers").then((r) => r.providers), staleTime: Infinity });
 
-export function useLogout() {
+export function useLogout(portal?: "admin" | "candidate") {
   const qc = useQueryClient();
+  const resolvedPortal: "admin" | "candidate" = portal ?? (detectPortal() === "admin" ? "admin" : "candidate");
   return useMutation({
-    mutationFn: () => api<void>("/auth/logout", { method: "POST" }),
-    onSuccess: () => qc.clear(),
+    mutationFn: () => api<void>(`/auth/logout?portal=${resolvedPortal}`, { method: "POST", portal: resolvedPortal }),
+    onSuccess: () => {
+      qc.setQueryData(qk.me(resolvedPortal), null);
+      void qc.invalidateQueries({ queryKey: qk.me(resolvedPortal) });
+    },
   });
 }
 
 export const useRequestCode = () =>
-  useMutation({ mutationFn: (v: { email: string; tenant?: string }) => api<{ ok: true }>("/auth/email/request", { json: v }) });
+  useMutation({ mutationFn: (v: { email: string; tenant?: string }) => api<{ ok: true }>("/auth/email/request", { json: v, portal: "candidate" }) });
 
 export function useAdminPasswordLogin() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (v: { email: string; password: string; tenantSlug: string }) =>
-      api<{ ok: true }>("/auth/password/login", { json: v }),
+      api<{ ok: true }>("/auth/password/login", { json: v, portal: "admin" }),
     onSuccess: async () => {
-      await qc.invalidateQueries({ queryKey: qk.me });
-      await qc.refetchQueries({ queryKey: qk.me });
+      await qc.invalidateQueries({ queryKey: qk.me("admin") });
+      await qc.refetchQueries({ queryKey: qk.me("admin") });
     },
   });
 }
@@ -75,23 +86,23 @@ export function useAdminPasswordLogin() {
 export const useRequestAdminPasswordReset = () =>
   useMutation({
     mutationFn: (v: { email: string; tenantSlug: string }) =>
-      api<{ ok: true }>("/auth/password/reset/request", { json: v }),
+      api<{ ok: true }>("/auth/password/reset/request", { json: v, portal: "admin" }),
   });
 
 export const useResetAdminPassword = () =>
   useMutation({
     mutationFn: (v: { token: string; password: string }) =>
-      api<{ ok: true }>("/auth/password/reset", { json: v }),
+      api<{ ok: true }>("/auth/password/reset", { json: v, portal: "admin" }),
   });
 
 export function useVerifyCode() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (v: { email: string; code: string; intentId?: string }) =>
-      api<{ ok: true; returnTo: string | null }>("/auth/email/verify", { json: v }),
+      api<{ ok: true; returnTo: string | null }>("/auth/email/verify", { json: v, portal: "candidate" }),
     onSuccess: async () => {
-      await qc.invalidateQueries({ queryKey: qk.me });
-      await qc.refetchQueries({ queryKey: qk.me });
+      await qc.invalidateQueries({ queryKey: qk.me("candidate") });
+      await qc.refetchQueries({ queryKey: qk.me("candidate") });
     },
   });
 }
@@ -104,8 +115,8 @@ export const useConfirmIntent = (id: string) =>
 export function useUnlink() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (provider: AuthProviderKey) => api<void>(`/auth/identities/${provider.toLowerCase()}`, { method: "DELETE" }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: qk.me }),
+    mutationFn: (provider: AuthProviderKey) => api<void>(`/auth/identities/${provider.toLowerCase()}`, { method: "DELETE", portal: "candidate" }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: qk.me("candidate") }),
   });
 }
 
@@ -160,7 +171,7 @@ export function useSaveProfile(slug: string) {
     mutationFn: (v: ProfileInput) => api<{ profile: ProfileDto }>(tp(slug, "/profile"), { method: "PUT", json: v }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: qk.profile(slug) });
-      void qc.invalidateQueries({ queryKey: qk.me });
+      void qc.invalidateQueries({ queryKey: qk.me("candidate") });
       void qc.invalidateQueries({ queryKey: ["draft", slug] });
     },
   });

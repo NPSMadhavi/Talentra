@@ -541,8 +541,8 @@ function AdminSubPage({
 export function AdminDashboard() {
   const tenant = useTenantCtx();
   const navigate = useNavigate();
-  const me = useMe();
-  const logout = useLogout();
+  const me = useMe("admin");
+  const logout = useLogout("admin");
   const staffMembership = me.data?.staffOf.find(
     (membership) =>
       membership.tenantSlug === tenant.slug ||
@@ -550,10 +550,11 @@ export function AdminDashboard() {
       (tenant.slug === "brutallyhired" && membership.tenantSlug === "talentra"),
   );
   const hasStaffAccess = Boolean(staffMembership);
+  const adminHomePath = tenant.slug === "talentra" ? "/admin" : `/${tenant.slug}/admin`;
 
   const handleSignOut = () => {
     logout.mutate(undefined, {
-      onSuccess: () => navigate("/admin", { replace: true }),
+      onSuccess: () => navigate(adminHomePath, { replace: true }),
     });
   };
 
@@ -2987,10 +2988,10 @@ export function AdminDashboard() {
         <section className="max-w-md space-y-4 rounded-2xl border border-line bg-white p-8 text-center shadow-sm" role="alert">
           <h1 className="text-xl font-bold text-ink">Admin access required</h1>
           <p className="text-sm leading-relaxed text-ink-muted">
-            {me.data.email} is not a member of {tenant.name}'s hiring team. Ask a tenant administrator to invite this account.
+            {me.data.email} is not a member of {tenant.name}'s hiring team. Sign out to switch to an authorized admin account.
           </p>
           <Button type="button" onClick={handleSignOut} disabled={logout.isPending}>
-            {logout.isPending ? "Signing out..." : "Sign out"}
+            {logout.isPending ? "Signing out..." : "Sign out & switch account"}
           </Button>
         </section>
       </main>

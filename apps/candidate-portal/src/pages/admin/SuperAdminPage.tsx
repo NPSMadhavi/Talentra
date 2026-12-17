@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { TalentraLogo } from "@/components/layout/BrandMark";
 import { Button } from "@/components/ui/Button";
 import { Field, Input } from "@/components/ui/form";
+import { notifyPortalAuthExpired, onPortalAuthExpired } from "@/lib/api";
 
 type IconProps = { className?: string };
 const SvgIcon = ({ className = "w-4 h-4", children }: IconProps & { children: React.ReactNode }) => (
@@ -200,16 +201,21 @@ async function saFetch<T>(path: string, init?: RequestInit): Promise<T> {
   };
   const res = await fetch(`${API_BASE}${path}`, {
     credentials: "include",
+    cache: "no-store",
     ...init,
     headers,
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     const errObj = data?.error;
+    const code = typeof errObj === "object" && errObj !== null ? errObj.code : undefined;
     const msg =
       typeof errObj === "object" && errObj !== null
         ? errObj.message || errObj.code
         : data?.message || (typeof errObj === "string" ? errObj : undefined);
+    if (res.status === 401 && path !== "/login" && path !== "/logout") {
+      notifyPortalAuthExpired("super-admin", code || "super_admin_unauthorized");
+    }
     throw new Error(msg || `Request failed (${res.status})`);
   }
   return data as T;
@@ -342,6 +348,19 @@ export function SuperAdminPage() {
     } finally {
       setLoadingData(false);
     }
+  }, []);
+
+  useEffect(() => {
+    return onPortalAuthExpired((portal) => {
+      if (portal !== "super-admin") return;
+      setSuperAdmin(null);
+      setLoginError("Your Super Admin session expired. Please sign in again.");
+      void fetch(`${API_BASE}/logout`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-verity-csrf": "1" },
+        credentials: "include",
+      }).catch(() => undefined);
+    });
   }, []);
 
   useEffect(() => {

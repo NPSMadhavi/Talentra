@@ -13,7 +13,8 @@ import {
 } from "../services/tenantDbManager.service.js";
 import { ah, HttpError, notFound } from "../utils/errors.js";
 
-const SA_COOKIE = "sa_session";
+const SA_COOKIE = env.NODE_ENV === "production" ? "__Host-talentra_super_admin_session" : "talentra_super_admin_session";
+const LEGACY_SA_COOKIE = "sa_session";
 const badRequest = (msg: string) => new HttpError(400, "bad_request", msg);
 
 function signToken(superAdminId: string): string {
@@ -37,11 +38,22 @@ function verifyToken(token: string | undefined): string | null {
   return id;
 }
 
-export const requireSuperAdmin: RequestHandler = async (req, _res, next) => {
-  const saId = verifyToken(req.cookies?.[SA_COOKIE]);
-  if (!saId) return next(new HttpError(401, "super_admin_unauthorized", "Super Admin sign-in required."));
+export const requireSuperAdmin: RequestHandler = async (req, res, next) => {
+  const token = req.cookies?.[SA_COOKIE] || req.cookies?.[LEGACY_SA_COOKIE];
+  const saId = verifyToken(token);
+  if (!saId) {
+    if (token) {
+      res.clearCookie(SA_COOKIE, { path: "/" });
+      res.clearCookie(LEGACY_SA_COOKIE, { path: "/" });
+    }
+    return next(new HttpError(401, "super_admin_unauthorized", "Super Admin sign-in required."));
+  }
   const sa = await masterPrisma.superAdmin.findFirst({ where: { id: saId, isActive: true } });
-  if (!sa) return next(new HttpError(401, "super_admin_unauthorized", "Super Admin account inactive."));
+  if (!sa) {
+    res.clearCookie(SA_COOKIE, { path: "/" });
+    res.clearCookie(LEGACY_SA_COOKIE, { path: "/" });
+    return next(new HttpError(401, "super_admin_unauthorized", "Super Admin account inactive."));
+  }
   (req as any).superAdmin = sa;
   next();
 };
@@ -56,6 +68,7 @@ export const superAdminLogin = ah(async (req, res) => {
   const valid = await verifyPassword(password, sa.passwordHash);
   if (!valid) throw new HttpError(401, "invalid_credentials", "Invalid Super Admin credentials.");
 
+  res.clearCookie(LEGACY_SA_COOKIE, { path: "/" });
   res.cookie(SA_COOKIE, signToken(sa.id), {
     httpOnly: true,
     sameSite: "lax",
@@ -67,17 +80,29 @@ export const superAdminLogin = ah(async (req, res) => {
 });
 
 export const superAdminMe = ah(async (req, res) => {
-  const saId = verifyToken(req.cookies?.[SA_COOKIE]);
-  if (!saId) return res.json({ superAdmin: null });
+  const token = req.cookies?.[SA_COOKIE] || req.cookies?.[LEGACY_SA_COOKIE];
+  const saId = verifyToken(token);
+  if (!saId) {
+    if (token) {
+      res.clearCookie(SA_COOKIE, { path: "/" });
+      res.clearCookie(LEGACY_SA_COOKIE, { path: "/" });
+    }
+    return res.json({ superAdmin: null });
+  }
   const sa = await masterPrisma.superAdmin.findFirst({
     where: { id: saId, isActive: true },
     select: { id: true, email: true, name: true },
   });
+  if (!sa) {
+    res.clearCookie(SA_COOKIE, { path: "/" });
+    res.clearCookie(LEGACY_SA_COOKIE, { path: "/" });
+  }
   res.json({ superAdmin: sa ?? null });
 });
 
 export const superAdminLogout = ah(async (_req, res) => {
   res.clearCookie(SA_COOKIE, { path: "/" });
+  res.clearCookie(LEGACY_SA_COOKIE, { path: "/" });
   res.json({ ok: true });
 });
 

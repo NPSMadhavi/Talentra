@@ -12,11 +12,66 @@ export class ApiError extends Error {
   }
 }
 
-type Options = { method?: string; json?: unknown; form?: FormData; body?: BodyInit; contentType?: string; signal?: AbortSignal };
+export type PortalMode = "super-admin" | "admin" | "candidate";
+
+export function detectPortal(): PortalMode {
+  if (typeof window === "undefined") return "candidate";
+  const p = window.location.pathname;
+  if (p.startsWith("/super-admin")) return "super-admin";
+  if (p === "/admin" || p.startsWith("/admin/") || p === "/dashboard" || /^\/[^/]+\/(admin|dashboard)(\/|$)/.test(p)) {
+    return "admin";
+  }
+  return "candidate";
+}
+
+type AuthExpiredListener = (portal: PortalMode, code: string) => void;
+const authExpiredListeners = new Set<AuthExpiredListener>();
+
+export function onPortalAuthExpired(listener: AuthExpiredListener): () => void {
+  authExpiredListeners.add(listener);
+  return () => {
+    authExpiredListeners.delete(listener);
+  };
+}
+
+export function notifyPortalAuthExpired(portal: PortalMode, code: string) {
+  for (const listener of authExpiredListeners) {
+    try {
+      listener(portal, code);
+    } catch {
+      // ignore listener errors
+    }
+  }
+}
+
+function isLoginOrLogoutPath(path: string): boolean {
+  return (
+    path.startsWith("/auth/password/login") ||
+    path.startsWith("/auth/password/reset") ||
+    path.startsWith("/auth/email/request") ||
+    path.startsWith("/auth/email/verify") ||
+    path.startsWith("/auth/logout") ||
+    path.startsWith("/auth/intents/")
+  );
+}
+
+type Options = {
+  method?: string;
+  json?: unknown;
+  form?: FormData;
+  body?: BodyInit;
+  contentType?: string;
+  signal?: AbortSignal;
+  portal?: "admin" | "candidate";
+};
 
 export async function api<T>(path: string, opts: Options = {}): Promise<T> {
   const method = opts.method ?? (opts.json !== undefined || opts.form || opts.body ? "POST" : "GET");
-  const headers: Record<string, string> = { accept: "application/json" };
+  const portal: "admin" | "candidate" = opts.portal ?? (detectPortal() === "admin" ? "admin" : "candidate");
+  const headers: Record<string, string> = {
+    accept: "application/json",
+    "x-talentra-portal": portal,
+  };
   if (method !== "GET") headers["x-verity-csrf"] = "1";
   let body: BodyInit | undefined;
   if (opts.json !== undefined) {
@@ -30,7 +85,14 @@ export async function api<T>(path: string, opts: Options = {}): Promise<T> {
   }
   let res: Response;
   try {
-    res = await fetch(`${BASE}${path}`, { method, headers, body, credentials: "include", signal: opts.signal });
+    res = await fetch(`${BASE}${path}`, {
+      method,
+      headers,
+      body,
+      credentials: "include",
+      signal: opts.signal,
+      ...(path.startsWith("/auth") ? { cache: "no-store" as const } : {}),
+    });
   } catch (e) {
     if ((e as Error).name === "AbortError") throw e;
     throw new ApiError(0, "network");
@@ -40,7 +102,11 @@ export async function api<T>(path: string, opts: Options = {}): Promise<T> {
   const data = text ? (JSON.parse(text) as unknown) : undefined;
   if (!res.ok) {
     const err = (data as ApiErrorBody | undefined)?.error;
-    throw new ApiError(res.status, err?.code ?? "generic", err?.fields);
+    const code = err?.code ?? "generic";
+    if (res.status === 401 && !isLoginOrLogoutPath(path)) {
+      notifyPortalAuthExpired(portal, code);
+    }
+    throw new ApiError(res.status, code, err?.fields);
   }
   return data as T;
 }

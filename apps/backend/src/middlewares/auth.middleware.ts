@@ -1,15 +1,48 @@
 import type { NextFunction, Request, RequestHandler, Response } from "express";
 import { env, isProd } from "../config/env.js";
-import { SESSION_COOKIE, userFromToken } from "../services/session.service.js";
+import {
+  ADMIN_SESSION_COOKIE,
+  CANDIDATE_SESSION_COOKIE,
+  cookieNameForPortal,
+  resolvePortalFromRequest,
+  userFromToken,
+} from "../services/session.service.js";
 import { HttpError } from "../utils/errors.js";
 
-/** Attach the signed-in user (if any) to the request. */
-export const loadSession: RequestHandler = async (req, _res, next) => {
+/** Prevent browser/proxy caching (304 or stale responses) on auth endpoints. */
+export const noStoreAuthHeaders: RequestHandler = (_req, res, next) => {
+  res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
+  res.setHeader("Pragma", "no-cache");
+  res.setHeader("Expires", "0");
+  next();
+};
+
+/** Attach the signed-in user (if any) to the request, isolated per portal cookie. */
+export const loadSession: RequestHandler = async (req, res, next) => {
   try {
-    const found = await userFromToken(req.cookies?.[SESSION_COOKIE]);
-    if (found) {
-      req.user = found.user;
-      req.sessionId = found.sessionId;
+    const portal = resolvePortalFromRequest(req);
+    const primaryCookie = cookieNameForPortal(portal);
+    let token = req.cookies?.[primaryCookie] as string | undefined;
+    let activeCookieName = primaryCookie;
+
+    // File downloads/previews in <img> or <a> may not carry x-talentra-portal; allow either portal cookie.
+    if (!token && req.path.startsWith("/files/")) {
+      const altCookie = portal === "admin" ? CANDIDATE_SESSION_COOKIE : ADMIN_SESSION_COOKIE;
+      if (req.cookies?.[altCookie]) {
+        token = req.cookies[altCookie];
+        activeCookieName = altCookie;
+      }
+    }
+
+    if (token) {
+      const found = await userFromToken(token);
+      if (found) {
+        req.user = found.user;
+        req.sessionId = found.sessionId;
+      } else {
+        // Stale or expired session token: clear it so the client never stays stuck.
+        res.clearCookie(activeCookieName, { path: "/" });
+      }
     }
     next();
   } catch (e) {

@@ -1,7 +1,9 @@
 import { Router } from "express";
 import * as c from "../controllers/superAdmin.controller.js";
+import { noStoreAuthHeaders } from "../middlewares/auth.middleware.js";
 
 export const superAdminRoutes = Router();
+superAdminRoutes.use(noStoreAuthHeaders);
 
 superAdminRoutes.post("/login", c.superAdminLogin);
 superAdminRoutes.get("/me", c.superAdminMe);

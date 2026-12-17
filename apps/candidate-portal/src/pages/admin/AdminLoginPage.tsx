@@ -49,7 +49,7 @@ const PREVIEW_ROWS = [
 export function AdminLoginPage() {
   const tenant = useTenantCtx();
   const navigate = useNavigate();
-  const returnTo = "/admin";
+  const returnTo = tenant.slug === "talentra" ? "/admin" : `/${tenant.slug}/admin`;
   const login = useAdminPasswordLogin();
   const reset = useRequestAdminPasswordReset();
   const [email, setEmail] = useState("");

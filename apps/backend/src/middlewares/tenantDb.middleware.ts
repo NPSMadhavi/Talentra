@@ -8,13 +8,14 @@ import { getTenantDb, resolveDefaultActiveCompany } from "../services/tenantDbMa
  * Skips `/super-admin` and `/health` so the Super Admin control plane never depends
  * on any tenant database being present.
  */
-export async function attachTenantDbContext(req: Request, _res: Response, next: NextFunction) {
+export async function attachTenantDbContext(req: Request, res: Response, next: NextFunction) {
   try {
     const reqPath = req.path || "";
     if (
       reqPath === "/health" ||
       reqPath.startsWith("/super-admin") ||
-      reqPath.startsWith("/public/v1/careers")
+      reqPath.startsWith("/public/v1/careers") ||
+      reqPath === "/auth/providers"
     ) {
       return next();
     }
@@ -24,9 +25,16 @@ export async function attachTenantDbContext(req: Request, _res: Response, next: 
     const headerSlug = String(req.header("x-tenant-slug") || "").trim();
     const querySlug = typeof req.query?.tenantSlug === "string" ? req.query.tenantSlug.trim() : "";
     const bodySlug = typeof req.body?.tenantSlug === "string" ? req.body.tenantSlug.trim() : "";
-    const cookieSlug = typeof req.cookies?.verity_tenant === "string" ? req.cookies.verity_tenant.trim() : "";
+    const isAuthRoute = reqPath.startsWith("/auth/");
+    const isLoginRoute = reqPath === "/auth/password/login" || reqPath === "/auth/password/reset/request";
+    const cookieSlug = isLoginRoute
+      ? ""
+      : typeof req.cookies?.verity_tenant === "string"
+        ? req.cookies.verity_tenant.trim()
+        : "";
 
-    let targetSlug = explicitSlug || headerSlug || querySlug || bodySlug || cookieSlug;
+    const directSlug = explicitSlug || headerSlug || querySlug || bodySlug;
+    let targetSlug = directSlug || cookieSlug;
 
     if (!targetSlug) {
       const def = await resolveDefaultActiveCompany();
@@ -34,8 +42,22 @@ export async function attachTenantDbContext(req: Request, _res: Response, next: 
       targetSlug = def.id;
     }
 
-    const { db } = await getTenantDb(targetSlug);
-    return runWithTenantDb(db, () => next());
+    try {
+      const { db } = await getTenantDb(targetSlug);
+      return runWithTenantDb(db, () => next());
+    } catch (err) {
+      // Never let a stale verity_tenant cookie break /auth/* or other routes when a default company is available.
+      if (!directSlug && cookieSlug) {
+        res.clearCookie("verity_tenant", { path: "/" });
+        const def = await resolveDefaultActiveCompany();
+        if (def) {
+          const { db } = await getTenantDb(def.id);
+          return runWithTenantDb(db, () => next());
+        }
+        if (isAuthRoute) return next();
+      }
+      throw err;
+    }
   } catch (err) {
     return next(err);
   }

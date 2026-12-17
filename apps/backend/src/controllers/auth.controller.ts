@@ -17,7 +17,7 @@ import { resolveEmailLogin, resolveOidcLogin } from "../services/account.service
 import { sendTemplate } from "../services/email.service.js";
 import { hashPassword, verifyPassword } from "../services/password.service.js";
 import { authorizationUrl, enabledOidcProviders, exchangeCode, providerDef } from "../services/oidc.service.js";
-import { endSession, startSession } from "../services/session.service.js";
+import { endSession, resolvePortalFromRequest, startSession } from "../services/session.service.js";
 import { findTenantBySlug } from "../services/tenant.service.js";
 import { hmacHex, randomToken, safeEqualHex, sha256Hex, sixDigitCode } from "../utils/crypto.js";
 import { ah, HttpError, notFound, parse } from "../utils/errors.js";
@@ -45,25 +45,34 @@ export const getProviders: RequestHandler = (_req, res) => {
 
 export const getCurrentUser = ah(async (req, res) => {
   if (!req.user) return res.json({ user: null });
-  const user = await prisma.user.findUniqueOrThrow({
+  const portal = resolvePortalFromRequest(req);
+  const user = await prisma.user.findUnique({
     where: { id: req.user.id },
     include: { identities: true, admins: { include: { tenant: true } } },
   });
+  if (!user) {
+    await endSession(req, res, portal);
+    return res.json({ user: null });
+  }
+  const activeAdmins = user.admins.filter((a) => a.isActive);
+  if (portal === "admin" && activeAdmins.length === 0) {
+    await endSession(req, res, "admin");
+    return res.json({ user: null });
+  }
   const dto: SessionUser = {
     id: user.id,
-    email: user.admins.find((a) => a.isActive)?.email ?? user.email,
+    email: activeAdmins[0]?.email ?? user.email,
     emailVerified: Boolean(user.emailVerifiedAt),
-    displayName: user.admins.find((a) => a.isActive)?.displayName ?? user.displayName,
+    displayName: activeAdmins[0]?.displayName ?? user.displayName,
     identities: user.identities.map((i) => ({ provider: i.provider, email: i.email, createdAt: i.createdAt.toISOString() })),
-    staffOf: user.admins
-      .filter((a) => a.isActive)
+    staffOf: activeAdmins
       .map((s) => ({ tenantSlug: s.tenant.slug === "brutallyhired" ? "talentra" : s.tenant.slug, role: s.role })),
   };
   res.json({ user: dto });
 });
 
 export const logout = ah(async (req, res) => {
-  await endSession(req, res);
+  await endSession(req, res, resolvePortalFromRequest(req));
   res.status(204).end();
 });
 
@@ -124,7 +133,7 @@ export const oidcCallback = ah(async (req, res) => {
       logger.info({ path, intentId: outcome.intentId }, "[AUTH DIAGNOSTIC] Redirecting to linking/verification intent screen");
       return res.redirect(webUrl(`/auth/${path}/${outcome.intentId}`));
     }
-    if (!flow.linkUserId) await startSession(req, res, outcome.userId);
+    if (!flow.linkUserId) await startSession(req, res, outcome.userId, "candidate");
     logger.info(
       {
         userId: outcome.userId,
@@ -213,7 +222,7 @@ export const verifyEmailCode = ah(async (req, res) => {
   }
   await prisma.emailCode.update({ where: { id: record.id }, data: { consumedAt: new Date() } });
   const { user, returnTo } = await resolveEmailLogin(email, intentId);
-  await startSession(req, res, user.id);
+  await startSession(req, res, user.id, "candidate");
   res.json({ ok: true, returnTo });
 });
 
@@ -256,7 +265,7 @@ export const loginWithPassword = ah(async (req, res) => {
     ]);
   }
 
-  await startSession(req, res, user.id);
+  await startSession(req, res, user.id, "admin");
   res.json({ ok: true });
 });
 
