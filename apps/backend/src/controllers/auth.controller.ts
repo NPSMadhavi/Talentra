@@ -57,10 +57,19 @@ export const getProviders: RequestHandler = (_req, res) => {
 export const getCurrentUser = ah(async (req, res) => {
   if (!req.user) return res.json({ user: null });
   const portal = resolvePortalFromRequest(req);
-  const user = await prisma.user.findUnique({
-    where: { id: req.user.id },
-    include: { identities: true, admins: { include: { tenant: true } } },
-  });
+  let user: Awaited<ReturnType<typeof prisma.user.findUnique<{
+    where: { id: string };
+    include: { identities: true; admins: { include: { tenant: true } } };
+  }>>> = null;
+  try {
+    user = await prisma.user.findUnique({
+      where: { id: req.user.id },
+      include: { identities: true, admins: { include: { tenant: true } } },
+    });
+  } catch {
+    await endSession(req, res, portal).catch(() => undefined);
+    return res.json({ user: null });
+  }
   if (!user) {
     await endSession(req, res, portal);
     return res.json({ user: null });

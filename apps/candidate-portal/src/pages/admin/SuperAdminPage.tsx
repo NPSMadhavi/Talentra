@@ -190,7 +190,7 @@ interface HealthResult {
   error?: string;
 }
 
-const API_BASE = "/api/super-admin";
+import { buildApiUrl } from "@/config/apiConfig";
 
 async function saFetch<T>(path: string, init?: RequestInit): Promise<T> {
   const method = (init?.method || "GET").toUpperCase();
@@ -199,7 +199,7 @@ async function saFetch<T>(path: string, init?: RequestInit): Promise<T> {
     ...(method !== "GET" ? { "x-verity-csrf": "1" } : {}),
     ...((init?.headers as Record<string, string>) || {}),
   };
-  const res = await fetch(`${API_BASE}${path}`, {
+  const res = await fetch(buildApiUrl(`/api/super-admin${path}`), {
     credentials: "include",
     cache: "no-store",
     ...init,
@@ -355,7 +355,7 @@ export function SuperAdminPage() {
       if (portal !== "super-admin") return;
       setSuperAdmin(null);
       setLoginError("Your Super Admin session expired. Please sign in again.");
-      void fetch(`${API_BASE}/logout`, {
+      void fetch(buildApiUrl("/api/super-admin/logout"), {
         method: "POST",
         headers: { "Content-Type": "application/json", "x-verity-csrf": "1" },
         credentials: "include",

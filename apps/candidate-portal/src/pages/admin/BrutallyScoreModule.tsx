@@ -550,10 +550,10 @@ export function BrutallyScoreModule({ jobs, tenant, applications = [] }: Brutall
     const newQ: ScreeningQuestion = {
       id: `q-custom-${Date.now()}`,
       prompt: "New Candidate Question",
-      type: "SHORT_ANSWER",
-      options: [],
-      placeholder: "Enter placeholder text...",
-      expectedAnswer: "Candidate response details",
+      type: "MCQ",
+      options: ["Option 1", "Option 2", "Option 3", "Option 4"],
+      correctOptionIndex: 0,
+      expectedAnswer: "Option 1",
       points: 20,
       category: "Custom",
       required: true,
@@ -781,15 +781,12 @@ export function BrutallyScoreModule({ jobs, tenant, applications = [] }: Brutall
       <section className="space-y-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <h2 className="text-base font-bold text-ink">Screening questions</h2>
-            <p className="text-xs text-ink-muted">
-              5 role-specific questions auto-generated from the Job Description. Edit any item anytime or let AI evaluate autonomously.
-            </p>
+            <h2 className="text-lg font-bold text-ink">Screening questions</h2>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2.5">
             {questionsNotice && (
-              <span className="flex items-center gap-1 text-xs font-bold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200">
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 bg-emerald-50 px-3 py-1.5 rounded-xl border border-emerald-200">
                 <Check size={13} />
                 {questionsNotice}
               </span>
@@ -798,17 +795,17 @@ export function BrutallyScoreModule({ jobs, tenant, applications = [] }: Brutall
               variant="ghost"
               onClick={handleResetScreeningQuestions}
               disabled={regeneratingAi || questionsLoading}
-              className="flex items-center gap-1.5 text-xs font-semibold"
+              className="inline-flex h-9 items-center gap-2 rounded-xl border border-line bg-white px-3.5 text-xs font-semibold text-ink shadow-xs hover:border-brand hover:text-brand transition-colors"
               title="Regenerate 5 questions from Job Description with AI"
               aria-label="Regenerate with AI"
             >
-              <Sparkle size={13} className="text-brand" />
+              <Sparkle size={14} className="text-brand" />
               <span>{regeneratingAi ? "Generating..." : "Regenerate with AI"}</span>
             </Button>
             <Button
               variant="ghost"
               onClick={handleAddScreeningQuestion}
-              className="flex items-center gap-1.5 text-xs font-semibold"
+              className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-line bg-white px-3.5 text-xs font-semibold text-ink shadow-xs hover:border-brand hover:text-brand transition-colors"
               title="Add question"
             >
               <Plus size={14} />
@@ -817,7 +814,7 @@ export function BrutallyScoreModule({ jobs, tenant, applications = [] }: Brutall
             <Button
               variant="primary"
               onClick={handleSaveScreeningQuestions}
-              className="flex items-center gap-1.5 text-xs font-bold"
+              className="inline-flex h-9 items-center gap-1.5 rounded-xl px-4 text-xs font-bold shadow-xs"
             >
               <Check size={14} />
               <span>Save questions</span>
@@ -859,35 +856,6 @@ export function BrutallyScoreModule({ jobs, tenant, applications = [] }: Brutall
                     <option value="SHORT_ANSWER">Short Text Answer</option>
                     <option value="YES_NO">Yes / No Radio</option>
                   </select>
-
-                  <input
-                    type="text"
-                    value={q.category || "General"}
-                    onChange={(e) => handleUpdateScreeningQuestion(q.id, { category: e.target.value })}
-                    placeholder="Category"
-                    className="rounded-md border border-line-soft bg-canvas px-2 py-0.5 text-[11px] font-semibold text-ink-2 w-32 focus:border-brand focus:outline-none"
-                  />
-
-                  {q.isManuallyEdited ? (
-                    <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-800">
-                      Human Edited
-                      {selectedJob.id !== "default" && !q.id.startsWith("q-custom-") && (
-                        <button
-                          type="button"
-                          onClick={() => void handleRevertQuestionToAi(q.id)}
-                          className="ml-1 underline hover:text-amber-950"
-                          title="Revert this question back to Auto-AI JD generation"
-                        >
-                          Revert to AI
-                        </button>
-                      )}
-                    </span>
-                  ) : (
-                    <span className="inline-flex items-center gap-1 rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[10px] font-bold text-sky-700">
-                      <Sparkle size={10} />
-                      Auto-AI
-                    </span>
-                  )}
                 </div>
 
                 <div className="flex items-center gap-3 text-xs">
@@ -934,12 +902,12 @@ export function BrutallyScoreModule({ jobs, tenant, applications = [] }: Brutall
                 <label className="text-xs font-semibold text-ink-muted block">
                   Question
                 </label>
-                <input
-                  type="text"
+                <textarea
+                  rows={2}
                   value={q.prompt}
                   onChange={(e) => handleUpdateScreeningQuestion(q.id, { prompt: e.target.value })}
                   placeholder="e.g. Current CTC (S$ SGD)"
-                  className="w-full rounded-xl border border-line bg-surface px-3.5 py-2 text-xs font-bold text-ink focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
+                  className="w-full rounded-xl border border-line bg-surface px-3.5 py-2.5 text-sm font-semibold leading-relaxed text-ink focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand resize-y"
                 />
               </div>
 
@@ -1016,26 +984,26 @@ export function BrutallyScoreModule({ jobs, tenant, applications = [] }: Brutall
                 <div className="mt-3 grid gap-3 sm:grid-cols-2">
                   <div className="space-y-1.5">
                     <label className="text-xs font-semibold text-ink-muted block">Placeholder</label>
-                    <input
-                      type="text"
+                    <textarea
+                      rows={3}
                       value={q.placeholder || ""}
                       onChange={(e) =>
                         handleUpdateScreeningQuestion(q.id, { placeholder: e.target.value })
                       }
                       placeholder="e.g. 3 years 6 months in relevant software development"
-                      className="w-full rounded-lg border border-line bg-canvas/60 px-3 py-1.5 text-xs text-ink focus:border-brand focus:outline-none"
+                      className="w-full rounded-xl border border-line bg-canvas/60 px-3.5 py-2.5 text-xs sm:text-sm leading-relaxed text-ink focus:border-brand focus:outline-none resize-y"
                     />
                   </div>
                   <div className="space-y-1.5">
                     <label className="text-xs font-semibold text-ink-muted block">Expected answer</label>
-                    <input
-                      type="text"
+                    <textarea
+                      rows={3}
                       value={q.expectedAnswer || ""}
                       onChange={(e) =>
                         handleUpdateScreeningQuestion(q.id, { expectedAnswer: e.target.value })
                       }
                       placeholder="Enter expected answer criteria..."
-                      className="w-full rounded-lg border border-line bg-white px-3 py-1.5 text-xs text-ink focus:border-brand focus:outline-none"
+                      className="w-full rounded-xl border border-line bg-white px-3.5 py-2.5 text-xs sm:text-sm leading-relaxed text-ink focus:border-brand focus:outline-none resize-y"
                     />
                   </div>
                 </div>

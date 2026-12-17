@@ -38,7 +38,7 @@ function verifyToken(token: string | undefined): string | null {
   return id;
 }
 
-export const requireSuperAdmin: RequestHandler = async (req, res, next) => {
+export const requireSuperAdmin: RequestHandler = ah(async (req, res, next) => {
   const token = req.cookies?.[SA_COOKIE] || req.cookies?.[LEGACY_SA_COOKIE];
   const saId = verifyToken(token);
   if (!saId) {
@@ -56,7 +56,7 @@ export const requireSuperAdmin: RequestHandler = async (req, res, next) => {
   }
   (req as any).superAdmin = sa;
   next();
-};
+});
 
 export const superAdminLogin = ah(async (req, res) => {
   const email = String(req.body?.email || "").trim().toLowerCase();

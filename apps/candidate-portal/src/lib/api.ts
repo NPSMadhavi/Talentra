@@ -1,6 +1,5 @@
 import type { AdminCompanyChoice, ApiErrorBody } from "@verity/shared";
-
-const BASE = (import.meta.env.VITE_API_BASE as string | undefined) ?? "/api";
+import { API_BASE_URL, buildApiUrl } from "@/config/apiConfig";
 
 export class ApiError extends Error {
   constructor(
@@ -93,7 +92,7 @@ export async function api<T>(path: string, opts: Options = {}): Promise<T> {
   }
   let res: Response;
   try {
-    res = await fetch(`${BASE}${path}`, {
+    res = await fetch(buildApiUrl(path), {
       method,
       headers,
       body,
@@ -133,7 +132,7 @@ export async function api<T>(path: string, opts: Options = {}): Promise<T> {
 /** Tenant-scoped API path. */
 export const tp = (slug: string, path = "") => `/t/${encodeURIComponent(slug)}${path}`;
 
-export const fileUrl = (id: string) => `${BASE}/files/${encodeURIComponent(id)}`;
+export const fileUrl = (id: string) => `${API_BASE_URL}/files/${encodeURIComponent(id)}`;
 export const oidcStartUrl = (provider: string, returnTo: string, link = false) =>
-  `${BASE}/auth/oidc/${provider.toLowerCase()}/start?${new URLSearchParams({ returnTo, ...(link ? { link: "1" } : {}) })}`;
-export const icsUrl = (slug: string, roundId: string) => `${BASE}${tp(slug, `/interviews/${roundId}/calendar.ics`)}`;
+  `${API_BASE_URL}/auth/oidc/${provider.toLowerCase()}/start?${new URLSearchParams({ returnTo, ...(link ? { link: "1" } : {}) })}`;
+export const icsUrl = (slug: string, roundId: string) => `${API_BASE_URL}${tp(slug, `/interviews/${roundId}/calendar.ics`)}`;

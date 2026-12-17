@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { APP_ORIGIN } from "@/config/apiConfig";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Check, Copy, Globe, Lock, Plus, Shield, Sparkle, Trash } from "@/components/ui/icons";
@@ -26,7 +27,7 @@ export function CareerApiIntegrationPanel({ tenant }: { tenant: { slug: string; 
   const [testResult, setTestResult] = useState<{ ok: boolean; message: string } | null>(null);
   const [testKeyInput, setTestKeyInput] = useState("");
 
-  const origin = typeof window !== "undefined" ? window.location.origin : "https://talentra.sg";
+  const origin = APP_ORIGIN || "https://talentra.sg";
 
   const loadKeys = async () => {
     try {

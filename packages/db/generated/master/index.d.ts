@@ -15,22 +15,22 @@ export type PrismaPromise<T> = $Public.PrismaPromise<T>
 
 /**
  * Model SuperAdmin
- *
+ * 
  */
 export type SuperAdmin = $Result.DefaultSelection<Prisma.$SuperAdminPayload>
 /**
  * Model Company
- *
+ * 
  */
 export type Company = $Result.DefaultSelection<Prisma.$CompanyPayload>
 /**
  * Model CompanyAdminIdentity
- *
+ * 
  */
 export type CompanyAdminIdentity = $Result.DefaultSelection<Prisma.$CompanyAdminIdentityPayload>
 /**
  * Model SuperAdminAuditLog
- *
+ * 
  */
 export type SuperAdminAuditLog = $Result.DefaultSelection<Prisma.$SuperAdminAuditLogPayload>
 
@@ -159,7 +159,7 @@ export class PrismaClient<
    *   prisma.user.create({ data: { name: 'Alice' } }),
    * ])
    * ```
-   *
+   * 
    * Read more in our [docs](https://www.prisma.io/docs/concepts/components/prisma-client/transactions).
    */
   $transaction<P extends Prisma.PrismaPromise<any>[]>(arg: [...P], options?: { isolationLevel?: Prisma.TransactionIsolationLevel }): $Utils.JsPromise<runtime.Types.Utils.UnwrapTuple<P>>
@@ -1018,7 +1018,7 @@ export namespace Prisma {
      * ```
      * // Shorthand for `emit: 'stdout'`
      * log: ['query', 'info', 'warn', 'error']
-     *
+     * 
      * // Emit as events only
      * log: [
      *   { emit: 'event', level: 'query' },
@@ -1026,14 +1026,14 @@ export namespace Prisma {
      *   { emit: 'event', level: 'warn' }
      *   { emit: 'event', level: 'error' }
      * ]
-     *
+     * 
      * / Emit as events and log to stdout
      * og: [
      *  { emit: 'stdout', level: 'query' },
      *  { emit: 'stdout', level: 'info' },
      *  { emit: 'stdout', level: 'warn' }
      *  { emit: 'stdout', level: 'error' }
-     *
+     * 
      * ```
      * Read more in our [docs](https://www.prisma.io/docs/reference/tools-and-interfaces/prisma-client/logging#the-log-option).
      */
@@ -1054,7 +1054,7 @@ export namespace Prisma {
     adapter?: runtime.SqlDriverAdapterFactory | null
     /**
      * Global configuration for omitting model fields by default.
-     *
+     * 
      * @example
      * ```
      * const prisma = new PrismaClient({
@@ -1303,43 +1303,43 @@ export namespace Prisma {
     where?: SuperAdminWhereInput
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/sorting Sorting Docs}
-     *
+     * 
      * Determine the order of SuperAdmins to fetch.
      */
     orderBy?: SuperAdminOrderByWithRelationInput | SuperAdminOrderByWithRelationInput[]
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination#cursor-based-pagination Cursor Docs}
-     *
+     * 
      * Sets the start position
      */
     cursor?: SuperAdminWhereUniqueInput
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
-     *
+     * 
      * Take `±n` SuperAdmins from the position of the cursor.
      */
     take?: number
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
-     *
+     * 
      * Skip the first `n` SuperAdmins.
      */
     skip?: number
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/aggregations Aggregation Docs}
-     *
+     * 
      * Count returned SuperAdmins
     **/
     _count?: true | SuperAdminCountAggregateInputType
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/aggregations Aggregation Docs}
-     *
+     * 
      * Select which fields to find the minimum value
     **/
     _min?: SuperAdminMinAggregateInputType
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/aggregations Aggregation Docs}
-     *
+     * 
      * Select which fields to find the maximum value
     **/
     _max?: SuperAdminMaxAggregateInputType
@@ -1537,13 +1537,13 @@ export namespace Prisma {
      * @example
      * // Get all SuperAdmins
      * const superAdmins = await prisma.superAdmin.findMany()
-     *
+     * 
      * // Get first 10 SuperAdmins
      * const superAdmins = await prisma.superAdmin.findMany({ take: 10 })
-     *
+     * 
      * // Only select the `id`
      * const superAdminWithIdOnly = await prisma.superAdmin.findMany({ select: { id: true } })
-     *
+     * 
      */
     findMany<T extends SuperAdminFindManyArgs>(args?: SelectSubset<T, SuperAdminFindManyArgs<ExtArgs>>): Prisma.PrismaPromise<$Result.GetResult<Prisma.$SuperAdminPayload<ExtArgs>, T, "findMany", GlobalOmitOptions>>
 
@@ -1557,7 +1557,7 @@ export namespace Prisma {
      *     // ... data to create a SuperAdmin
      *   }
      * })
-     *
+     * 
      */
     create<T extends SuperAdminCreateArgs>(args: SelectSubset<T, SuperAdminCreateArgs<ExtArgs>>): Prisma__SuperAdminClient<$Result.GetResult<Prisma.$SuperAdminPayload<ExtArgs>, T, "create", GlobalOmitOptions>, never, ExtArgs, GlobalOmitOptions>
 
@@ -1571,7 +1571,7 @@ export namespace Prisma {
      *     // ... provide data here
      *   ]
      * })
-     *
+     *     
      */
     createMany<T extends SuperAdminCreateManyArgs>(args?: SelectSubset<T, SuperAdminCreateManyArgs<ExtArgs>>): Prisma.PrismaPromise<BatchPayload>
 
@@ -1585,7 +1585,7 @@ export namespace Prisma {
      *     // ... provide data here
      *   ]
      * })
-     *
+     * 
      * // Create many SuperAdmins and only return the `id`
      * const superAdminWithIdOnly = await prisma.superAdmin.createManyAndReturn({
      *   select: { id: true },
@@ -1595,7 +1595,7 @@ export namespace Prisma {
      * })
      * Note, that providing `undefined` is treated as the value not being there.
      * Read more here: https://pris.ly/d/null-undefined
-     *
+     * 
      */
     createManyAndReturn<T extends SuperAdminCreateManyAndReturnArgs>(args?: SelectSubset<T, SuperAdminCreateManyAndReturnArgs<ExtArgs>>): Prisma.PrismaPromise<$Result.GetResult<Prisma.$SuperAdminPayload<ExtArgs>, T, "createManyAndReturn", GlobalOmitOptions>>
 
@@ -1609,7 +1609,7 @@ export namespace Prisma {
      *     // ... filter to delete one SuperAdmin
      *   }
      * })
-     *
+     * 
      */
     delete<T extends SuperAdminDeleteArgs>(args: SelectSubset<T, SuperAdminDeleteArgs<ExtArgs>>): Prisma__SuperAdminClient<$Result.GetResult<Prisma.$SuperAdminPayload<ExtArgs>, T, "delete", GlobalOmitOptions>, never, ExtArgs, GlobalOmitOptions>
 
@@ -1626,7 +1626,7 @@ export namespace Prisma {
      *     // ... provide data here
      *   }
      * })
-     *
+     * 
      */
     update<T extends SuperAdminUpdateArgs>(args: SelectSubset<T, SuperAdminUpdateArgs<ExtArgs>>): Prisma__SuperAdminClient<$Result.GetResult<Prisma.$SuperAdminPayload<ExtArgs>, T, "update", GlobalOmitOptions>, never, ExtArgs, GlobalOmitOptions>
 
@@ -1640,7 +1640,7 @@ export namespace Prisma {
      *     // ... provide filter here
      *   }
      * })
-     *
+     * 
      */
     deleteMany<T extends SuperAdminDeleteManyArgs>(args?: SelectSubset<T, SuperAdminDeleteManyArgs<ExtArgs>>): Prisma.PrismaPromise<BatchPayload>
 
@@ -1659,7 +1659,7 @@ export namespace Prisma {
      *     // ... provide data here
      *   }
      * })
-     *
+     * 
      */
     updateMany<T extends SuperAdminUpdateManyArgs>(args: SelectSubset<T, SuperAdminUpdateManyArgs<ExtArgs>>): Prisma.PrismaPromise<BatchPayload>
 
@@ -1676,7 +1676,7 @@ export namespace Prisma {
      *     // ... provide data here
      *   ]
      * })
-     *
+     * 
      * // Update zero or more SuperAdmins and only return the `id`
      * const superAdminWithIdOnly = await prisma.superAdmin.updateManyAndReturn({
      *   select: { id: true },
@@ -1689,7 +1689,7 @@ export namespace Prisma {
      * })
      * Note, that providing `undefined` is treated as the value not being there.
      * Read more here: https://pris.ly/d/null-undefined
-     *
+     * 
      */
     updateManyAndReturn<T extends SuperAdminUpdateManyAndReturnArgs>(args: SelectSubset<T, SuperAdminUpdateManyAndReturnArgs<ExtArgs>>): Prisma.PrismaPromise<$Result.GetResult<Prisma.$SuperAdminPayload<ExtArgs>, T, "updateManyAndReturn", GlobalOmitOptions>>
 
@@ -1778,7 +1778,7 @@ export namespace Prisma {
      *     _all: true
      *   },
      * })
-     *
+     * 
     **/
     groupBy<
       T extends SuperAdminGroupByArgs,
@@ -1890,7 +1890,7 @@ export namespace Prisma {
     readonly createdAt: FieldRef<"SuperAdmin", 'DateTime'>
     readonly updatedAt: FieldRef<"SuperAdmin", 'DateTime'>
   }
-
+    
 
   // Custom InputTypes
   /**
@@ -1959,31 +1959,31 @@ export namespace Prisma {
     where?: SuperAdminWhereInput
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/sorting Sorting Docs}
-     *
+     * 
      * Determine the order of SuperAdmins to fetch.
      */
     orderBy?: SuperAdminOrderByWithRelationInput | SuperAdminOrderByWithRelationInput[]
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination#cursor-based-pagination Cursor Docs}
-     *
+     * 
      * Sets the position for searching for SuperAdmins.
      */
     cursor?: SuperAdminWhereUniqueInput
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
-     *
+     * 
      * Take `±n` SuperAdmins from the position of the cursor.
      */
     take?: number
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
-     *
+     * 
      * Skip the first `n` SuperAdmins.
      */
     skip?: number
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/distinct Distinct Docs}
-     *
+     * 
      * Filter by unique combinations of SuperAdmins.
      */
     distinct?: SuperAdminScalarFieldEnum | SuperAdminScalarFieldEnum[]
@@ -2011,31 +2011,31 @@ export namespace Prisma {
     where?: SuperAdminWhereInput
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/sorting Sorting Docs}
-     *
+     * 
      * Determine the order of SuperAdmins to fetch.
      */
     orderBy?: SuperAdminOrderByWithRelationInput | SuperAdminOrderByWithRelationInput[]
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination#cursor-based-pagination Cursor Docs}
-     *
+     * 
      * Sets the position for searching for SuperAdmins.
      */
     cursor?: SuperAdminWhereUniqueInput
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
-     *
+     * 
      * Take `±n` SuperAdmins from the position of the cursor.
      */
     take?: number
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
-     *
+     * 
      * Skip the first `n` SuperAdmins.
      */
     skip?: number
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/distinct Distinct Docs}
-     *
+     * 
      * Filter by unique combinations of SuperAdmins.
      */
     distinct?: SuperAdminScalarFieldEnum | SuperAdminScalarFieldEnum[]
@@ -2063,25 +2063,25 @@ export namespace Prisma {
     where?: SuperAdminWhereInput
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/sorting Sorting Docs}
-     *
+     * 
      * Determine the order of SuperAdmins to fetch.
      */
     orderBy?: SuperAdminOrderByWithRelationInput | SuperAdminOrderByWithRelationInput[]
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination#cursor-based-pagination Cursor Docs}
-     *
+     * 
      * Sets the position for listing SuperAdmins.
      */
     cursor?: SuperAdminWhereUniqueInput
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
-     *
+     * 
      * Take `±n` SuperAdmins from the position of the cursor.
      */
     take?: number
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
-     *
+     * 
      * Skip the first `n` SuperAdmins.
      */
     skip?: number
@@ -2457,55 +2457,55 @@ export namespace Prisma {
     where?: CompanyWhereInput
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/sorting Sorting Docs}
-     *
+     * 
      * Determine the order of Companies to fetch.
      */
     orderBy?: CompanyOrderByWithRelationInput | CompanyOrderByWithRelationInput[]
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination#cursor-based-pagination Cursor Docs}
-     *
+     * 
      * Sets the start position
      */
     cursor?: CompanyWhereUniqueInput
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
-     *
+     * 
      * Take `±n` Companies from the position of the cursor.
      */
     take?: number
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
-     *
+     * 
      * Skip the first `n` Companies.
      */
     skip?: number
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/aggregations Aggregation Docs}
-     *
+     * 
      * Count returned Companies
     **/
     _count?: true | CompanyCountAggregateInputType
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/aggregations Aggregation Docs}
-     *
+     * 
      * Select which fields to average
     **/
     _avg?: CompanyAvgAggregateInputType
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/aggregations Aggregation Docs}
-     *
+     * 
      * Select which fields to sum
     **/
     _sum?: CompanySumAggregateInputType
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/aggregations Aggregation Docs}
-     *
+     * 
      * Select which fields to find the minimum value
     **/
     _min?: CompanyMinAggregateInputType
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/aggregations Aggregation Docs}
-     *
+     * 
      * Select which fields to find the maximum value
     **/
     _max?: CompanyMaxAggregateInputType
@@ -2746,13 +2746,13 @@ export namespace Prisma {
      * @example
      * // Get all Companies
      * const companies = await prisma.company.findMany()
-     *
+     * 
      * // Get first 10 Companies
      * const companies = await prisma.company.findMany({ take: 10 })
-     *
+     * 
      * // Only select the `id`
      * const companyWithIdOnly = await prisma.company.findMany({ select: { id: true } })
-     *
+     * 
      */
     findMany<T extends CompanyFindManyArgs>(args?: SelectSubset<T, CompanyFindManyArgs<ExtArgs>>): Prisma.PrismaPromise<$Result.GetResult<Prisma.$CompanyPayload<ExtArgs>, T, "findMany", GlobalOmitOptions>>
 
@@ -2766,7 +2766,7 @@ export namespace Prisma {
      *     // ... data to create a Company
      *   }
      * })
-     *
+     * 
      */
     create<T extends CompanyCreateArgs>(args: SelectSubset<T, CompanyCreateArgs<ExtArgs>>): Prisma__CompanyClient<$Result.GetResult<Prisma.$CompanyPayload<ExtArgs>, T, "create", GlobalOmitOptions>, never, ExtArgs, GlobalOmitOptions>
 
@@ -2780,7 +2780,7 @@ export namespace Prisma {
      *     // ... provide data here
      *   ]
      * })
-     *
+     *     
      */
     createMany<T extends CompanyCreateManyArgs>(args?: SelectSubset<T, CompanyCreateManyArgs<ExtArgs>>): Prisma.PrismaPromise<BatchPayload>
 
@@ -2794,7 +2794,7 @@ export namespace Prisma {
      *     // ... provide data here
      *   ]
      * })
-     *
+     * 
      * // Create many Companies and only return the `id`
      * const companyWithIdOnly = await prisma.company.createManyAndReturn({
      *   select: { id: true },
@@ -2804,7 +2804,7 @@ export namespace Prisma {
      * })
      * Note, that providing `undefined` is treated as the value not being there.
      * Read more here: https://pris.ly/d/null-undefined
-     *
+     * 
      */
     createManyAndReturn<T extends CompanyCreateManyAndReturnArgs>(args?: SelectSubset<T, CompanyCreateManyAndReturnArgs<ExtArgs>>): Prisma.PrismaPromise<$Result.GetResult<Prisma.$CompanyPayload<ExtArgs>, T, "createManyAndReturn", GlobalOmitOptions>>
 
@@ -2818,7 +2818,7 @@ export namespace Prisma {
      *     // ... filter to delete one Company
      *   }
      * })
-     *
+     * 
      */
     delete<T extends CompanyDeleteArgs>(args: SelectSubset<T, CompanyDeleteArgs<ExtArgs>>): Prisma__CompanyClient<$Result.GetResult<Prisma.$CompanyPayload<ExtArgs>, T, "delete", GlobalOmitOptions>, never, ExtArgs, GlobalOmitOptions>
 
@@ -2835,7 +2835,7 @@ export namespace Prisma {
      *     // ... provide data here
      *   }
      * })
-     *
+     * 
      */
     update<T extends CompanyUpdateArgs>(args: SelectSubset<T, CompanyUpdateArgs<ExtArgs>>): Prisma__CompanyClient<$Result.GetResult<Prisma.$CompanyPayload<ExtArgs>, T, "update", GlobalOmitOptions>, never, ExtArgs, GlobalOmitOptions>
 
@@ -2849,7 +2849,7 @@ export namespace Prisma {
      *     // ... provide filter here
      *   }
      * })
-     *
+     * 
      */
     deleteMany<T extends CompanyDeleteManyArgs>(args?: SelectSubset<T, CompanyDeleteManyArgs<ExtArgs>>): Prisma.PrismaPromise<BatchPayload>
 
@@ -2868,7 +2868,7 @@ export namespace Prisma {
      *     // ... provide data here
      *   }
      * })
-     *
+     * 
      */
     updateMany<T extends CompanyUpdateManyArgs>(args: SelectSubset<T, CompanyUpdateManyArgs<ExtArgs>>): Prisma.PrismaPromise<BatchPayload>
 
@@ -2885,7 +2885,7 @@ export namespace Prisma {
      *     // ... provide data here
      *   ]
      * })
-     *
+     * 
      * // Update zero or more Companies and only return the `id`
      * const companyWithIdOnly = await prisma.company.updateManyAndReturn({
      *   select: { id: true },
@@ -2898,7 +2898,7 @@ export namespace Prisma {
      * })
      * Note, that providing `undefined` is treated as the value not being there.
      * Read more here: https://pris.ly/d/null-undefined
-     *
+     * 
      */
     updateManyAndReturn<T extends CompanyUpdateManyAndReturnArgs>(args: SelectSubset<T, CompanyUpdateManyAndReturnArgs<ExtArgs>>): Prisma.PrismaPromise<$Result.GetResult<Prisma.$CompanyPayload<ExtArgs>, T, "updateManyAndReturn", GlobalOmitOptions>>
 
@@ -2987,7 +2987,7 @@ export namespace Prisma {
      *     _all: true
      *   },
      * })
-     *
+     * 
     **/
     groupBy<
       T extends CompanyGroupByArgs,
@@ -3106,7 +3106,7 @@ export namespace Prisma {
     readonly createdAt: FieldRef<"Company", 'DateTime'>
     readonly updatedAt: FieldRef<"Company", 'DateTime'>
   }
-
+    
 
   // Custom InputTypes
   /**
@@ -3175,31 +3175,31 @@ export namespace Prisma {
     where?: CompanyWhereInput
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/sorting Sorting Docs}
-     *
+     * 
      * Determine the order of Companies to fetch.
      */
     orderBy?: CompanyOrderByWithRelationInput | CompanyOrderByWithRelationInput[]
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination#cursor-based-pagination Cursor Docs}
-     *
+     * 
      * Sets the position for searching for Companies.
      */
     cursor?: CompanyWhereUniqueInput
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
-     *
+     * 
      * Take `±n` Companies from the position of the cursor.
      */
     take?: number
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
-     *
+     * 
      * Skip the first `n` Companies.
      */
     skip?: number
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/distinct Distinct Docs}
-     *
+     * 
      * Filter by unique combinations of Companies.
      */
     distinct?: CompanyScalarFieldEnum | CompanyScalarFieldEnum[]
@@ -3227,31 +3227,31 @@ export namespace Prisma {
     where?: CompanyWhereInput
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/sorting Sorting Docs}
-     *
+     * 
      * Determine the order of Companies to fetch.
      */
     orderBy?: CompanyOrderByWithRelationInput | CompanyOrderByWithRelationInput[]
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination#cursor-based-pagination Cursor Docs}
-     *
+     * 
      * Sets the position for searching for Companies.
      */
     cursor?: CompanyWhereUniqueInput
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
-     *
+     * 
      * Take `±n` Companies from the position of the cursor.
      */
     take?: number
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
-     *
+     * 
      * Skip the first `n` Companies.
      */
     skip?: number
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/distinct Distinct Docs}
-     *
+     * 
      * Filter by unique combinations of Companies.
      */
     distinct?: CompanyScalarFieldEnum | CompanyScalarFieldEnum[]
@@ -3279,25 +3279,25 @@ export namespace Prisma {
     where?: CompanyWhereInput
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/sorting Sorting Docs}
-     *
+     * 
      * Determine the order of Companies to fetch.
      */
     orderBy?: CompanyOrderByWithRelationInput | CompanyOrderByWithRelationInput[]
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination#cursor-based-pagination Cursor Docs}
-     *
+     * 
      * Sets the position for listing Companies.
      */
     cursor?: CompanyWhereUniqueInput
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
-     *
+     * 
      * Take `±n` Companies from the position of the cursor.
      */
     take?: number
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
-     *
+     * 
      * Skip the first `n` Companies.
      */
     skip?: number
@@ -3621,43 +3621,43 @@ export namespace Prisma {
     where?: CompanyAdminIdentityWhereInput
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/sorting Sorting Docs}
-     *
+     * 
      * Determine the order of CompanyAdminIdentities to fetch.
      */
     orderBy?: CompanyAdminIdentityOrderByWithRelationInput | CompanyAdminIdentityOrderByWithRelationInput[]
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination#cursor-based-pagination Cursor Docs}
-     *
+     * 
      * Sets the start position
      */
     cursor?: CompanyAdminIdentityWhereUniqueInput
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
-     *
+     * 
      * Take `±n` CompanyAdminIdentities from the position of the cursor.
      */
     take?: number
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
-     *
+     * 
      * Skip the first `n` CompanyAdminIdentities.
      */
     skip?: number
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/aggregations Aggregation Docs}
-     *
+     * 
      * Count returned CompanyAdminIdentities
     **/
     _count?: true | CompanyAdminIdentityCountAggregateInputType
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/aggregations Aggregation Docs}
-     *
+     * 
      * Select which fields to find the minimum value
     **/
     _min?: CompanyAdminIdentityMinAggregateInputType
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/aggregations Aggregation Docs}
-     *
+     * 
      * Select which fields to find the maximum value
     **/
     _max?: CompanyAdminIdentityMaxAggregateInputType
@@ -3841,13 +3841,13 @@ export namespace Prisma {
      * @example
      * // Get all CompanyAdminIdentities
      * const companyAdminIdentities = await prisma.companyAdminIdentity.findMany()
-     *
+     * 
      * // Get first 10 CompanyAdminIdentities
      * const companyAdminIdentities = await prisma.companyAdminIdentity.findMany({ take: 10 })
-     *
+     * 
      * // Only select the `id`
      * const companyAdminIdentityWithIdOnly = await prisma.companyAdminIdentity.findMany({ select: { id: true } })
-     *
+     * 
      */
     findMany<T extends CompanyAdminIdentityFindManyArgs>(args?: SelectSubset<T, CompanyAdminIdentityFindManyArgs<ExtArgs>>): Prisma.PrismaPromise<$Result.GetResult<Prisma.$CompanyAdminIdentityPayload<ExtArgs>, T, "findMany", GlobalOmitOptions>>
 
@@ -3861,7 +3861,7 @@ export namespace Prisma {
      *     // ... data to create a CompanyAdminIdentity
      *   }
      * })
-     *
+     * 
      */
     create<T extends CompanyAdminIdentityCreateArgs>(args: SelectSubset<T, CompanyAdminIdentityCreateArgs<ExtArgs>>): Prisma__CompanyAdminIdentityClient<$Result.GetResult<Prisma.$CompanyAdminIdentityPayload<ExtArgs>, T, "create", GlobalOmitOptions>, never, ExtArgs, GlobalOmitOptions>
 
@@ -3875,7 +3875,7 @@ export namespace Prisma {
      *     // ... provide data here
      *   ]
      * })
-     *
+     *     
      */
     createMany<T extends CompanyAdminIdentityCreateManyArgs>(args?: SelectSubset<T, CompanyAdminIdentityCreateManyArgs<ExtArgs>>): Prisma.PrismaPromise<BatchPayload>
 
@@ -3889,7 +3889,7 @@ export namespace Prisma {
      *     // ... provide data here
      *   ]
      * })
-     *
+     * 
      * // Create many CompanyAdminIdentities and only return the `id`
      * const companyAdminIdentityWithIdOnly = await prisma.companyAdminIdentity.createManyAndReturn({
      *   select: { id: true },
@@ -3899,7 +3899,7 @@ export namespace Prisma {
      * })
      * Note, that providing `undefined` is treated as the value not being there.
      * Read more here: https://pris.ly/d/null-undefined
-     *
+     * 
      */
     createManyAndReturn<T extends CompanyAdminIdentityCreateManyAndReturnArgs>(args?: SelectSubset<T, CompanyAdminIdentityCreateManyAndReturnArgs<ExtArgs>>): Prisma.PrismaPromise<$Result.GetResult<Prisma.$CompanyAdminIdentityPayload<ExtArgs>, T, "createManyAndReturn", GlobalOmitOptions>>
 
@@ -3913,7 +3913,7 @@ export namespace Prisma {
      *     // ... filter to delete one CompanyAdminIdentity
      *   }
      * })
-     *
+     * 
      */
     delete<T extends CompanyAdminIdentityDeleteArgs>(args: SelectSubset<T, CompanyAdminIdentityDeleteArgs<ExtArgs>>): Prisma__CompanyAdminIdentityClient<$Result.GetResult<Prisma.$CompanyAdminIdentityPayload<ExtArgs>, T, "delete", GlobalOmitOptions>, never, ExtArgs, GlobalOmitOptions>
 
@@ -3930,7 +3930,7 @@ export namespace Prisma {
      *     // ... provide data here
      *   }
      * })
-     *
+     * 
      */
     update<T extends CompanyAdminIdentityUpdateArgs>(args: SelectSubset<T, CompanyAdminIdentityUpdateArgs<ExtArgs>>): Prisma__CompanyAdminIdentityClient<$Result.GetResult<Prisma.$CompanyAdminIdentityPayload<ExtArgs>, T, "update", GlobalOmitOptions>, never, ExtArgs, GlobalOmitOptions>
 
@@ -3944,7 +3944,7 @@ export namespace Prisma {
      *     // ... provide filter here
      *   }
      * })
-     *
+     * 
      */
     deleteMany<T extends CompanyAdminIdentityDeleteManyArgs>(args?: SelectSubset<T, CompanyAdminIdentityDeleteManyArgs<ExtArgs>>): Prisma.PrismaPromise<BatchPayload>
 
@@ -3963,7 +3963,7 @@ export namespace Prisma {
      *     // ... provide data here
      *   }
      * })
-     *
+     * 
      */
     updateMany<T extends CompanyAdminIdentityUpdateManyArgs>(args: SelectSubset<T, CompanyAdminIdentityUpdateManyArgs<ExtArgs>>): Prisma.PrismaPromise<BatchPayload>
 
@@ -3980,7 +3980,7 @@ export namespace Prisma {
      *     // ... provide data here
      *   ]
      * })
-     *
+     * 
      * // Update zero or more CompanyAdminIdentities and only return the `id`
      * const companyAdminIdentityWithIdOnly = await prisma.companyAdminIdentity.updateManyAndReturn({
      *   select: { id: true },
@@ -3993,7 +3993,7 @@ export namespace Prisma {
      * })
      * Note, that providing `undefined` is treated as the value not being there.
      * Read more here: https://pris.ly/d/null-undefined
-     *
+     * 
      */
     updateManyAndReturn<T extends CompanyAdminIdentityUpdateManyAndReturnArgs>(args: SelectSubset<T, CompanyAdminIdentityUpdateManyAndReturnArgs<ExtArgs>>): Prisma.PrismaPromise<$Result.GetResult<Prisma.$CompanyAdminIdentityPayload<ExtArgs>, T, "updateManyAndReturn", GlobalOmitOptions>>
 
@@ -4082,7 +4082,7 @@ export namespace Prisma {
      *     _all: true
      *   },
      * })
-     *
+     * 
     **/
     groupBy<
       T extends CompanyAdminIdentityGroupByArgs,
@@ -4191,7 +4191,7 @@ export namespace Prisma {
     readonly email: FieldRef<"CompanyAdminIdentity", 'String'>
     readonly createdAt: FieldRef<"CompanyAdminIdentity", 'DateTime'>
   }
-
+    
 
   // Custom InputTypes
   /**
@@ -4260,31 +4260,31 @@ export namespace Prisma {
     where?: CompanyAdminIdentityWhereInput
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/sorting Sorting Docs}
-     *
+     * 
      * Determine the order of CompanyAdminIdentities to fetch.
      */
     orderBy?: CompanyAdminIdentityOrderByWithRelationInput | CompanyAdminIdentityOrderByWithRelationInput[]
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination#cursor-based-pagination Cursor Docs}
-     *
+     * 
      * Sets the position for searching for CompanyAdminIdentities.
      */
     cursor?: CompanyAdminIdentityWhereUniqueInput
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
-     *
+     * 
      * Take `±n` CompanyAdminIdentities from the position of the cursor.
      */
     take?: number
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
-     *
+     * 
      * Skip the first `n` CompanyAdminIdentities.
      */
     skip?: number
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/distinct Distinct Docs}
-     *
+     * 
      * Filter by unique combinations of CompanyAdminIdentities.
      */
     distinct?: CompanyAdminIdentityScalarFieldEnum | CompanyAdminIdentityScalarFieldEnum[]
@@ -4312,31 +4312,31 @@ export namespace Prisma {
     where?: CompanyAdminIdentityWhereInput
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/sorting Sorting Docs}
-     *
+     * 
      * Determine the order of CompanyAdminIdentities to fetch.
      */
     orderBy?: CompanyAdminIdentityOrderByWithRelationInput | CompanyAdminIdentityOrderByWithRelationInput[]
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination#cursor-based-pagination Cursor Docs}
-     *
+     * 
      * Sets the position for searching for CompanyAdminIdentities.
      */
     cursor?: CompanyAdminIdentityWhereUniqueInput
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
-     *
+     * 
      * Take `±n` CompanyAdminIdentities from the position of the cursor.
      */
     take?: number
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
-     *
+     * 
      * Skip the first `n` CompanyAdminIdentities.
      */
     skip?: number
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/distinct Distinct Docs}
-     *
+     * 
      * Filter by unique combinations of CompanyAdminIdentities.
      */
     distinct?: CompanyAdminIdentityScalarFieldEnum | CompanyAdminIdentityScalarFieldEnum[]
@@ -4364,25 +4364,25 @@ export namespace Prisma {
     where?: CompanyAdminIdentityWhereInput
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/sorting Sorting Docs}
-     *
+     * 
      * Determine the order of CompanyAdminIdentities to fetch.
      */
     orderBy?: CompanyAdminIdentityOrderByWithRelationInput | CompanyAdminIdentityOrderByWithRelationInput[]
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination#cursor-based-pagination Cursor Docs}
-     *
+     * 
      * Sets the position for listing CompanyAdminIdentities.
      */
     cursor?: CompanyAdminIdentityWhereUniqueInput
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
-     *
+     * 
      * Take `±n` CompanyAdminIdentities from the position of the cursor.
      */
     take?: number
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
-     *
+     * 
      * Skip the first `n` CompanyAdminIdentities.
      */
     skip?: number
@@ -4674,43 +4674,43 @@ export namespace Prisma {
     where?: SuperAdminAuditLogWhereInput
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/sorting Sorting Docs}
-     *
+     * 
      * Determine the order of SuperAdminAuditLogs to fetch.
      */
     orderBy?: SuperAdminAuditLogOrderByWithRelationInput | SuperAdminAuditLogOrderByWithRelationInput[]
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination#cursor-based-pagination Cursor Docs}
-     *
+     * 
      * Sets the start position
      */
     cursor?: SuperAdminAuditLogWhereUniqueInput
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
-     *
+     * 
      * Take `±n` SuperAdminAuditLogs from the position of the cursor.
      */
     take?: number
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
-     *
+     * 
      * Skip the first `n` SuperAdminAuditLogs.
      */
     skip?: number
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/aggregations Aggregation Docs}
-     *
+     * 
      * Count returned SuperAdminAuditLogs
     **/
     _count?: true | SuperAdminAuditLogCountAggregateInputType
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/aggregations Aggregation Docs}
-     *
+     * 
      * Select which fields to find the minimum value
     **/
     _min?: SuperAdminAuditLogMinAggregateInputType
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/aggregations Aggregation Docs}
-     *
+     * 
      * Select which fields to find the maximum value
     **/
     _max?: SuperAdminAuditLogMaxAggregateInputType
@@ -4913,13 +4913,13 @@ export namespace Prisma {
      * @example
      * // Get all SuperAdminAuditLogs
      * const superAdminAuditLogs = await prisma.superAdminAuditLog.findMany()
-     *
+     * 
      * // Get first 10 SuperAdminAuditLogs
      * const superAdminAuditLogs = await prisma.superAdminAuditLog.findMany({ take: 10 })
-     *
+     * 
      * // Only select the `id`
      * const superAdminAuditLogWithIdOnly = await prisma.superAdminAuditLog.findMany({ select: { id: true } })
-     *
+     * 
      */
     findMany<T extends SuperAdminAuditLogFindManyArgs>(args?: SelectSubset<T, SuperAdminAuditLogFindManyArgs<ExtArgs>>): Prisma.PrismaPromise<$Result.GetResult<Prisma.$SuperAdminAuditLogPayload<ExtArgs>, T, "findMany", GlobalOmitOptions>>
 
@@ -4933,7 +4933,7 @@ export namespace Prisma {
      *     // ... data to create a SuperAdminAuditLog
      *   }
      * })
-     *
+     * 
      */
     create<T extends SuperAdminAuditLogCreateArgs>(args: SelectSubset<T, SuperAdminAuditLogCreateArgs<ExtArgs>>): Prisma__SuperAdminAuditLogClient<$Result.GetResult<Prisma.$SuperAdminAuditLogPayload<ExtArgs>, T, "create", GlobalOmitOptions>, never, ExtArgs, GlobalOmitOptions>
 
@@ -4947,7 +4947,7 @@ export namespace Prisma {
      *     // ... provide data here
      *   ]
      * })
-     *
+     *     
      */
     createMany<T extends SuperAdminAuditLogCreateManyArgs>(args?: SelectSubset<T, SuperAdminAuditLogCreateManyArgs<ExtArgs>>): Prisma.PrismaPromise<BatchPayload>
 
@@ -4961,7 +4961,7 @@ export namespace Prisma {
      *     // ... provide data here
      *   ]
      * })
-     *
+     * 
      * // Create many SuperAdminAuditLogs and only return the `id`
      * const superAdminAuditLogWithIdOnly = await prisma.superAdminAuditLog.createManyAndReturn({
      *   select: { id: true },
@@ -4971,7 +4971,7 @@ export namespace Prisma {
      * })
      * Note, that providing `undefined` is treated as the value not being there.
      * Read more here: https://pris.ly/d/null-undefined
-     *
+     * 
      */
     createManyAndReturn<T extends SuperAdminAuditLogCreateManyAndReturnArgs>(args?: SelectSubset<T, SuperAdminAuditLogCreateManyAndReturnArgs<ExtArgs>>): Prisma.PrismaPromise<$Result.GetResult<Prisma.$SuperAdminAuditLogPayload<ExtArgs>, T, "createManyAndReturn", GlobalOmitOptions>>
 
@@ -4985,7 +4985,7 @@ export namespace Prisma {
      *     // ... filter to delete one SuperAdminAuditLog
      *   }
      * })
-     *
+     * 
      */
     delete<T extends SuperAdminAuditLogDeleteArgs>(args: SelectSubset<T, SuperAdminAuditLogDeleteArgs<ExtArgs>>): Prisma__SuperAdminAuditLogClient<$Result.GetResult<Prisma.$SuperAdminAuditLogPayload<ExtArgs>, T, "delete", GlobalOmitOptions>, never, ExtArgs, GlobalOmitOptions>
 
@@ -5002,7 +5002,7 @@ export namespace Prisma {
      *     // ... provide data here
      *   }
      * })
-     *
+     * 
      */
     update<T extends SuperAdminAuditLogUpdateArgs>(args: SelectSubset<T, SuperAdminAuditLogUpdateArgs<ExtArgs>>): Prisma__SuperAdminAuditLogClient<$Result.GetResult<Prisma.$SuperAdminAuditLogPayload<ExtArgs>, T, "update", GlobalOmitOptions>, never, ExtArgs, GlobalOmitOptions>
 
@@ -5016,7 +5016,7 @@ export namespace Prisma {
      *     // ... provide filter here
      *   }
      * })
-     *
+     * 
      */
     deleteMany<T extends SuperAdminAuditLogDeleteManyArgs>(args?: SelectSubset<T, SuperAdminAuditLogDeleteManyArgs<ExtArgs>>): Prisma.PrismaPromise<BatchPayload>
 
@@ -5035,7 +5035,7 @@ export namespace Prisma {
      *     // ... provide data here
      *   }
      * })
-     *
+     * 
      */
     updateMany<T extends SuperAdminAuditLogUpdateManyArgs>(args: SelectSubset<T, SuperAdminAuditLogUpdateManyArgs<ExtArgs>>): Prisma.PrismaPromise<BatchPayload>
 
@@ -5052,7 +5052,7 @@ export namespace Prisma {
      *     // ... provide data here
      *   ]
      * })
-     *
+     * 
      * // Update zero or more SuperAdminAuditLogs and only return the `id`
      * const superAdminAuditLogWithIdOnly = await prisma.superAdminAuditLog.updateManyAndReturn({
      *   select: { id: true },
@@ -5065,7 +5065,7 @@ export namespace Prisma {
      * })
      * Note, that providing `undefined` is treated as the value not being there.
      * Read more here: https://pris.ly/d/null-undefined
-     *
+     * 
      */
     updateManyAndReturn<T extends SuperAdminAuditLogUpdateManyAndReturnArgs>(args: SelectSubset<T, SuperAdminAuditLogUpdateManyAndReturnArgs<ExtArgs>>): Prisma.PrismaPromise<$Result.GetResult<Prisma.$SuperAdminAuditLogPayload<ExtArgs>, T, "updateManyAndReturn", GlobalOmitOptions>>
 
@@ -5154,7 +5154,7 @@ export namespace Prisma {
      *     _all: true
      *   },
      * })
-     *
+     * 
     **/
     groupBy<
       T extends SuperAdminAuditLogGroupByArgs,
@@ -5266,7 +5266,7 @@ export namespace Prisma {
     readonly metadata: FieldRef<"SuperAdminAuditLog", 'Json'>
     readonly createdAt: FieldRef<"SuperAdminAuditLog", 'DateTime'>
   }
-
+    
 
   // Custom InputTypes
   /**
@@ -5335,31 +5335,31 @@ export namespace Prisma {
     where?: SuperAdminAuditLogWhereInput
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/sorting Sorting Docs}
-     *
+     * 
      * Determine the order of SuperAdminAuditLogs to fetch.
      */
     orderBy?: SuperAdminAuditLogOrderByWithRelationInput | SuperAdminAuditLogOrderByWithRelationInput[]
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination#cursor-based-pagination Cursor Docs}
-     *
+     * 
      * Sets the position for searching for SuperAdminAuditLogs.
      */
     cursor?: SuperAdminAuditLogWhereUniqueInput
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
-     *
+     * 
      * Take `±n` SuperAdminAuditLogs from the position of the cursor.
      */
     take?: number
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
-     *
+     * 
      * Skip the first `n` SuperAdminAuditLogs.
      */
     skip?: number
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/distinct Distinct Docs}
-     *
+     * 
      * Filter by unique combinations of SuperAdminAuditLogs.
      */
     distinct?: SuperAdminAuditLogScalarFieldEnum | SuperAdminAuditLogScalarFieldEnum[]
@@ -5387,31 +5387,31 @@ export namespace Prisma {
     where?: SuperAdminAuditLogWhereInput
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/sorting Sorting Docs}
-     *
+     * 
      * Determine the order of SuperAdminAuditLogs to fetch.
      */
     orderBy?: SuperAdminAuditLogOrderByWithRelationInput | SuperAdminAuditLogOrderByWithRelationInput[]
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination#cursor-based-pagination Cursor Docs}
-     *
+     * 
      * Sets the position for searching for SuperAdminAuditLogs.
      */
     cursor?: SuperAdminAuditLogWhereUniqueInput
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
-     *
+     * 
      * Take `±n` SuperAdminAuditLogs from the position of the cursor.
      */
     take?: number
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
-     *
+     * 
      * Skip the first `n` SuperAdminAuditLogs.
      */
     skip?: number
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/distinct Distinct Docs}
-     *
+     * 
      * Filter by unique combinations of SuperAdminAuditLogs.
      */
     distinct?: SuperAdminAuditLogScalarFieldEnum | SuperAdminAuditLogScalarFieldEnum[]
@@ -5439,25 +5439,25 @@ export namespace Prisma {
     where?: SuperAdminAuditLogWhereInput
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/sorting Sorting Docs}
-     *
+     * 
      * Determine the order of SuperAdminAuditLogs to fetch.
      */
     orderBy?: SuperAdminAuditLogOrderByWithRelationInput | SuperAdminAuditLogOrderByWithRelationInput[]
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination#cursor-based-pagination Cursor Docs}
-     *
+     * 
      * Sets the position for listing SuperAdminAuditLogs.
      */
     cursor?: SuperAdminAuditLogWhereUniqueInput
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
-     *
+     * 
      * Take `±n` SuperAdminAuditLogs from the position of the cursor.
      */
     take?: number
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
-     *
+     * 
      * Skip the first `n` SuperAdminAuditLogs.
      */
     skip?: number
@@ -5816,91 +5816,91 @@ export namespace Prisma {
    * Reference to a field of type 'String'
    */
   export type StringFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'String'>
-
+    
 
 
   /**
    * Reference to a field of type 'String[]'
    */
   export type ListStringFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'String[]'>
-
+    
 
 
   /**
    * Reference to a field of type 'Boolean'
    */
   export type BooleanFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'Boolean'>
-
+    
 
 
   /**
    * Reference to a field of type 'DateTime'
    */
   export type DateTimeFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'DateTime'>
-
+    
 
 
   /**
    * Reference to a field of type 'DateTime[]'
    */
   export type ListDateTimeFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'DateTime[]'>
-
+    
 
 
   /**
    * Reference to a field of type 'CompanyStatus'
    */
   export type EnumCompanyStatusFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'CompanyStatus'>
-
+    
 
 
   /**
    * Reference to a field of type 'CompanyStatus[]'
    */
   export type ListEnumCompanyStatusFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'CompanyStatus[]'>
-
+    
 
 
   /**
    * Reference to a field of type 'Int'
    */
   export type IntFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'Int'>
-
+    
 
 
   /**
    * Reference to a field of type 'Int[]'
    */
   export type ListIntFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'Int[]'>
-
+    
 
 
   /**
    * Reference to a field of type 'Json'
    */
   export type JsonFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'Json'>
-
+    
 
 
   /**
    * Reference to a field of type 'QueryMode'
    */
   export type EnumQueryModeFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'QueryMode'>
-
+    
 
 
   /**
    * Reference to a field of type 'Float'
    */
   export type FloatFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'Float'>
-
+    
 
 
   /**
    * Reference to a field of type 'Float[]'
    */
   export type ListFloatFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'Float[]'>
-
+    
   /**
    * Deep Input Types
    */

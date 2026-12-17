@@ -159,20 +159,25 @@ function buildFallbackJdQuestions(job: Pick<Job, "title" | "department" | "locat
 
   return [
     {
-      prompt: `Walk through the most complex ${title} architecture or production system you have owned end-to-end, including key trade-offs and measurable impact.`,
-      type: "SHORT_ANSWER",
+      prompt: `Which architectural approach best reflects your hands-on experience building scalable systems for ${title}?`,
+      type: "MCQ",
       category: "Architecture & Ownership",
       points: 25,
       required: true,
-      options: [],
-      expectedAnswer: `Concrete production ownership relevant to ${title} (${dept}), clear architectural trade-offs, and quantifiable outcomes.${summarySnippet ? ` Context: ${summarySnippet}` : ""}`,
-      placeholder: "Describe system scope, your direct decisions, bottlenecks solved, and metrics...",
+      options: [
+        `Designed and owned end-to-end production architecture in ${dept} with measurable latency/throughput gains`,
+        "Contributed to existing system modules and followed established architecture patterns",
+        "Built small prototypes or internal tools without production scale requirements",
+        "No prior hands-on system architecture experience",
+      ],
+      correctOptionIndex: 0,
+      expectedAnswer: `Designed and owned end-to-end production architecture in ${dept} with measurable latency/throughput gains`,
     },
     {
       prompt: `Which statement best reflects your hands-on depth with the core stack and responsibilities required for ${title}?`,
       type: "MCQ",
       category: "Core Stack",
-      points: 20,
+      points: 25,
       required: true,
       options: [
         `Production-grade hands-on mastery (${exp}) with full delivery ownership`,
@@ -181,17 +186,22 @@ function buildFallbackJdQuestions(job: Pick<Job, "title" | "department" | "locat
         "No prior hands-on experience with this stack",
       ],
       correctOptionIndex: 0,
-      expectedAnswer: `Production-grade hands-on proficiency aligned with ${title} requirements.`,
+      expectedAnswer: `Production-grade hands-on mastery (${exp}) with full delivery ownership`,
     },
     {
-      prompt: `In a high-priority production incident or tight delivery milestone in ${dept}, how do you debug root causes, communicate risk, and prevent recurrence?`,
-      type: "SHORT_ANSWER",
+      prompt: `When handling a high-priority production incident in ${dept}, what is your primary triage approach?`,
+      type: "MCQ",
       category: "Scenario & Execution",
-      points: 25,
+      points: 20,
       required: true,
-      options: [],
-      expectedAnswer: "Structured triage, telemetry/log-driven root cause analysis, stakeholder communication, and postmortem prevention.",
-      placeholder: "Outline your debugging workflow, prioritization, and safeguard steps...",
+      options: [
+        "Telemetry/log-driven root cause analysis, immediate mitigation/rollback, stakeholder updates, and postmortem safeguards",
+        "Restart services first and investigate logs later if the issue repeats",
+        "Escalate immediately to another team before checking metrics or logs",
+        "Wait for additional user reports to confirm the pattern",
+      ],
+      correctOptionIndex: 0,
+      expectedAnswer: "Telemetry/log-driven root cause analysis, immediate mitigation/rollback, stakeholder updates, and postmortem safeguards",
     },
     {
       prompt: `How many years of directly relevant ${dept} / ${title} experience do you bring?`,
@@ -211,7 +221,7 @@ function buildFallbackJdQuestions(job: Pick<Job, "title" | "department" | "locat
       required: true,
       options: ["Yes", "No"],
       correctOptionIndex: 0,
-      expectedAnswer: `Yes — able to meet ${workplace} (${location}) schedule and timeline.`,
+      expectedAnswer: "Yes",
     },
   ];
 }
@@ -232,32 +242,33 @@ Job Description:
 ${(job.summary || "").slice(0, 3500)}
 
 Requirements:
-- Return exactly 5 questions.
-- Mix formats across MCQ, SHORT_ANSWER, YES_NO, and NUMBER where appropriate (include at least 2 SHORT_ANSWER scenario/technical questions and 1 MCQ).
+- Return exactly 5 objective questions.
+- NEVER generate "SHORT_ANSWER" or open-ended free-text questions.
+- Only use "MCQ", "YES_NO", and "NUMBER" formats (for example: 3 "MCQ" technical/scenario questions, 1 "NUMBER" experience question, and 1 "YES_NO" availability/work-mode question).
 - Each question must have:
   - "prompt": clear, specific question referencing the role's actual domain/stack/responsibilities
-  - "type": one of "MCQ", "SHORT_ANSWER", "YES_NO", "NUMBER"
+  - "type": one of "MCQ", "YES_NO", "NUMBER"
   - "category": concise JD-derived tag (e.g., "System Design", "Core Stack", "Domain Execution", "Troubleshooting", "Availability")
   - "points": positive integer (all 5 points MUST sum to 100)
   - "required": true
-  - "options": array of 4 clear options for "MCQ", ["Yes", "No"] for "YES_NO", or [] for "SHORT_ANSWER"/"NUMBER"
-  - "correctOptionIndex": 0-based integer for "MCQ" or "YES_NO", null otherwise
-  - "expectedAnswer": concise evaluation rubric / ideal answer criteria for automated AI grading
-  - "placeholder": helpful input hint for text/number questions
+  - "options": array of 4 clear, distinct options for "MCQ", ["Yes", "No"] for "YES_NO", or [] for "NUMBER"
+  - "correctOptionIndex": 0-based integer for "MCQ" or "YES_NO", null for "NUMBER"
+  - "expectedAnswer": exact expected option text for "MCQ"/"YES_NO" or numeric target for "NUMBER"
+  - "placeholder": helpful input hint for "NUMBER" questions (or null)
 
 Respond ONLY with valid JSON matching:
 {
   "questions": [
     {
       "prompt": "...",
-      "type": "SHORT_ANSWER",
+      "type": "MCQ",
       "category": "...",
       "points": 25,
       "required": true,
-      "options": [],
-      "correctOptionIndex": null,
-      "expectedAnswer": "...",
-      "placeholder": "..."
+      "options": ["Option A", "Option B", "Option C", "Option D"],
+      "correctOptionIndex": 0,
+      "expectedAnswer": "Option A",
+      "placeholder": null
     }
   ]
 }`;
@@ -272,15 +283,13 @@ Respond ONLY with valid JSON matching:
 
       if (parsed && Array.isArray(parsed.questions) && parsed.questions.length >= 3) {
         const cleaned: GeneratedScreeningQuestion[] = parsed.questions.slice(0, 5).map((raw: any, idx: number) => {
-          const rawType = String(raw?.type || "SHORT_ANSWER").toUpperCase();
+          const rawType = String(raw?.type || "MCQ").toUpperCase();
           const type: UiQuestionType =
-            rawType === "MCQ" || rawType === "SELECT"
-              ? "MCQ"
-              : rawType === "NUMBER"
-                ? "NUMBER"
-                : rawType === "YES_NO"
-                  ? "YES_NO"
-                  : "SHORT_ANSWER";
+            rawType === "NUMBER"
+              ? "NUMBER"
+              : rawType === "YES_NO"
+                ? "YES_NO"
+                : "MCQ";
 
           let options: string[] = Array.isArray(raw?.options) ? raw.options.map(String).filter(Boolean) : [];
           if (type === "YES_NO") options = ["Yes", "No"];
@@ -292,7 +301,7 @@ Respond ONLY with valid JSON matching:
               "No prior experience",
             ];
           }
-          if (type === "SHORT_ANSWER" || type === "NUMBER") options = [];
+          if (type === "NUMBER") options = [];
 
           const correctOptionIndex =
             type === "MCQ" || type === "YES_NO"

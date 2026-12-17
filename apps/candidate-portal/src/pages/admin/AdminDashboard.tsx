@@ -1542,7 +1542,14 @@ export function AdminDashboard() {
   const [round3JoiningDateInput, setRound3JoiningDateInput] = useState("1st of next month");
   const [round3WorkLocInput, setRound3WorkLocInput] = useState("Singapore (Hybrid)");
 
+  const [reviewTalentraScoreOpen, setReviewTalentraScoreOpen] = useState(false);
+  const [reviewRound1CardOpen, setReviewRound1CardOpen] = useState(false);
+  const [reviewRound3Open, setReviewRound3Open] = useState(false);
+
   useEffect(() => {
+    setReviewTalentraScoreOpen(false);
+    setReviewRound1CardOpen(false);
+    setReviewRound3Open(false);
     if (activeReviewApp) {
       setRound3CtcInput(activeReviewApp.finalCtc || activeReviewApp.expectedCtc?.replace(/[^\d,]/g, "") || "120,000");
       setRound3CtcWordsInput(activeReviewApp.ctcInWords || "One Hundred Twenty Thousand Singapore Dollars Only");
@@ -3013,7 +3020,13 @@ export function AdminDashboard() {
   };
 
   if (me.isPending) return <PageLoader />;
-  if (me.isError) return <ErrorState error={me.error} onRetry={() => void me.refetch()} />;
+  if (me.isError) {
+    const errStatus = (me.error as { status?: number } | null)?.status;
+    if (errStatus === 401 || errStatus === 403 || errStatus === 503) {
+      return <AdminLoginPage />;
+    }
+    return <ErrorState error={me.error} onRetry={() => void me.refetch()} />;
+  }
   if (!me.data) return <AdminLoginPage />;
   if (!staffMembership) {
     return (
@@ -4119,38 +4132,57 @@ export function AdminDashboard() {
                           </div>
 
                           {/* SCREENING TEST RESPONSES & APPROVAL */}
-                          <div className="rounded-xl border border-line bg-white p-4 space-y-4">
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                              <div>
-                                <h4 className="text-base font-bold text-ink">Talentra Score</h4>
-                              </div>
-                              <div className="flex items-center gap-2">
-                                {activeReviewApp.screeningTestSubmitted ? (
-                                  <span className="rounded-full bg-teal-100 text-teal-800 px-3 py-1 text-xs font-bold">
-                                    Score: {activeReviewApp.screeningScore ?? "—"}/100
-                                  </span>
-                                ) : activeReviewApp.screeningTestSent ? (
-                                  <span className="rounded-full bg-amber-100 text-amber-800 px-3 py-1 text-xs font-bold">
-                                    Awaiting candidate
-                                  </span>
-                                ) : (
-                                  <span className="rounded-full bg-canvas border border-line text-ink-muted px-3 py-1 text-xs font-semibold">
-                                    Not sent
-                                  </span>
-                                )}
-                                {activeReviewApp.stage === "IN_REVIEW" && (
-                                  <Button
-                                    type="button"
-                                    size="sm"
-                                    variant="ghost"
-                                    onClick={() => void handleSendScreeningTest(activeReviewApp)}
-                                    className="border border-line bg-white text-xs font-semibold"
-                                  >
-                                    Send Screening Test
-                                  </Button>
-                                )}
-                              </div>
+                          <div className="rounded-xl border border-line bg-white">
+                            <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
+                              <button
+                                type="button"
+                                onClick={() => setReviewTalentraScoreOpen((v) => !v)}
+                                className="flex flex-1 items-center justify-between gap-3 text-left"
+                                aria-expanded={reviewTalentraScoreOpen}
+                              >
+                                <div className="flex flex-wrap items-center gap-2.5">
+                                  <h4 className="text-sm font-bold text-ink">Talentra Score</h4>
+                                  {activeReviewApp.screeningTestSubmitted ? (
+                                    <span className="rounded-full bg-teal-100 text-teal-800 px-2.5 py-0.5 text-xs font-bold">
+                                      Score: {activeReviewApp.screeningScore ?? "—"}/100
+                                    </span>
+                                  ) : activeReviewApp.screeningTestSent ? (
+                                    <span className="rounded-full bg-amber-100 text-amber-800 px-2.5 py-0.5 text-xs font-bold">
+                                      Awaiting candidate
+                                    </span>
+                                  ) : (
+                                    <span className="rounded-full bg-canvas border border-line text-ink-muted px-2.5 py-0.5 text-xs font-semibold">
+                                      Not sent
+                                    </span>
+                                  )}
+                                </div>
+                                <svg
+                                  className={`h-4 w-4 shrink-0 text-ink-muted transition-transform duration-200 ${reviewTalentraScoreOpen ? "rotate-180" : ""}`}
+                                  viewBox="0 0 24 24"
+                                  fill="none"
+                                  stroke="currentColor"
+                                  strokeWidth="2"
+                                  strokeLinecap="round"
+                                  strokeLinejoin="round"
+                                >
+                                  <path d="m6 9 6 6 6-6" />
+                                </svg>
+                              </button>
+                              {activeReviewApp.stage === "IN_REVIEW" && (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="ghost"
+                                  onClick={() => void handleSendScreeningTest(activeReviewApp)}
+                                  className="border border-line bg-white text-xs font-semibold"
+                                >
+                                  Send Screening Test
+                                </Button>
+                              )}
                             </div>
+
+                            {reviewTalentraScoreOpen && (
+                              <div className="border-t border-line px-4 py-4 space-y-4">
 
                             {activeReviewApp.screeningTestSubmitted && Array.isArray(activeReviewApp.screeningAnswers) && activeReviewApp.screeningAnswers.length > 0 ? (
                               <div className="grid gap-2">
@@ -4365,6 +4397,8 @@ export function AdminDashboard() {
                                 )}
                               </div>
                             )}
+                              </div>
+                            )}
                           </div>
 
                           {/* ROUND 1 DIRECT ASSESSMENT DISPATCH (WHEN SHORTLISTED / INTERVIEW SCHEDULED) */}
@@ -4400,14 +4434,19 @@ export function AdminDashboard() {
                             isRound1OnHold ||
                             isDisqualified ||
                             r1ProctoringLogs.length > 0) && (
-                              <div className="rounded-2xl border border-teal-200 bg-gradient-to-br from-teal-50/40 via-white to-white p-5 space-y-4 shadow-xs">
-                                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-teal-100 pb-3">
-                                  <div className="flex items-center gap-3">
-                                    <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-teal-600 text-white font-bold text-xs shadow-xs">
+                              <div className="rounded-xl border border-line bg-white">
+                                <button
+                                  type="button"
+                                  onClick={() => setReviewRound1CardOpen((v) => !v)}
+                                  className="flex w-full flex-wrap items-center justify-between gap-2 px-4 py-3 text-left"
+                                  aria-expanded={reviewRound1CardOpen}
+                                >
+                                  <div className="flex items-center gap-2.5">
+                                    <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-teal-600 text-white font-bold text-xs">
                                       R1
                                     </span>
                                     <div>
-                                      <h4 className="text-base font-bold text-ink">
+                                      <h4 className="text-sm font-bold text-ink">
                                         Round 1 Assessment
                                       </h4>
                                       <span className="text-xs text-ink-muted">
@@ -4416,34 +4455,47 @@ export function AdminDashboard() {
                                     </div>
                                   </div>
 
-                                  <div>
+                                  <div className="flex items-center gap-2.5">
                                     {isPassed || activeReviewApp.round1Passed ? (
-                                      <span className="rounded-full bg-teal-100 text-teal-800 px-3 py-1 text-xs font-bold flex items-center gap-1.5 shadow-xs">
+                                      <span className="rounded-full bg-teal-100 text-teal-800 px-2.5 py-0.5 text-xs font-bold flex items-center gap-1.5">
                                         <Check size={13} className="text-teal-700" />
                                         <span>Passed First Round ({r1Score} / 100 Marks)</span>
                                       </span>
                                     ) : activeReviewApp.stage === "TEST_SUBMITTED" || activeReviewApp.stage === "ASSESSMENT_SUBMITTED" || activeReviewApp.round1Submitted ? (
-                                      <span className="rounded-full bg-amber-100 text-amber-900 border border-amber-300 px-3 py-1 text-xs font-bold flex items-center gap-1.5 shadow-xs">
-                                        <span>📝</span>
+                                      <span className="rounded-full bg-amber-100 text-amber-900 border border-amber-300 px-2.5 py-0.5 text-xs font-bold flex items-center gap-1.5">
                                         <span>Test Submitted ({r1Score}/100) · Review Needed</span>
                                       </span>
                                     ) : isRound1OnHold ? (
-                                      <span className="rounded-full bg-rose-100 text-rose-800 border border-rose-300 px-3 py-1 text-xs font-bold flex items-center gap-1.5 shadow-xs">
+                                      <span className="rounded-full bg-rose-100 text-rose-800 border border-rose-300 px-2.5 py-0.5 text-xs font-bold flex items-center gap-1.5">
                                         <Alert size={13} className="text-rose-700" />
                                         <span>On Hold · Proctoring Review ({r1ProctoringLogs.length || 5} Alerts)</span>
                                       </span>
                                     ) : isDisqualified ? (
-                                      <span className="rounded-full bg-rose-100 text-rose-800 px-3 py-1 text-xs font-bold flex items-center gap-1.5 shadow-xs">
+                                      <span className="rounded-full bg-rose-100 text-rose-800 px-2.5 py-0.5 text-xs font-bold flex items-center gap-1.5">
                                         <Alert size={13} className="text-rose-700" />
                                         <span>Terminated (Proctoring Violations)</span>
                                       </span>
                                     ) : (
-                                      <span className="rounded-full bg-amber-100 text-amber-800 px-3 py-1 text-xs font-bold">
+                                      <span className="rounded-full bg-amber-100 text-amber-800 px-2.5 py-0.5 text-xs font-bold">
                                         {activeReviewApp.stage === "ASSESSMENT" ? "Assessment In Progress" : "Awaiting Slot / Dispatch"}
                                       </span>
                                     )}
+                                    <svg
+                                      className={`h-4 w-4 shrink-0 text-ink-muted transition-transform duration-200 ${reviewRound1CardOpen ? "rotate-180" : ""}`}
+                                      viewBox="0 0 24 24"
+                                      fill="none"
+                                      stroke="currentColor"
+                                      strokeWidth="2"
+                                      strokeLinecap="round"
+                                      strokeLinejoin="round"
+                                    >
+                                      <path d="m6 9 6 6 6-6" />
+                                    </svg>
                                   </div>
-                                </div>
+                                </button>
+
+                                {reviewRound1CardOpen && (
+                                  <div className="border-t border-line px-4 py-4 space-y-4">
 
                                 {(isRound1OnHold || isDisqualified || (activeReviewApp as any).holdReason || r1ProctoringLogs.length > 0) && (() => {
                                   const seenLogKeys = new Set<string>();
@@ -4514,46 +4566,75 @@ export function AdminDashboard() {
                                     ))}
                                   </div>
                                 )}
+                                  </div>
+                                )}
                               </div>
                             )}
 
                           {/* ROUND 3 COMPLETION: ONLY VISIBLE AFTER ROUND 3 INTERVIEW HAS ENDED */}
                           {(() => {
+                            const stageUpperR3 = String(activeReviewApp.stage || "").toUpperCase();
+                            const hasCompletedRound3Interview = interviews.some(
+                              (i: any) =>
+                                (i.candidateId === activeReviewApp.id ||
+                                  i.candidateName?.toLowerCase() === activeReviewApp.candidateName?.toLowerCase() ||
+                                  (i.candidateEmail &&
+                                    i.candidateEmail.toLowerCase() === activeReviewApp.email?.toLowerCase())) &&
+                                ((i.roundNumber || 1) >= 3 ||
+                                  /\b(round\s*3|final|hr\s*round|hiring\s*manager)\b/i.test(i.roundName || "")) &&
+                                i.status === "COMPLETED"
+                            );
                             const isRound3Ended = Boolean(
-                              (activeReviewApp as any).round3Completed ||
-                              activeReviewApp.stage === "OFFER" ||
-                              activeReviewApp.stage === "HIRED" ||
-                              interviews.some(
-                                (i: any) =>
-                                  (i.candidateId === activeReviewApp.id ||
-                                    i.candidateName?.toLowerCase() === activeReviewApp.candidateName?.toLowerCase() ||
-                                    (i.candidateEmail &&
-                                      i.candidateEmail.toLowerCase() === activeReviewApp.email?.toLowerCase())) &&
-                                  ((i.roundNumber || 1) >= 3 ||
-                                    i.roundName.toLowerCase().includes("round 3") ||
-                                    i.roundName.toLowerCase().includes("manager") ||
-                                    i.roundName.toLowerCase().includes("hr")) &&
-                                  i.status === "COMPLETED"
+                              stageUpperR3 !== "REJECTED" &&
+                              (
+                                ["OFFER", "ONBOARDING", "HIRED", "COMPLETED"].includes(stageUpperR3) ||
+                                (["INTERVIEW", "ROUND_3"].includes(stageUpperR3) &&
+                                  (Boolean((activeReviewApp as any).round3Completed) || hasCompletedRound3Interview))
                               )
                             );
-                            if (!isRound3Ended || activeReviewApp.stage === "REJECTED") return null;
+                            if (!isRound3Ended) return null;
                             return (
-                              <div className="rounded-2xl border border-indigo-200 bg-indigo-50/40 p-5 space-y-4">
-                                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-                                  <div>
-                                    <h4 className="font-bold text-sm text-indigo-950 flex items-center gap-2">
-                                      <span>💼</span> Round 3 Compensation &amp; Final CTC
-                                    </h4>
-                                    <p className="text-xs text-indigo-900/80">
-                                      After Round 3 interview evaluation, enter the approved Annual CTC to auto-fill the offer letter template for review before sending.
-                                    </p>
-                                  </div>
-                                  {activeReviewApp.finalCtc && (
-                                    <span className="rounded-full bg-emerald-600 text-white px-3 py-1 text-xs font-bold shrink-0">
-                                      CTC Saved: S${activeReviewApp.finalCtc}
+                              <div className="rounded-xl border border-line bg-white">
+                                <button
+                                  type="button"
+                                  onClick={() => setReviewRound3Open((v) => !v)}
+                                  className="flex w-full flex-wrap items-center justify-between gap-2 px-4 py-3 text-left"
+                                  aria-expanded={reviewRound3Open}
+                                >
+                                  <div className="flex items-center gap-2.5">
+                                    <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-indigo-600 text-white font-bold text-xs">
+                                      R3
                                     </span>
-                                  )}
-                                </div>
+                                    <div>
+                                      <h4 className="text-sm font-bold text-ink">
+                                        Round 3 Compensation &amp; Final CTC
+                                      </h4>
+                                      <span className="text-xs text-ink-muted">
+                                        {activeReviewApp.finalCtc ? `Approved CTC: S$${activeReviewApp.finalCtc}` : "Enter approved CTC & prepare offer"}
+                                      </span>
+                                    </div>
+                                  </div>
+                                  <div className="flex items-center gap-2.5">
+                                    {activeReviewApp.finalCtc && (
+                                      <span className="rounded-full bg-emerald-100 text-emerald-800 px-2.5 py-0.5 text-xs font-bold shrink-0">
+                                        CTC Saved: S${activeReviewApp.finalCtc}
+                                      </span>
+                                    )}
+                                    <svg
+                                      className={`h-4 w-4 shrink-0 text-ink-muted transition-transform duration-200 ${reviewRound3Open ? "rotate-180" : ""}`}
+                                      viewBox="0 0 24 24"
+                                      fill="none"
+                                      stroke="currentColor"
+                                      strokeWidth="2"
+                                      strokeLinecap="round"
+                                      strokeLinejoin="round"
+                                    >
+                                      <path d="m6 9 6 6 6-6" />
+                                    </svg>
+                                  </div>
+                                </button>
+                                {reviewRound3Open && (
+                                  <div className="border-t border-line px-4 py-4 space-y-4">
 
                                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                                   <div>
@@ -4742,6 +4823,8 @@ export function AdminDashboard() {
                                     showFeedback("Offer Letter approved & emailed to candidate!", "success");
                                   }}
                                 />
+                                  </div>
+                                )}
                               </div>
                             );
                           })()}
@@ -5059,37 +5142,6 @@ export function AdminDashboard() {
                                           </td>
                                           <td className="py-4 pr-6 text-right" onClick={(e) => e.stopPropagation()}>
                                             <div className="flex items-center justify-end gap-1.5">
-                                              <button
-                                                type="button"
-                                                onClick={async () => {
-                                                  const nextPub = !isOpen;
-                                                  const res = await fetch(`/api/t/${tenantSlug}/jobs/${j.id}/publish-toggle`, {
-                                                    method: "POST",
-                                                    headers: { "Content-Type": "application/json", "x-verity-csrf": "1" },
-                                                    credentials: "include",
-                                                    body: JSON.stringify({ publish: nextPub }),
-                                                  }).catch(() => null);
-                                                  if (res?.ok) {
-                                                    setJobs((prev) =>
-                                                      prev.map((item) =>
-                                                        item.id === j.id ? { ...item, status: nextPub ? "OPEN" : "CLOSED" } : item,
-                                                      ),
-                                                    );
-                                                    showFeedback(
-                                                      nextPub
-                                                        ? `"${j.title}" is now Live on Career API!`
-                                                        : `"${j.title}" unpublished from Career API.`,
-                                                      "success",
-                                                    );
-                                                  }
-                                                }}
-                                                className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition-colors cursor-pointer ${isOpen
-                                                  ? "border border-line bg-white text-ink-2 hover:text-rose-600"
-                                                  : "bg-[#0B1F4D] text-white hover:bg-[#163475]"
-                                                  }`}
-                                              >
-                                                {isOpen ? "Unpublish" : "Publish"}
-                                              </button>
                                               <button
                                                 type="button"
                                                 onClick={() => setViewJobModal(j)}

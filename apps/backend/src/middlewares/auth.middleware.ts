@@ -35,12 +35,18 @@ export const loadSession: RequestHandler = async (req, res, next) => {
     }
 
     if (token) {
-      const found = await userFromToken(token);
-      if (found) {
-        req.user = found.user;
-        req.sessionId = found.sessionId;
-      } else {
-        // Stale or expired session token: clear it so the client never stays stuck.
+      try {
+        const found = await userFromToken(token);
+        if (found) {
+          req.user = found.user;
+          req.sessionId = found.sessionId;
+        } else {
+          // Stale or expired session token: clear it so the client never stays stuck.
+          res.clearCookie(activeCookieName, { path: "/" });
+        }
+      } catch {
+        // If no tenant DB is attached yet (e.g., common /admin /auth/me) or session DB lookup fails,
+        // clear the stale cookie and continue as unauthenticated instead of crashing with 503.
         res.clearCookie(activeCookieName, { path: "/" });
       }
     }

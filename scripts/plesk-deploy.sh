@@ -4,8 +4,16 @@ set -Eeuo pipefail
 ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
+# Load .env if present and not already exported by Plesk
+if [[ -f ".env" ]]; then
+  set -a
+  # shellcheck disable=SC1091
+  source ".env"
+  set +a
+fi
+
 if [[ -z "${DATABASE_URL:-}" ]]; then
-  echo "DATABASE_URL must be set in the deployment environment before deploying." >&2
+  echo "DATABASE_URL must be set in .env or the Plesk environment before deploying." >&2
   exit 1
 fi
 
@@ -22,21 +30,22 @@ if (major < 22 || (major === 22 && minor < 22)) {
 }
 '
 
+echo "1. Installing dependencies..."
 npm ci --include=dev
+
+echo "2. Generating Master & Company Prisma clients..."
 npm run db:generate
+
+echo "3. Building shared packages, frontend, and backend..."
 npm run build --workspace=@verity/proctoring-contracts --workspace=@verity/shared
 npm run build --workspace=@verity/candidate-portal
 npm run build --workspace=@verity/backend
 
-for required_file in \
-  "apps/candidate-portal/dist/index.html" \
-  "apps/backend/dist/index.js"
-do
-  if [[ ! -f "$required_file" ]]; then
-    echo "Expected build artifact missing: $required_file" >&2
-    exit 1
-  fi
-done
-
-npm run db:deploy
+echo "4. Syncing Master DB & migrating all Tenant DBs..."
+npm run db:migrate:tenants
 npm run db:master:sync-admins --workspace=@verity/backend
+
+echo "5. Validating Plesk deployment..."
+npm run validate:plesk
+
+echo "Plesk deployment completed and validated successfully."

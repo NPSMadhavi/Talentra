@@ -2114,15 +2114,15 @@ SESSION DETAILS:
                         className="flex h-[92vh] w-[94vw] max-w-[1160px] flex-col overflow-hidden rounded-2xl border border-line bg-white shadow-2xl"
                         onClick={(e) => e.stopPropagation()}
                       >
-                        <div className="flex shrink-0 items-start justify-between gap-4 border-b border-line bg-[#0B1B48] px-6 py-4 text-white">
+                        <div className="flex shrink-0 items-start justify-between gap-4 border-b border-line bg-white px-6 py-4">
                           <div className="min-w-0">
-                            <h3 className="text-base font-bold tracking-tight !text-white">
+                            <h3 className="text-lg font-bold tracking-tight text-ink">
                               {selectionMode
                                 ? `Select 70 Questions (${selectedBankIds.length} / ${allBankQuestions.length || currentRound.mcqQuestions?.length || 100})`
                                 : `Selected Questions (${currentRound.mcqQuestions?.length || 0})`}
                             </h3>
-                            <p className="mt-0.5 text-xs text-slate-200">
-                              {selectedJob.title} • Candidates receive {currentRound.mcqQuestionCount || 30} randomized questions from this pool ({currentRound.durationMinutes} min)
+                            <p className="mt-0.5 text-xs text-ink-muted">
+                              {selectedJob.title}
                             </p>
                           </div>
                           <button
@@ -2130,7 +2130,7 @@ SESSION DETAILS:
                             onClick={() => setQuestionsModalOpen(false)}
                             aria-label="Close modal"
                             title="Close"
-                            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/15 text-lg font-bold text-white hover:bg-white/25 transition cursor-pointer"
+                            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-line bg-white text-lg font-bold text-ink-muted hover:bg-canvas hover:text-ink transition cursor-pointer"
                           >
                             ×
                           </button>

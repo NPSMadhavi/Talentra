@@ -5,7 +5,10 @@ import "./i18n";
 import "./styles/index.css";
 import { App } from "./App";
 import { ToastProvider } from "./components/layout/Toasts";
+import { installGlobalApiFetch } from "./config/apiConfig";
 import { ApiError, onPortalAuthExpired } from "./lib/api";
+
+installGlobalApiFetch();
 
 const queryClient = new QueryClient({
   defaultOptions: {
