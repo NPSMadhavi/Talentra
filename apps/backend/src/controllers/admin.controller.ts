@@ -1,4 +1,4 @@
-import { prisma, type Prisma } from "@verity/db";
+import { masterPrisma, prisma, type Prisma } from "@verity/db";
 import {
   APPLICATION_STAGES,
   assessmentInviteSchema,
@@ -31,6 +31,7 @@ import { scoreApplication } from "../services/scoring.service.js";
 import { reparseApplicationResumeSync } from "../services/resume.service.js";
 import { advanceTo, changeStage } from "../services/stage.service.js";
 import { invalidateTenant } from "../services/tenant.service.js";
+import { resolveCompanyRecord } from "../services/tenantDbManager.service.js";
 import { randomToken } from "../utils/crypto.js";
 import { formatInTimeZone } from "../utils/time.js";
 import { ah, conflict, notFound, parse } from "../utils/errors.js";
@@ -192,6 +193,15 @@ export const inviteStaff = ah(async (req, res) => {
       isActive: true,
     },
   });
+  const company = await resolveCompanyRecord(tenant.slug);
+  if (!company) throw notFound("company");
+  await masterPrisma.companyAdminIdentity.createMany({
+    data: [...new Set([admin.email, user.email].map((value) => value.trim().toLowerCase()))].map((email) => ({
+      companyId: company.id,
+      email,
+    })),
+    skipDuplicates: true,
+  });
   if (password) {
     const passwordHash = await hashPassword(password);
     await prisma.passwordCredential.upsert({
@@ -284,10 +294,12 @@ export const removeStaff = ah(async (req, res) => {
   const tenantId = tenantOf(req).id;
   const admin = await prisma.admin.findFirst({
     where: { id: req.params.id, tenantId },
-    select: { id: true, userId: true },
+    select: { id: true, userId: true, email: true, user: { select: { email: true } } },
   });
   if (!admin) throw notFound("staff");
   if (admin.userId === userOf(req).id) throw conflict("cannot_remove_self");
+  const company = await resolveCompanyRecord(tenantOf(req).slug);
+  if (!company) throw notFound("company");
   await prisma.$transaction(async (tx) => {
     await tx.admin.delete({ where: { id: admin.id } });
     const [otherAdmins, appCount, candCount] = await Promise.all([
@@ -298,6 +310,12 @@ export const removeStaff = ah(async (req, res) => {
     if (otherAdmins === 0 && appCount === 0 && candCount === 0) {
       await tx.user.delete({ where: { id: admin.userId } });
     }
+  });
+  await masterPrisma.companyAdminIdentity.deleteMany({
+    where: {
+      companyId: company.id,
+      email: { in: [...new Set([admin.email, admin.user.email].map((value) => value.trim().toLowerCase()))] },
+    },
   });
   res.status(204).end();
 });
@@ -370,7 +388,7 @@ export const listApplications = ah(async (req, res) => {
   const items = await prisma.application.findMany({
     where: { tenantId: tenantOf(req).id, ...(stage ? { stage } : {}), jobId },
     include: {
-      job: { select: { title: true, department: true } },
+      job: { select: { id: true, title: true, department: true } },
       user: {
         select: {
           email: true,
@@ -387,7 +405,7 @@ export const listApplications = ah(async (req, res) => {
         orderBy: { createdAt: "desc" },
         take: 1,
         include: {
-          attempt: { select: { id: true, startedAt: true, submittedAt: true, autoScore: true } },
+          attempt: { select: { id: true, startedAt: true, submittedAt: true, autoScore: true, round1Report: true } },
         },
       },
     },

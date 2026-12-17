@@ -113,6 +113,7 @@ export interface AssessmentRoundItem {
   proctored?: boolean;
   reviewedBy?: string;
   approvedAt?: string;
+  assessmentInviteId?: string;
   secureTestToken?: string;
   secureTestLink?: string;
   // Scheduling & Dispatch
@@ -142,6 +143,7 @@ interface JobItem {
 
 interface ApplicationItem {
   id: string;
+  jobId?: string;
   candidateName?: string;
   email?: string;
   jobTitle?: string;
@@ -923,6 +925,7 @@ export function AssessmentRoundsStudio({ jobs, applications, tenant }: Assessmen
   const [isGeneratingAi, setIsGeneratingAi] = useState<boolean>(false);
   const [statusNotice, setStatusNotice] = useState<string>("");
   const [isSendingEmail, setIsSendingEmail] = useState<boolean>(false);
+  const [isApprovingRound, setIsApprovingRound] = useState(false);
   const [copiedLink, setCopiedLink] = useState<boolean>(false);
   const [isAddRoundMenuOpen, setIsAddRoundMenuOpen] = useState(false);
   const [proctoringInfoOpen, setProctoringInfoOpen] = useState(false);
@@ -1352,56 +1355,64 @@ export function AssessmentRoundsStudio({ jobs, applications, tenant }: Assessmen
   };
 
   // ── HR REVIEW & APPROVAL WORKFLOW ──
-  const handleApproveRound = (roundId: string) => {
-    const token = Math.random().toString(36).substring(2, 9) + Date.now().toString(36);
-    const origin = typeof window !== "undefined" ? window.location.origin : "http://localhost:5173";
-    const secureLink = `${origin}/${tenant.slug}/assessment/r${currentRound.roundNumber}-${selectedCandidate.id || "c1"}-${token}`;
-
-    handleUpdateRound(roundId, {
-      hrReviewStatus: "APPROVED",
-      reviewedBy: "Tanuja HR",
-      approvedAt: new Date().toLocaleDateString(undefined, {
-        month: "short",
-        day: "numeric",
-        year: "numeric",
-        hour: "2-digit",
-        minute: "2-digit",
-      }),
-      secureTestToken: token,
-      secureTestLink: secureLink,
-    });
-
-    try {
-      const rawApps = localStorage.getItem("bh_admin_applications");
-      if (rawApps) {
-        const parsed = JSON.parse(rawApps);
-        if (Array.isArray(parsed)) {
-          const updated = parsed.map((a: any) => {
-            if (
-              a.id === selectedCandidate.id ||
-              (a.email && a.email.toLowerCase() === (selectedCandidate.email || "").toLowerCase())
-            ) {
-              return {
-                ...a,
-                stage: "ASSESSMENT",
-                round1Assigned: true,
-                round1Link: secureLink,
-                score: Math.max(a.score || 0, 75),
-              };
-            }
-            return a;
-          });
-          localStorage.setItem("bh_admin_applications", JSON.stringify(updated));
-        }
-      }
-      window.dispatchEvent(new Event("storage"));
-      window.dispatchEvent(new CustomEvent("bh_application_updated", { detail: { stage: "ASSESSMENT" } }));
-    } catch (e) {
-      console.warn("Could not sync application stage on approval:", e);
+  const handleApproveRound = async (roundId: string) => {
+    const round = rounds.find((item) => item.id === roundId);
+    if (!round) return;
+    if (round.roundNumber !== 1) {
+      handleUpdateRound(roundId, {
+        hrReviewStatus: "APPROVED",
+        reviewedBy: "HR",
+        approvedAt: new Date().toISOString(),
+      });
+      setStatusNotice("Task approved.");
+      return;
+    }
+    if (!selectedCandidate.id || selectedCandidate.id === "custom") {
+      setStatusNotice("Select a candidate before approving.");
+      return;
+    }
+    if (!selectedCandidate.jobId || selectedCandidate.jobId !== selectedJob.id) {
+      setStatusNotice("Select the candidate's job before approving.");
+      return;
+    }
+    if (round.mcqQuestions.length === 0) {
+      setStatusNotice("Add at least one question before approving.");
+      return;
     }
 
-    setStatusNotice(`✅ Round #${currentRound.roundNumber} approved by HR! Ready for candidate dispatch.`);
-    setTimeout(() => setStatusNotice(""), 4000);
+    setIsApprovingRound(true);
+    try {
+      const result = await api<{ invite: { id: string }; assessUrl: string }>(
+        `/t/${tenant.slug}/workflow/applications/${encodeURIComponent(selectedCandidate.id)}/round1/configure`,
+        {
+          method: "POST",
+          json: {
+            title: `Round 1: ${selectedJob.title} Assessment`,
+            description: round.description,
+            durationMinutes: round.durationMinutes,
+            sendEmail: false,
+            questions: round.mcqQuestions.map((question) => ({
+              prompt: question.prompt,
+              options: question.options,
+              correctOptionIndex: question.correctOptionIndex,
+              points: question.points,
+            })),
+          },
+        },
+      );
+      handleUpdateRound(roundId, {
+        hrReviewStatus: "APPROVED",
+        reviewedBy: "HR",
+        approvedAt: new Date().toISOString(),
+        assessmentInviteId: result.invite.id,
+        secureTestLink: result.assessUrl,
+      });
+      setStatusNotice("Question set approved and saved.");
+    } catch (error) {
+      setStatusNotice(error instanceof Error ? error.message : "Could not approve this assessment.");
+    } finally {
+      setIsApprovingRound(false);
+    }
   };
 
   const handleReopenReview = (roundId: string) => {
@@ -1421,10 +1432,12 @@ export function AssessmentRoundsStudio({ jobs, applications, tenant }: Assessmen
 
   // Helper: Send Round 1 Test Link Email Now
   const handleSendRoundOneEmailNow = async () => {
-    const candidateEmail = selectedCandidate.email || "candidate@example.com";
-    const secureLink =
-      currentRound.secureTestLink ||
-      `${window.location.origin}/${tenant.slug}/assessment/r1-${selectedCandidate.id || "c1"}`;
+    const candidateEmail = selectedCandidate.email;
+    const secureLink = currentRound.secureTestLink;
+    if (!currentRound.assessmentInviteId || !secureLink || !candidateEmail) {
+      setStatusNotice("Approve the assessment and confirm the candidate email first.");
+      return;
+    }
     setIsSendingEmail(true);
 
     try {
@@ -1433,7 +1446,7 @@ export function AssessmentRoundsStudio({ jobs, applications, tenant }: Assessmen
         recipientName: selectedCandidate.candidateName || "Candidate",
         stage: "ASSESSMENT",
         jobTitle: selectedJob.title,
-        portalPath: `/${tenant.slug}/assessment/r1-${selectedCandidate.id || "c1"}`,
+        portalPath: new URL(secureLink).pathname,
         tenantSlug: tenant.slug,
         customHeading: `Technical Assessment Invitation: ${selectedJob.title}`,
         customBody: `Your secure examination for Round 1 (${currentRound.name}) has been approved by HR. Access your proctored assessment test here: ${secureLink}. Scheduled slot: ${currentRound.scheduledSlotTime || "Upcoming"}.`,
@@ -1445,48 +1458,9 @@ export function AssessmentRoundsStudio({ jobs, applications, tenant }: Assessmen
         emailDispatchedTo: candidateEmail,
       });
 
-      // Update candidate application stage in localStorage to ASSESSMENT so candidate portal updates immediately
-      try {
-        const rawApps = localStorage.getItem("bh_admin_applications");
-        if (rawApps) {
-          const parsed = JSON.parse(rawApps);
-          if (Array.isArray(parsed)) {
-            const updated = parsed.map((a: any) => {
-              if (
-                a.id === selectedCandidate.id ||
-                (a.email && a.email.toLowerCase() === candidateEmail.toLowerCase())
-              ) {
-                return {
-                  ...a,
-                  stage: "ASSESSMENT",
-                  round1Assigned: true,
-                  round1Link: secureLink,
-                  score: Math.max(a.score || 0, 75),
-                };
-              }
-              return a;
-            });
-            localStorage.setItem("bh_admin_applications", JSON.stringify(updated));
-          }
-        }
-
-        const draftKey = `bh_draft_${selectedCandidate.id}`;
-        const rawDraft = localStorage.getItem(draftKey);
-        if (rawDraft) {
-          const parsedDraft = JSON.parse(rawDraft);
-          parsedDraft.stage = "ASSESSMENT";
-          localStorage.setItem(draftKey, JSON.stringify(parsedDraft));
-        }
-
-        window.dispatchEvent(new Event("storage"));
-        window.dispatchEvent(new CustomEvent("bh_application_updated", { detail: { stage: "ASSESSMENT", candidateEmail } }));
-      } catch (err) {
-        console.warn("Could not sync candidate stage:", err);
-      }
-
-      setStatusNotice(`✉️ Secure test link emailed successfully to ${candidateEmail}!`);
-    } catch (e) {
-      setStatusNotice(`Notice: Test link email queued for ${candidateEmail}`);
+      setStatusNotice(`Assessment link sent to ${candidateEmail}.`);
+    } catch (error) {
+      setStatusNotice(error instanceof Error ? error.message : "Could not send the assessment link.");
     } finally {
       setIsSendingEmail(false);
       setTimeout(() => setStatusNotice(""), 4500);
@@ -2713,10 +2687,10 @@ SESSION DETAILS:
                       )}
                     </div>
 
-                    <p className="text-xs text-ink-muted leading-relaxed max-w-2xl">
+                    <p className="text-xs text-ink-muted">
                       {currentRound.hrReviewStatus === "APPROVED"
-                        ? `This technical assessment was verified by HR on ${currentRound.approvedAt || "today"}. The secure examination link has been generated and is ready for manual or automatic candidate dispatch.`
-                        : `Please review the ${totalQuestions} generated questions below across all pages (5 per page). You can directly edit the questions, options, point distribution, or designated correct answers. When ready, click Approve to generate the secure candidate test link.`}
+                        ? "Question set saved for the selected candidate."
+                        : "Review the questions and answers before approval."}
                     </p>
                   </div>
 
@@ -2732,11 +2706,12 @@ SESSION DETAILS:
                     ) : (
                       <Button
                         variant="primary"
-                        onClick={() => handleApproveRound(currentRound.id)}
+                        onClick={() => void handleApproveRound(currentRound.id)}
+                        disabled={isApprovingRound}
                         className="text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white flex items-center gap-1.5 shadow-sm"
                       >
                         <Check size={14} />
-                        <span>✓ Approve Question Set & Generate Secure Test Link</span>
+                        <span>{isApprovingRound ? "Saving..." : "Approve and save questions"}</span>
                       </Button>
                     )}
                   </div>
@@ -2750,11 +2725,11 @@ SESSION DETAILS:
                         <div className="flex items-center gap-2">
                           <Shield size={16} className="text-emerald-600" />
                           <span className="text-xs font-bold text-ink">
-                            Candidate Secure Assessment Test Link (Round 1 Proctored)
+                            Candidate assessment link
                           </span>
                         </div>
                         <span className="text-[10px] font-semibold text-emerald-800 bg-emerald-100/80 px-2 py-0.5 rounded-md">
-                          Token Valid for 48 Hours
+                          Round 1
                         </span>
                       </div>
 
@@ -2762,20 +2737,13 @@ SESSION DETAILS:
                         <input
                           type="text"
                           readOnly
-                          value={
-                            currentRound.secureTestLink ||
-                            `${typeof window !== "undefined" ? window.location.origin : "http://localhost:5173"}/${tenant.slug}/assessment/r1-${selectedCandidate.id || "c1"}`
-                          }
+                          value={currentRound.secureTestLink || ""}
                           className="flex-1 rounded-lg border border-line bg-canvas/70 px-3 py-1.5 text-xs font-mono text-ink select-all focus:outline-none"
                         />
                         <Button
                           variant="ghost"
-                          onClick={() =>
-                            handleCopySecureLink(
-                              currentRound.secureTestLink ||
-                                `${window.location.origin}/${tenant.slug}/assessment/r1-${selectedCandidate.id || "c1"}`
-                            )
-                          }
+                          onClick={() => currentRound.secureTestLink && handleCopySecureLink(currentRound.secureTestLink)}
+                          disabled={!currentRound.secureTestLink}
                           className="text-xs font-bold text-emerald-700 hover:bg-emerald-50 border border-emerald-300 flex items-center gap-1 shrink-0"
                         >
                           <Copy size={13} />
@@ -2789,7 +2757,7 @@ SESSION DETAILS:
                         <div className="flex items-center gap-2">
                           <Calendar size={15} className="text-brand" />
                           <span className="text-xs font-bold text-ink">
-                            Round 1 Schedule Slot & Candidate Dispatch Controls
+                            Schedule and send
                           </span>
                         </div>
                         <span className="text-[11px] text-ink-muted">

@@ -66,7 +66,6 @@ export function AssessmentRunner({
   candidateEmail = "netopsysai@gmail.com",
   jobTitle = "Ai Ml",
   portMonitorOnline = false,
-  passThreshold,
 }: {
   attempt: AttemptDto;
   onDone: (result?: Round1SubmissionResult) => void;
@@ -76,7 +75,6 @@ export function AssessmentRunner({
   candidateEmail?: string;
   jobTitle?: string;
   portMonitorOnline?: boolean;
-  passThreshold?: number;
 }) {
   const tenant = useTenantCtx();
   const { t } = useTranslation();
@@ -509,11 +507,10 @@ export function AssessmentRunner({
         credentials: "include",
         headers: { "Content-Type": "application/json", "x-verity-csrf": "1" },
         body: JSON.stringify({
+          attemptId: attempt.id,
           answers,
           proctoringReports: violationReports,
           disqualified: isDisqualified,
-          questionsSnapshot: attempt.questions,
-          ...(typeof passThreshold === "number" ? { passThreshold } : {}),
         }),
       });
 
@@ -564,7 +561,7 @@ export function AssessmentRunner({
       finished.current = false;
       setSubmitting(false);
     }
-  }, [answers, attempt.questions, candidateId, flushAnswers, isDisqualified, onDone, passThreshold, proctor, proctoringLab, tenant.slug, violationReports]);
+  }, [answers, attempt.questions, candidateId, flushAnswers, isDisqualified, onDone, proctor, proctoringLab, tenant.slug, violationReports]);
 
   const finishRef = useRef(finish);
   finishRef.current = finish;

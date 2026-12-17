@@ -372,7 +372,7 @@ export function InterviewsPage() {
         id: "round-1",
         sequence: 1,
         totalRounds: 3,
-        title: "Round 1: Technical & Architecture Practical Assignment",
+        title: "Round 1: Technical Assessment",
         subtitle: "In-Portal Assignment + System Architecture Defense",
         type: "ASSIGNMENT_DEFENSE",
         durationMinutes: 60,
@@ -394,7 +394,7 @@ export function InterviewsPage() {
         id: "round-2",
         sequence: 2,
         totalRounds: 3,
-        title: "Round 2: Technical & Practical Assessment",
+        title: "Round 2: Technical Assessment",
         subtitle: "In-Portal Timed Practical Assessment",
         type: "ASSIGNMENT_DEFENSE",
         durationMinutes: 45,
@@ -405,8 +405,7 @@ export function InterviewsPage() {
         jobTitle: jobRole,
         panelists: "Chandra S. (VP of Engineering)",
         formatBadge: "In-Portal Assessment",
-        description:
-          "Complete your Round 2 technical evaluation questions and proctored assessment, evaluated by AI and engineering panel.",
+        description: "Complete the timed, proctored assessment.",
       });
     }
 
@@ -415,7 +414,7 @@ export function InterviewsPage() {
         id: "round-3",
         sequence: 3,
         totalRounds: 3,
-        title: "Round 3: Leadership, Product Strategy & Culture Alignment",
+        title: "Round 3: Leadership Interview",
         subtitle: "Leadership Scenario Challenge + Executive Panel",
         type: "LEADERSHIP_SCENARIO",
         durationMinutes: 45,
@@ -426,8 +425,7 @@ export function InterviewsPage() {
         jobTitle: jobRole,
         panelists: "Tanuja HR (Head of Talent) · Ananya R. (Director of Product)",
         formatBadge: "Executive & Culture Alignment",
-        description:
-          "Solve a crisis incident scenario, discuss product engineering vision, and align on leadership principles.",
+        description: "Discuss a leadership scenario and product strategy.",
       });
     }
 
@@ -493,65 +491,11 @@ export function InterviewsPage() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="text-[30px] font-bold text-ink">Interviews</h1>
-            <p className="text-sm text-ink-muted mt-0.5">
-              Select your interview slot and join the video call.
-            </p>
-          </div>
-          <div className="flex items-center gap-2">
-            <span className="rounded-full bg-blue-50 border border-blue-200 px-3 py-1 text-xs font-bold text-blue-800">
-              Video Call
-            </span>
           </div>
         </div>
       </div>
 
-      {/* Progress Track for Booked Rounds */}
-      <div className="card p-4 rounded-2xl bg-canvas border border-line flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <span className="flex h-8 w-8 items-center justify-center rounded-full bg-brand text-white font-bold text-sm">
-            {rounds.length}
-          </span>
-          <div>
-            <p className="text-sm font-bold text-ink">Scheduled Evaluation Track</p>
-            <p className="text-xs text-ink-muted">Confirmed rounds scheduled for your application.</p>
-          </div>
-        </div>
-        <div className="flex items-center gap-2 text-xs">
-          {rounds.map((r) => {
-            const isCompleted = r.status === "COMPLETED";
-            const isScheduled = r.status === "SCHEDULED";
-            return (
-              <span
-                key={r.id}
-                className={clsx(
-                  "px-2.5 py-1 rounded-full font-semibold border flex items-center gap-1",
-                  isCompleted
-                    ? "bg-emerald-50 text-emerald-800 border-emerald-200"
-                    : isScheduled
-                    ? "bg-blue-50 text-blue-800 border-blue-200"
-                    : "bg-brand-soft text-brand border-brand/20"
-                )}
-              >
-                {isCompleted && <Check size={12} />}
-                Round {r.sequence} {isCompleted ? "Passed" : isScheduled ? "Booked" : "Active"}
-              </span>
-            );
-          })}
-        </div>
-      </div>
-
-      {rounds.length === 0 ? (
-        <div className="card p-8 rounded-2xl bg-canvas border border-line text-center max-w-lg mx-auto space-y-3">
-          <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-brand-soft text-brand mx-auto">
-            <Calendar size={24} />
-          </span>
-          <h3 className="font-bold text-base text-ink">Interview Rounds Pending</h3>
-          <p className="text-xs text-ink-muted leading-relaxed">
-            HR has not assigned Round 1 yet. Once your application screening is completed and HR assigns Round 1, your Practical Assessment will appear here and an assessment link will be emailed to you.
-          </p>
-        </div>
-      ) : (
-        <ul className="flex max-w-[960px] flex-col gap-4 list-none p-0 m-0">
+      <ul className="flex max-w-[960px] flex-col gap-4 list-none p-0 m-0">
           {rounds.map((r) => {
             const sub = storedSubmissions[`${appId}_${r.id}`] || storedSubmissions[r.id];
             const hasScore = typeof sub?.evaluation?.score === "number";
@@ -795,8 +739,7 @@ export function InterviewsPage() {
               </li>
             );
           })}
-        </ul>
-      )}
+      </ul>
     </>
   );
 }

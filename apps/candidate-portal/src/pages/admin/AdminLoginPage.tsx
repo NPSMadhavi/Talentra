@@ -1,10 +1,12 @@
 import { useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAdminPasswordLogin, useRequestAdminPasswordReset } from "@/api/hooks";
+import type { AdminCompanyChoice } from "@verity/shared";
 import { TalentraLogo } from "@/components/layout/BrandMark";
 import { Button } from "@/components/ui/Button";
 import { InlineError, Notice } from "@/components/ui/feedback";
 import { Field, Input } from "@/components/ui/form";
+import { ApiError } from "@/lib/api";
 
 function EyeToggleIcon({ open }: { open: boolean }) {
   if (open) {
@@ -24,43 +26,26 @@ function EyeToggleIcon({ open }: { open: boolean }) {
   );
 }
 
-const PREVIEW_NAV = [
-  { label: "Overview", active: true },
-  { label: "Candidates", badge: "9" },
-  { label: "Jobs", badge: "3" },
-  { label: "Assessments" },
-  { label: "Talentra Score" },
-  { label: "Interviews" },
-  { label: "Interview Slots" },
-  { label: "Offers" },
-  { label: "Onboarding" },
-  { label: "Team", badge: "2" },
-  { label: "My Profile" },
-];
-
-const PREVIEW_ROWS = [
-  { initials: "AV", name: "Asha Verma", email: "asha.v@example.com", role: "Senior Software Engineer", score: "95" },
-  { initials: "RM", name: "Rahul Menon", email: "rahul.m@example.com", role: "Senior Software Engineer", score: "92" },
-  { initials: "MI", name: "Meera Iyer", email: "meera.i@example.com", role: "Product Designer", score: "89" },
-  { initials: "KS", name: "Karan Shah", email: "karan.s@example.com", role: "Backend Engineer", score: "87" },
-];
-
 export function AdminLoginPage() {
   const navigate = useNavigate();
   const login = useAdminPasswordLogin();
   const reset = useRequestAdminPasswordReset();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [rememberMe, setRememberMe] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [forgotPassword, setForgotPassword] = useState(false);
   const [resetSent, setResetSent] = useState(false);
+  const [selectedCompanyId, setSelectedCompanyId] = useState("");
+  const companyChoices: AdminCompanyChoice[] =
+    login.error instanceof ApiError && login.error.code === "company_selection_required"
+      ? login.error.companies ?? []
+      : [];
 
   const handleLogin = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     // Common /admin login: company resolved from master DB by admin email.
     login.mutate(
-      { email, password },
+      { email, password, ...(selectedCompanyId ? { companyId: selectedCompanyId } : {}) },
       {
         onSuccess: () => {
           // All company admins land on the shared dashboard URL; tenant DB/branding is resolved server-side.
@@ -79,7 +64,6 @@ export function AdminLoginPage() {
     <div className="grid min-h-screen grid-cols-1 bg-white p-3 text-ink lg:grid-cols-[1.06fr_1fr] lg:p-4">
       {/* Left Blue Showcase Panel */}
       <aside className="relative hidden flex-col justify-start overflow-hidden rounded-[22px] bg-[linear-gradient(145deg,#1A73D9_0%,#0B55A8_55%,#07397A_100%)] p-10 text-white lg:flex lg:h-[calc(100vh-2rem)] xl:p-11">
-        {/* Subtle decorative rings */}
         <div
           className="pointer-events-none absolute -right-24 -top-24 h-[420px] w-[420px] rounded-full border border-white/10"
           aria-hidden="true"
@@ -90,118 +74,13 @@ export function AdminLoginPage() {
         />
 
         <div className="relative z-10 max-w-[360px]">
+          <TalentraLogo height={26} />
           <h2 className="font-display text-[36px] font-bold leading-[1.12] tracking-[-0.02em] text-white xl:text-[40px]">
-            Every hire, one command center
+            One place for your hiring team
           </h2>
           <p className="mt-3 max-w-[330px] text-[13.5px] leading-[1.55] text-white/85">
-            Screening, assessments, interviews and offers — reviewed and decided in one place.
+            Sign in to manage your company’s hiring workflow.
           </p>
-        </div>
-
-        {/* Tilted Tablet Device Mockup */}
-        <div
-          className="relative z-10 -mt-1 ml-[24%] -mr-36 origin-top-left rotate-[13deg] scale-[1.12] select-none"
-          aria-hidden="true"
-        >
-          <div className="rounded-[24px] border-[9px] border-[#0A1324] bg-[#F6F8FB] shadow-[0_32px_80px_rgba(6,24,56,0.45)] overflow-hidden">
-            <div className="flex min-h-[440px] text-slate-900">
-              {/* Mockup Sidebar */}
-              <div className="w-40 shrink-0 border-r border-slate-200 bg-white px-2.5 py-3.5">
-                <div className="px-1.5 pb-2.5">
-                  <TalentraLogo height={18} />
-                  <div className="mt-1 text-[7.5px] font-bold uppercase tracking-wider text-slate-400">
-                    Admin Command Center
-                  </div>
-                </div>
-                <div className="space-y-0.5">
-                  {PREVIEW_NAV.map((item) => (
-                    <div
-                      key={item.label}
-                      className={`flex items-center justify-between rounded-lg px-2 py-1 text-[9.5px] font-medium ${
-                        item.active ? "bg-[#007EA7] text-white" : "text-slate-600"
-                      }`}
-                    >
-                      <span>{item.label}</span>
-                      {item.badge && (
-                        <span
-                          className={`rounded-full px-1.5 text-[8px] font-semibold ${
-                            item.active ? "bg-white/20 text-white" : "bg-sky-50 text-[#007EA7]"
-                          }`}
-                        >
-                          {item.badge}
-                        </span>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {/* Mockup Main Content */}
-              <div className="flex-1 p-3.5 space-y-3">
-                <div className="flex items-center justify-between rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[9.5px] text-slate-400">
-                  <span>Search candidates, emails or jobs...</span>
-                  <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[7.5px] font-semibold text-slate-500">Ctrl K</span>
-                </div>
-
-                <div className="text-[16px] font-bold tracking-tight text-[#0B1B48]">Hiring overview</div>
-
-                <div className="grid grid-cols-3 gap-2">
-                  <div className="rounded-xl border border-slate-200 bg-white p-2.5">
-                    <div className="text-[7.5px] font-bold uppercase tracking-wider text-slate-400">Total Applications</div>
-                    <div className="mt-1 flex items-end justify-between">
-                      <span className="text-[16px] font-extrabold leading-none text-[#0B1B48]">9</span>
-                      <svg viewBox="0 0 40 12" className="h-3 w-9 text-[#007EA7]" fill="none" stroke="currentColor" strokeWidth="1.5">
-                        <polyline points="0,10 12,8 24,9 40,2" />
-                      </svg>
-                    </div>
-                    <div className="mt-1.5 flex items-center gap-1 text-[7.5px] text-slate-400">
-                      <span className="rounded bg-emerald-50 px-1 py-0.5 font-bold text-emerald-700">Live</span>
-                      <span>1 offered or hired</span>
-                    </div>
-                  </div>
-                  <div className="rounded-xl border border-slate-200 bg-white p-2.5">
-                    <div className="text-[7.5px] font-bold uppercase tracking-wider text-slate-400">In Active Review</div>
-                    <div className="mt-1 text-[16px] font-extrabold leading-none text-[#0B1B48]">1</div>
-                    <div className="mt-1.5 text-[7.5px] text-slate-400">1 scoring below 70 threshold</div>
-                  </div>
-                  <div className="rounded-xl border border-slate-200 bg-white p-2.5">
-                    <div className="text-[7.5px] font-bold uppercase tracking-wider text-slate-400">Active Job Listings</div>
-                    <div className="mt-1 text-[16px] font-extrabold leading-none text-[#0B1B48]">3</div>
-                    <div className="mt-1.5 text-[7.5px] text-slate-400">3 total requisitions</div>
-                  </div>
-                </div>
-
-                <div className="rounded-xl border border-slate-200 bg-white p-2.5">
-                  <div className="text-[10.5px] font-bold text-[#0B1B48]">Recent candidates</div>
-                  <div className="text-[8px] text-slate-400 mb-1.5">Automated screening against job requirements</div>
-                  <div className="flex items-center justify-between border-b border-slate-100 pb-1 text-[7px] font-bold uppercase tracking-wider text-slate-400">
-                    <span>Candidate</span>
-                    <span>Role</span>
-                    <span>AI Score</span>
-                  </div>
-                  <div className="divide-y divide-slate-100">
-                    {PREVIEW_ROWS.map((row) => (
-                      <div key={row.email} className="flex items-center justify-between py-1.5 text-[9.5px]">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-[#0B1B48] text-[8px] font-bold text-white">
-                            {row.initials}
-                          </span>
-                          <div className="min-w-0">
-                            <div className="truncate font-semibold text-slate-800">{row.name}</div>
-                            <div className="truncate text-[7.5px] text-slate-400">{row.email}</div>
-                          </div>
-                        </div>
-                        <span className="hidden xl:inline text-[8.5px] text-slate-600">{row.role}</span>
-                        <span className="rounded-full bg-emerald-50 px-1.5 py-0.5 text-[8.5px] font-bold text-emerald-700">
-                          {row.score}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
         </div>
       </aside>
 
@@ -237,7 +116,11 @@ export function AdminLoginPage() {
                     autoComplete="email"
                     placeholder="name@company.com"
                     value={email}
-                    onChange={(event) => setEmail(event.target.value)}
+                    onChange={(event) => {
+                      setEmail(event.target.value);
+                      setSelectedCompanyId("");
+                      login.reset();
+                    }}
                     className="!min-h-[48px] h-[48px] rounded-[10px] border-[#E2E8F0] text-[15px]"
                     required
                   />
@@ -277,7 +160,11 @@ export function AdminLoginPage() {
                   autoComplete="username"
                   placeholder="name@company.com"
                   value={email}
-                  onChange={(event) => setEmail(event.target.value)}
+                  onChange={(event) => {
+                    setEmail(event.target.value);
+                    setSelectedCompanyId("");
+                    login.reset();
+                  }}
                   className="!min-h-[48px] h-[48px] rounded-[10px] border-[#E2E8F0] text-[15px]"
                   required
                 />
@@ -291,7 +178,11 @@ export function AdminLoginPage() {
                     autoComplete="current-password"
                     placeholder="Enter your password"
                     value={password}
-                    onChange={(event) => setPassword(event.target.value)}
+                    onChange={(event) => {
+                      setPassword(event.target.value);
+                      setSelectedCompanyId("");
+                      login.reset();
+                    }}
                     className="!min-h-[48px] h-[48px] rounded-[10px] border-[#E2E8F0] pr-11 text-[15px]"
                     required
                   />
@@ -306,16 +197,30 @@ export function AdminLoginPage() {
                 </div>
               </Field>
 
-              <div className="flex items-center justify-between pt-0.5 text-[13px]">
-                <label className="inline-flex cursor-pointer items-center gap-2 text-[#475569]">
-                  <input
-                    type="checkbox"
-                    checked={rememberMe}
-                    onChange={(e) => setRememberMe(e.target.checked)}
-                    className="h-4 w-4 rounded-[4px] border-slate-300 text-[#0082C8] focus:ring-[#0082C8]"
-                  />
-                  <span>Remember</span>
-                </label>
+              {companyChoices.length > 0 && (
+                <Field label={<span className="text-[13px] font-semibold text-[#334155]">Company</span>} htmlFor="admin-company">
+                  <select
+                    id="admin-company"
+                    value={selectedCompanyId}
+                    onChange={(event) => setSelectedCompanyId(event.target.value)}
+                    required
+                    className="h-[48px] w-full rounded-[10px] border border-[#E2E8F0] bg-white px-3 text-[15px] text-ink focus:border-[#0082C8] focus:outline-none"
+                  >
+                    <option value="">Select a company</option>
+                    {companyChoices.map((company) => (
+                      <option key={company.id} value={company.id}>{company.name}</option>
+                    ))}
+                  </select>
+                </Field>
+              )}
+
+              {login.error instanceof ApiError && login.error.code === "company_selection_required" ? (
+                <Notice tone="info">Select your company to continue.</Notice>
+              ) : (
+                <InlineError error={login.error} />
+              )}
+
+              <div className="flex justify-end pt-0.5 text-[13px]">
                 <button
                   type="button"
                   className="font-semibold text-[#0082C8] hover:underline"
@@ -328,11 +233,11 @@ export function AdminLoginPage() {
                 </button>
               </div>
 
-              <InlineError error={login.error} />
               <Button
                 type="submit"
                 block
                 loading={login.isPending}
+                disabled={companyChoices.length > 0 && !selectedCompanyId}
                 className="mt-1 h-[48px] min-h-[48px] rounded-[10px] bg-[#0B1B48] text-[15px] font-semibold text-white shadow-sm hover:bg-[#132968]"
               >
                 Sign in

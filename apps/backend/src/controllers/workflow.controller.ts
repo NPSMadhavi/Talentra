@@ -143,7 +143,15 @@ export const configureRound1 = ah(async (req, res) => {
     include: { user: true, job: true },
   });
   if (!app) throw notFound("application");
-
+  if (!Array.isArray(questions) || questions.length === 0) {
+    throw new HttpError(400, "no_questions", "Select at least one assessment question.");
+  }
+  const activeInvite = await prisma.assessmentInvite.findFirst({
+    where: { applicationId: app.id, roundNumber: 1, status: "IN_PROGRESS" },
+  });
+  if (activeInvite) {
+    throw new HttpError(409, "assessment_in_progress", "The current assessment must be reviewed before it can be replaced.");
+  }
   const template = await prisma.assessmentTemplate.create({
     data: {
       tenantId: tenant.id,
@@ -181,6 +189,10 @@ export const configureRound1 = ah(async (req, res) => {
       hrReviewStatus: "PENDING",
     },
     include: { template: { include: { questions: true } } },
+  });
+  await prisma.assessmentInvite.updateMany({
+    where: { applicationId: app.id, roundNumber: 1, status: "INVITED", id: { not: invite.id } },
+    data: { status: "EXPIRED" },
   });
 
   await prisma.application.update({
@@ -280,14 +292,16 @@ export const submitRound1 = ah(async (req, res) => {
   const { appId } = req.params;
   const {
     answers = {},
+    attemptId: submittedAttemptId,
     proctoringReports = [],
     disqualified = false,
-    questionsSnapshot = [],
-    passThreshold,
   } = req.body || {};
 
   if (!answers || typeof answers !== "object" || Array.isArray(answers)) {
     throw new HttpError(400, "invalid_answers", "Assessment answers payload must be an object.");
+  }
+  if (typeof submittedAttemptId !== "string" || !submittedAttemptId) {
+    throw new HttpError(400, "invalid_attempt", "Assessment attempt ID is required.");
   }
 
   const app = await prisma.application.findFirst({
@@ -296,108 +310,23 @@ export const submitRound1 = ah(async (req, res) => {
   });
   if (!app) throw notFound("application");
 
-  let invite = await prisma.assessmentInvite.findFirst({
-    where: { applicationId: app.id, roundNumber: 1 },
-    orderBy: { createdAt: "desc" },
+  const invite = await prisma.assessmentInvite.findFirst({
+    where: {
+      applicationId: app.id,
+      roundNumber: 1,
+      attempt: { is: { id: submittedAttemptId } },
+    },
     include: { template: { include: { questions: { orderBy: { order: "asc" } } } }, attempt: true },
   });
 
-  const snapshotList = Array.isArray(questionsSnapshot) ? questionsSnapshot : [];
-
-  // Ensure DB invite + template exists even if candidate started from a local/fallback studio config
-  if (!invite) {
-    if (snapshotList.length === 0) {
-      throw new HttpError(400, "no_questions", "No Round 1 assessment questions were found to grade.");
-    }
-    const template = await prisma.assessmentTemplate.create({
-      data: {
-        tenantId: tenant.id,
-        title: `Round 1: ${app.job.title} Technical Assessment`,
-        description: "Proctored technical assessment.",
-        durationMinutes: 45,
-        proctored: true,
-        topics: [app.job.title],
-        questions: {
-          create: snapshotList.map((q: any, idx: number) => ({
-            order: idx + 1,
-            type: q.type === "TEXT" ? "TEXT" : "SINGLE_CHOICE",
-            prompt: String(q.prompt || `Question ${idx + 1}`),
-            options: Array.isArray(q.options) ? q.options.map(String) : [],
-            correct: Array.isArray(q.correct) && q.correct.length > 0
-              ? q.correct.map(Number)
-              : [typeof q.correctOptionIndex === "number" ? q.correctOptionIndex : 0],
-            points: Number(q.points) || 20,
-          })),
-        },
-      },
-      include: { questions: true },
-    });
-
-    invite = await prisma.assessmentInvite.create({
-      data: {
-        applicationId: app.id,
-        templateId: template.id,
-        roundNumber: 1,
-        dueAt: new Date(Date.now() + 24 * 3600 * 1000),
-        status: "IN_PROGRESS",
-      },
-      include: { template: { include: { questions: { orderBy: { order: "asc" } } } }, attempt: true },
-    });
-  } else if (snapshotList.length > 0) {
-    // Sync DB template questions if the candidate answered a studio/AI question set that differs from the initial template
-    const existingById = new Map(invite.template.questions.map((q) => [q.id, q]));
-    const existingByPrompt = new Map(
-      invite.template.questions.map((q) => [q.prompt.trim().toLowerCase(), q]),
-    );
-    const needsSync =
-      snapshotList.length !== invite.template.questions.length ||
-      snapshotList.some((sq: any, idx: number) => {
-        const dbQ = invite!.template.questions[idx];
-        return !dbQ || (sq.id && dbQ.id !== sq.id);
-      });
-
-    if (needsSync) {
-      const normalizedCreate = snapshotList.map((sq: any, idx: number) => {
-        const matched =
-          (sq.id ? existingById.get(String(sq.id)) : undefined) ??
-          existingByPrompt.get(String(sq.prompt || "").trim().toLowerCase());
-        const resolvedCorrect =
-          Array.isArray(sq.correct) && sq.correct.length > 0
-            ? sq.correct.map(Number)
-            : typeof sq.correctOptionIndex === "number"
-              ? [sq.correctOptionIndex]
-              : matched?.correct?.length
-                ? matched.correct
-                : [0];
-        return {
-          order: idx + 1,
-          type: (sq.type === "TEXT" ? "TEXT" : "SINGLE_CHOICE") as "TEXT" | "SINGLE_CHOICE",
-          prompt: String(sq.prompt || matched?.prompt || `Question ${idx + 1}`),
-          options: Array.isArray(sq.options) ? sq.options.map(String) : matched?.options || [],
-          correct: resolvedCorrect,
-          points: Number(sq.points) || matched?.points || 20,
-        };
-      });
-
-      await prisma.$transaction([
-        prisma.assessmentQuestion.deleteMany({ where: { templateId: invite.templateId } }),
-        prisma.assessmentQuestion.createMany({
-          data: normalizedCreate.map((q) => ({ ...q, templateId: invite!.templateId })),
-        }),
-      ]);
-
-      invite = await prisma.assessmentInvite.findUniqueOrThrow({
-        where: { id: invite.id },
-        include: { template: { include: { questions: { orderBy: { order: "asc" } } } }, attempt: true },
-      });
-    }
+  if (!invite) throw new HttpError(400, "no_assessment", "No Round 1 assessment was assigned.");
+  if (!invite.attempt) throw new HttpError(409, "attempt_not_started", "The assessment attempt was not started.");
+  if (invite.template.questions.length === 0) {
+    throw new HttpError(400, "no_questions", "No Round 1 assessment questions were found to grade.");
   }
 
   // Grade responses accurately & build per-question review breakdown
   const dbQuestions = invite.template.questions;
-  if (dbQuestions.length === 0) {
-    throw new HttpError(400, "no_questions", "No Round 1 assessment questions were found to grade.");
-  }
   let totalPoints = 0;
   let earnedPoints = 0;
   let answeredCount = 0;
@@ -407,8 +336,7 @@ export const submitRound1 = ah(async (req, res) => {
   const questionReviews = dbQuestions.map((q, idx) => {
     const pts = q.points || 1;
     totalPoints += pts;
-    const snapQ = Array.isArray(questionsSnapshot) ? questionsSnapshot[idx] : undefined;
-    const ans = answers[q.id] ?? (snapQ?.id ? answers[snapQ.id] : undefined);
+    const ans = answers[q.id];
 
     let isAnswered = false;
     let isCorrect = false;
@@ -504,8 +432,7 @@ export const submitRound1 = ah(async (req, res) => {
 
   try {
     const qaLines = dbQuestions.map((q, idx) => {
-      const snapQ = Array.isArray(questionsSnapshot) ? questionsSnapshot[idx] : undefined;
-      const ans = answers[q.id] ?? (snapQ?.id ? answers[snapQ.id] : undefined);
+      const ans = answers[q.id];
       const ansText = Array.isArray(ans) ? ans.map((i: number) => q.options[i] ?? i).join(", ") : String(ans || "No answer");
       return `${idx + 1}. ${q.prompt}\n   Candidate Answer: ${ansText}`;
     }).join("\n");
@@ -529,32 +456,16 @@ export const submitRound1 = ah(async (req, res) => {
   } catch {}
 
   const now = new Date();
-  let attemptId = invite.attempt?.id;
-
-  if (attemptId) {
-    await prisma.assessmentAttempt.update({
-      where: { id: attemptId },
-      data: {
-        answers: answers as Prisma.InputJsonValue,
-        autoScore,
-        round1Report: round1Report as Prisma.InputJsonValue,
-        submittedAt: now,
-      },
-    });
-  } else {
-    const createdAttempt = await prisma.assessmentAttempt.create({
-      data: {
-        inviteId: invite.id,
-        startedAt: now,
-        deadlineAt: new Date(now.getTime() + invite.template.durationMinutes * 60_000),
-        submittedAt: now,
-        answers: answers as Prisma.InputJsonValue,
-        autoScore,
-        round1Report: round1Report as Prisma.InputJsonValue,
-      },
-    });
-    attemptId = createdAttempt.id;
-  }
+  const attemptId = invite.attempt.id;
+  await prisma.assessmentAttempt.update({
+    where: { id: attemptId },
+    data: {
+      answers: answers as Prisma.InputJsonValue,
+      autoScore,
+      round1Report: round1Report as Prisma.InputJsonValue,
+      submittedAt: now,
+    },
+  });
 
   // Persist proctoring events to PostgreSQL as reviewable evidence
   if (Array.isArray(proctoringReports) && proctoringReports.length > 0 && attemptId) {
@@ -568,11 +479,7 @@ export const submitRound1 = ah(async (req, res) => {
     });
   }
 
-  const parsedThreshold = Number(passThreshold);
-  const requiredScore =
-    Number.isFinite(parsedThreshold) && parsedThreshold >= 0 && parsedThreshold <= 100
-      ? parsedThreshold
-      : (tenant.eligibilityThreshold ?? 70);
+  const requiredScore = tenant.eligibilityThreshold ?? 70;
   const passedRound1 = !disqualified && autoScore >= requiredScore;
   const nextStage = passedRound1 ? "INTERVIEW" : "IN_REVIEW";
   const holdReason = passedRound1

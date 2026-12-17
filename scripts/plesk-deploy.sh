@@ -39,3 +39,4 @@ do
 done
 
 npm run db:deploy
+npm run db:master:sync-admins --workspace=@verity/backend

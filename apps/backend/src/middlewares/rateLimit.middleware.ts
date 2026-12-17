@@ -6,7 +6,7 @@ export const apiLimiter = rateLimit({ windowMs: minutes(15), limit: 1500, standa
 export const emailCodeLimiter = rateLimit({ windowMs: minutes(15), limit: 10, standardHeaders: true, legacyHeaders: false });
 export const passwordLoginLimiter = rateLimit({
   windowMs: minutes(15),
-  limit: 200,
+  limit: 10,
   skipSuccessfulRequests: true,
   standardHeaders: true,
   legacyHeaders: false,

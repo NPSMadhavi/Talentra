@@ -11,7 +11,8 @@
     "typecheck": "tsc --noEmit",
     "tenant:create": "tsx --env-file=../../.env src/scripts/create-tenant.ts",
     "db:repair-urls": "tsx --env-file=../../.env src/scripts/repair-company-urls.ts",
-    "db:migrate:tenants": "tsx --env-file=../../.env src/scripts/migrate-tenants.ts"
+    "db:migrate:tenants": "tsx --env-file=../../.env src/scripts/migrate-tenants.ts",
+    "db:master:sync-admins": "tsx src/scripts/sync-admin-identities.ts"
   },
   "dependencies": {
     "@prisma/client": "6.19.3",

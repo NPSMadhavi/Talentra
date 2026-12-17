@@ -18,6 +18,8 @@ export function AdminResetPasswordPage() {
   const [showConfirmation, setShowConfirmation] = useState(false);
   const [localError, setLocalError] = useState("");
   const token = params.get("token") ?? "";
+  const companyId = params.get("companyId") ?? undefined;
+  const tenantSlug = window.location.pathname === "/admin/reset-password" ? undefined : tenant.slug;
   const returnTo = window.location.pathname === "/admin/reset-password" ? "/admin" : `/${tenant.slug}/admin`;
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
@@ -27,7 +29,7 @@ export function AdminResetPasswordPage() {
       return;
     }
     setLocalError("");
-    reset.mutate({ token, password }, { onSuccess: () => navigate(returnTo, { replace: true }) });
+    reset.mutate({ token, password, companyId, tenantSlug }, { onSuccess: () => navigate(returnTo, { replace: true }) });
   };
 
   return (

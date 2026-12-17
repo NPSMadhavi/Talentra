@@ -1,4 +1,4 @@
-import type { ApiErrorBody } from "@verity/shared";
+import type { AdminCompanyChoice, ApiErrorBody } from "@verity/shared";
 
 const BASE = (import.meta.env.VITE_API_BASE as string | undefined) ?? "/api";
 
@@ -7,6 +7,7 @@ export class ApiError extends Error {
     public status: number,
     public code: string,
     public fields?: Record<string, string[] | undefined>,
+    public companies?: AdminCompanyChoice[],
   ) {
     super(code);
   }
@@ -106,15 +107,26 @@ export async function api<T>(path: string, opts: Options = {}): Promise<T> {
   }
   if (res.status === 204) return undefined as T;
   const text = await res.text();
-  const data = text ? (JSON.parse(text) as unknown) : undefined;
+  let data: unknown;
+  if (text) {
+    try {
+      data = JSON.parse(text) as unknown;
+    } catch {
+      data = undefined;
+    }
+  }
   if (!res.ok) {
-    const err = (data as ApiErrorBody | undefined)?.error;
-    const code = err?.code ?? "generic";
+    const body = data && typeof data === "object" ? (data as Partial<ApiErrorBody>) : undefined;
+    const code = body?.error?.code ?? (res.status === 503 ? "service_unavailable" : "generic");
     if (res.status === 401 && !isLoginOrLogoutPath(path)) {
       notifyPortalAuthExpired(portal, code);
     }
-    throw new ApiError(res.status, code, err?.fields);
+    const companies = Array.isArray(body?.companies)
+      ? body.companies.filter((company) => company && typeof company.id === "string" && typeof company.name === "string" && typeof company.slug === "string")
+      : undefined;
+    throw new ApiError(res.status, code, body?.error?.fields, companies);
   }
+  if (text && data === undefined) throw new ApiError(res.status, "invalid_response");
   return data as T;
 }
 

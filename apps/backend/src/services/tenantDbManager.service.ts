@@ -91,46 +91,19 @@ export function isPlatformDefaultSlug(slug: string): boolean {
   return PLATFORM_DEFAULT_SLUGS.has(slug.trim().toLowerCase());
 }
 
-/**
- * Finds the active company in Master DB whose tenant database contains an active Admin
- * matching the given email (used for generic `/admin` login without a slug in the URL).
- */
-export async function resolveAdminCompanyByEmail(
-  rawEmail: string,
-): Promise<{ company: Company; db: PrismaClient } | null> {
+/** Finds only companies explicitly mapped to an administrator email in the Master DB. */
+export async function findAdminCompaniesByEmail(rawEmail: string): Promise<Company[]> {
   const email = rawEmail.trim().toLowerCase();
-  if (!email) return null;
-
-  const companies = await masterPrisma.company.findMany({
-    where: { status: { in: ["ACTIVE", "TRIAL"] } },
+  if (!email) return [];
+  return masterPrisma.company.findMany({
+    where: {
+      OR: [
+        { primaryAdminEmail: { equals: email, mode: "insensitive" } },
+        { adminAccounts: { some: { email } } },
+      ],
+    },
     orderBy: { createdAt: "asc" },
   });
-  if (companies.length === 0) return null;
-
-  // Check primaryAdminEmail matches first for instant O(1) resolution
-  const prioritized = [
-    ...companies.filter((c) => c.primaryAdminEmail?.toLowerCase() === email),
-    ...companies.filter((c) => c.primaryAdminEmail?.toLowerCase() !== email),
-  ];
-
-  for (const company of prioritized) {
-    try {
-      const { db } = await getTenantDb(company.id);
-      const match = await db.admin.findFirst({
-        where: {
-          isActive: true,
-          OR: [{ email }, { user: { email } }],
-        },
-        select: { id: true },
-      });
-      if (match) {
-        return { company, db };
-      }
-    } catch {
-      // Skip unreachable/uninitialized tenant DBs while searching
-    }
-  }
-  return null;
 }
 
 export function invalidateCompanyCache(slugOrId?: string) {
@@ -237,8 +210,7 @@ export async function assertCompanyActive(slugOrId: string): Promise<Company> {
   return company;
 }
 
-export async function getTenantDb(slugOrId: string): Promise<{ company: Company; db: PrismaClient }> {
-  const company = await assertCompanyActive(slugOrId);
+function getOrCreateTenantClient(company: Company): PrismaClient {
   let client = tenantClientPool.get(company.id);
   if (!client) {
     const dbUrl = resolveCompanyDbUrl(company);
@@ -248,7 +220,19 @@ export async function getTenantDb(slugOrId: string): Promise<{ company: Company;
     });
     tenantClientPool.set(company.id, client);
   }
-  return { company, db: client };
+  return client;
+}
+
+export async function getTenantDb(slugOrId: string): Promise<{ company: Company; db: PrismaClient }> {
+  const company = await assertCompanyActive(slugOrId);
+  return { company, db: getOrCreateTenantClient(company) };
+}
+
+/** Used only by password authentication to verify credentials before enforcing company status. */
+export async function getTenantDbForAuthentication(companyId: string): Promise<{ company: Company; db: PrismaClient }> {
+  const company = await masterPrisma.company.findUnique({ where: { id: companyId } });
+  if (!company) throw new HttpError(404, "company_not_found");
+  return { company, db: getOrCreateTenantClient(company) };
 }
 
 export async function getCompanyPrisma(slugOrId: string): Promise<{ company: Company; db: CompanyPrismaClient }> {
@@ -353,8 +337,8 @@ export async function checkCompanyDbHealth(companyId: string): Promise<{ ok: boo
     const { db } = await getTenantDb(companyId);
     await db.$queryRawUnsafe("SELECT 1");
     return { ok: true, latencyMs: Date.now() - start };
-  } catch (err: any) {
-    return { ok: false, latencyMs: Date.now() - start, error: err?.message || "DB connection failed" };
+  } catch {
+    return { ok: false, latencyMs: Date.now() - start, error: "Database connection failed." };
   }
 }
 
@@ -394,13 +378,11 @@ export async function provisionCompanyDatabase(input: {
       await pgAdmin.$executeRawUnsafe(`CREATE DATABASE "${dbName}"`);
     }
   } catch (err: any) {
-    logger.error({ err, dbName, slug: cleanSlug }, "Failed to create company PostgreSQL database");
+    logger.error({ errorCode: err?.code || "database_create_failed" }, "Failed to create company PostgreSQL database");
     throw new HttpError(
       500,
       "db_create_failed",
-      err?.message?.includes("permission denied")
-        ? `PostgreSQL user lacks CREATEDB permission to create "${dbName}". Grant CREATEDB or create the DB manually.`
-        : `Failed to create database "${dbName}": ${err?.message || "Unknown PostgreSQL error"}`,
+      "Company database provisioning failed. Check the deployment database permissions.",
     );
   } finally {
     await pgAdmin.$disconnect();
@@ -410,12 +392,8 @@ export async function provisionCompanyDatabase(input: {
   try {
     await migrateTenantDatabase(companyDbUrl, false);
   } catch (err: any) {
-    logger.error({ err, dbName }, "Failed to push Prisma schema to new company database");
-    throw new HttpError(
-      500,
-      "schema_push_failed",
-      `Created DB "${dbName}" but schema push failed: ${err?.stderr || err?.message || "Unknown error"}`,
-    );
+    logger.error({ errorCode: err?.code || "schema_push_failed" }, "Failed to push new company database schema");
+    throw new HttpError(500, "schema_push_failed", "Company database provisioning failed during schema setup.");
   }
 
   // 3. Seed the Tenant, primary Admin User, PasswordCredential & Admin record inside the isolated Company DB
@@ -479,18 +457,25 @@ export async function provisionCompanyDatabase(input: {
   }
 
   // 4. Register company in Main Control Plane DB with encrypted databaseUrl
-  const company = await masterPrisma.company.create({
-    data: {
-      name: input.name.trim(),
-      slug: cleanSlug,
-      status: input.status === "TRIAL" ? "TRIAL" : "ACTIVE",
-      dbName,
-      databaseUrl: encryptDbUrl(companyDbUrl),
-      primaryAdminEmail: input.primaryAdminEmail.trim().toLowerCase(),
-      plan: input.plan || "ENTERPRISE",
-      maxAdmins: input.maxAdmins ?? 25,
-      maxJobs: input.maxJobs ?? 100,
-    },
+  const primaryAdminEmail = input.primaryAdminEmail.trim().toLowerCase();
+  const company = await masterPrisma.$transaction(async (tx) => {
+    const createdCompany = await tx.company.create({
+      data: {
+        name: input.name.trim(),
+        slug: cleanSlug,
+        status: input.status === "TRIAL" ? "TRIAL" : "ACTIVE",
+        dbName,
+        databaseUrl: encryptDbUrl(companyDbUrl),
+        primaryAdminEmail,
+        plan: input.plan || "ENTERPRISE",
+        maxAdmins: input.maxAdmins ?? 25,
+        maxJobs: input.maxJobs ?? 100,
+      },
+    });
+    await tx.companyAdminIdentity.create({
+      data: { companyId: createdCompany.id, email: primaryAdminEmail },
+    });
+    return createdCompany;
   });
 
   logger.info({ companyId: company.id, slug: cleanSlug, dbName }, "Provisioned isolated company database");

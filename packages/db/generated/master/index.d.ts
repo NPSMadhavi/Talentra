@@ -15,17 +15,22 @@ export type PrismaPromise<T> = $Public.PrismaPromise<T>
 
 /**
  * Model SuperAdmin
- * 
+ *
  */
 export type SuperAdmin = $Result.DefaultSelection<Prisma.$SuperAdminPayload>
 /**
  * Model Company
- * 
+ *
  */
 export type Company = $Result.DefaultSelection<Prisma.$CompanyPayload>
 /**
+ * Model CompanyAdminIdentity
+ *
+ */
+export type CompanyAdminIdentity = $Result.DefaultSelection<Prisma.$CompanyAdminIdentityPayload>
+/**
  * Model SuperAdminAuditLog
- * 
+ *
  */
 export type SuperAdminAuditLog = $Result.DefaultSelection<Prisma.$SuperAdminAuditLogPayload>
 
@@ -154,7 +159,7 @@ export class PrismaClient<
    *   prisma.user.create({ data: { name: 'Alice' } }),
    * ])
    * ```
-   * 
+   *
    * Read more in our [docs](https://www.prisma.io/docs/concepts/components/prisma-client/transactions).
    */
   $transaction<P extends Prisma.PrismaPromise<any>[]>(arg: [...P], options?: { isolationLevel?: Prisma.TransactionIsolationLevel }): $Utils.JsPromise<runtime.Types.Utils.UnwrapTuple<P>>
@@ -185,6 +190,16 @@ export class PrismaClient<
     * ```
     */
   get company(): Prisma.CompanyDelegate<ExtArgs, ClientOptions>;
+
+  /**
+   * `prisma.companyAdminIdentity`: Exposes CRUD operations for the **CompanyAdminIdentity** model.
+    * Example usage:
+    * ```ts
+    * // Fetch zero or more CompanyAdminIdentities
+    * const companyAdminIdentities = await prisma.companyAdminIdentity.findMany()
+    * ```
+    */
+  get companyAdminIdentity(): Prisma.CompanyAdminIdentityDelegate<ExtArgs, ClientOptions>;
 
   /**
    * `prisma.superAdminAuditLog`: Exposes CRUD operations for the **SuperAdminAuditLog** model.
@@ -638,6 +653,7 @@ export namespace Prisma {
   export const ModelName: {
     SuperAdmin: 'SuperAdmin',
     Company: 'Company',
+    CompanyAdminIdentity: 'CompanyAdminIdentity',
     SuperAdminAuditLog: 'SuperAdminAuditLog'
   };
 
@@ -657,7 +673,7 @@ export namespace Prisma {
       omit: GlobalOmitOptions
     }
     meta: {
-      modelProps: "superAdmin" | "company" | "superAdminAuditLog"
+      modelProps: "superAdmin" | "company" | "companyAdminIdentity" | "superAdminAuditLog"
       txIsolationLevel: Prisma.TransactionIsolationLevel
     }
     model: {
@@ -809,6 +825,80 @@ export namespace Prisma {
           }
         }
       }
+      CompanyAdminIdentity: {
+        payload: Prisma.$CompanyAdminIdentityPayload<ExtArgs>
+        fields: Prisma.CompanyAdminIdentityFieldRefs
+        operations: {
+          findUnique: {
+            args: Prisma.CompanyAdminIdentityFindUniqueArgs<ExtArgs>
+            result: $Utils.PayloadToResult<Prisma.$CompanyAdminIdentityPayload> | null
+          }
+          findUniqueOrThrow: {
+            args: Prisma.CompanyAdminIdentityFindUniqueOrThrowArgs<ExtArgs>
+            result: $Utils.PayloadToResult<Prisma.$CompanyAdminIdentityPayload>
+          }
+          findFirst: {
+            args: Prisma.CompanyAdminIdentityFindFirstArgs<ExtArgs>
+            result: $Utils.PayloadToResult<Prisma.$CompanyAdminIdentityPayload> | null
+          }
+          findFirstOrThrow: {
+            args: Prisma.CompanyAdminIdentityFindFirstOrThrowArgs<ExtArgs>
+            result: $Utils.PayloadToResult<Prisma.$CompanyAdminIdentityPayload>
+          }
+          findMany: {
+            args: Prisma.CompanyAdminIdentityFindManyArgs<ExtArgs>
+            result: $Utils.PayloadToResult<Prisma.$CompanyAdminIdentityPayload>[]
+          }
+          create: {
+            args: Prisma.CompanyAdminIdentityCreateArgs<ExtArgs>
+            result: $Utils.PayloadToResult<Prisma.$CompanyAdminIdentityPayload>
+          }
+          createMany: {
+            args: Prisma.CompanyAdminIdentityCreateManyArgs<ExtArgs>
+            result: BatchPayload
+          }
+          createManyAndReturn: {
+            args: Prisma.CompanyAdminIdentityCreateManyAndReturnArgs<ExtArgs>
+            result: $Utils.PayloadToResult<Prisma.$CompanyAdminIdentityPayload>[]
+          }
+          delete: {
+            args: Prisma.CompanyAdminIdentityDeleteArgs<ExtArgs>
+            result: $Utils.PayloadToResult<Prisma.$CompanyAdminIdentityPayload>
+          }
+          update: {
+            args: Prisma.CompanyAdminIdentityUpdateArgs<ExtArgs>
+            result: $Utils.PayloadToResult<Prisma.$CompanyAdminIdentityPayload>
+          }
+          deleteMany: {
+            args: Prisma.CompanyAdminIdentityDeleteManyArgs<ExtArgs>
+            result: BatchPayload
+          }
+          updateMany: {
+            args: Prisma.CompanyAdminIdentityUpdateManyArgs<ExtArgs>
+            result: BatchPayload
+          }
+          updateManyAndReturn: {
+            args: Prisma.CompanyAdminIdentityUpdateManyAndReturnArgs<ExtArgs>
+            result: $Utils.PayloadToResult<Prisma.$CompanyAdminIdentityPayload>[]
+          }
+          upsert: {
+            args: Prisma.CompanyAdminIdentityUpsertArgs<ExtArgs>
+            result: $Utils.PayloadToResult<Prisma.$CompanyAdminIdentityPayload>
+          }
+          aggregate: {
+            args: Prisma.CompanyAdminIdentityAggregateArgs<ExtArgs>
+            result: $Utils.Optional<AggregateCompanyAdminIdentity>
+          }
+          groupBy: {
+            args: Prisma.CompanyAdminIdentityGroupByArgs<ExtArgs>
+            result: $Utils.Optional<CompanyAdminIdentityGroupByOutputType>[]
+          }
+          count: {
+            args: Prisma.CompanyAdminIdentityCountArgs<ExtArgs>
+            result: $Utils.Optional<CompanyAdminIdentityCountAggregateOutputType> | number
+          }
+        }
+      }
       SuperAdminAuditLog: {
         payload: Prisma.$SuperAdminAuditLogPayload<ExtArgs>
         fields: Prisma.SuperAdminAuditLogFieldRefs
@@ -928,7 +1018,7 @@ export namespace Prisma {
      * ```
      * // Shorthand for `emit: 'stdout'`
      * log: ['query', 'info', 'warn', 'error']
-     * 
+     *
      * // Emit as events only
      * log: [
      *   { emit: 'event', level: 'query' },
@@ -936,14 +1026,14 @@ export namespace Prisma {
      *   { emit: 'event', level: 'warn' }
      *   { emit: 'event', level: 'error' }
      * ]
-     * 
+     *
      * / Emit as events and log to stdout
      * og: [
      *  { emit: 'stdout', level: 'query' },
      *  { emit: 'stdout', level: 'info' },
      *  { emit: 'stdout', level: 'warn' }
      *  { emit: 'stdout', level: 'error' }
-     * 
+     *
      * ```
      * Read more in our [docs](https://www.prisma.io/docs/reference/tools-and-interfaces/prisma-client/logging#the-log-option).
      */
@@ -964,7 +1054,7 @@ export namespace Prisma {
     adapter?: runtime.SqlDriverAdapterFactory | null
     /**
      * Global configuration for omitting model fields by default.
-     * 
+     *
      * @example
      * ```
      * const prisma = new PrismaClient({
@@ -981,6 +1071,7 @@ export namespace Prisma {
   export type GlobalOmitConfig = {
     superAdmin?: SuperAdminOmit
     company?: CompanyOmit
+    companyAdminIdentity?: CompanyAdminIdentityOmit
     superAdminAuditLog?: SuperAdminAuditLogOmit
   }
 
@@ -1094,10 +1185,12 @@ export namespace Prisma {
 
   export type CompanyCountOutputType = {
     auditLogs: number
+    adminAccounts: number
   }
 
   export type CompanyCountOutputTypeSelect<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
     auditLogs?: boolean | CompanyCountOutputTypeCountAuditLogsArgs
+    adminAccounts?: boolean | CompanyCountOutputTypeCountAdminAccountsArgs
   }
 
   // Custom InputTypes
@@ -1116,6 +1209,13 @@ export namespace Prisma {
    */
   export type CompanyCountOutputTypeCountAuditLogsArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
     where?: SuperAdminAuditLogWhereInput
+  }
+
+  /**
+   * CompanyCountOutputType without action
+   */
+  export type CompanyCountOutputTypeCountAdminAccountsArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    where?: CompanyAdminIdentityWhereInput
   }
 
 
@@ -1203,43 +1303,43 @@ export namespace Prisma {
     where?: SuperAdminWhereInput
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/sorting Sorting Docs}
-     * 
+     *
      * Determine the order of SuperAdmins to fetch.
      */
     orderBy?: SuperAdminOrderByWithRelationInput | SuperAdminOrderByWithRelationInput[]
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination#cursor-based-pagination Cursor Docs}
-     * 
+     *
      * Sets the start position
      */
     cursor?: SuperAdminWhereUniqueInput
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
-     * 
+     *
      * Take `±n` SuperAdmins from the position of the cursor.
      */
     take?: number
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
-     * 
+     *
      * Skip the first `n` SuperAdmins.
      */
     skip?: number
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/aggregations Aggregation Docs}
-     * 
+     *
      * Count returned SuperAdmins
     **/
     _count?: true | SuperAdminCountAggregateInputType
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/aggregations Aggregation Docs}
-     * 
+     *
      * Select which fields to find the minimum value
     **/
     _min?: SuperAdminMinAggregateInputType
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/aggregations Aggregation Docs}
-     * 
+     *
      * Select which fields to find the maximum value
     **/
     _max?: SuperAdminMaxAggregateInputType
@@ -1437,13 +1537,13 @@ export namespace Prisma {
      * @example
      * // Get all SuperAdmins
      * const superAdmins = await prisma.superAdmin.findMany()
-     * 
+     *
      * // Get first 10 SuperAdmins
      * const superAdmins = await prisma.superAdmin.findMany({ take: 10 })
-     * 
+     *
      * // Only select the `id`
      * const superAdminWithIdOnly = await prisma.superAdmin.findMany({ select: { id: true } })
-     * 
+     *
      */
     findMany<T extends SuperAdminFindManyArgs>(args?: SelectSubset<T, SuperAdminFindManyArgs<ExtArgs>>): Prisma.PrismaPromise<$Result.GetResult<Prisma.$SuperAdminPayload<ExtArgs>, T, "findMany", GlobalOmitOptions>>
 
@@ -1457,7 +1557,7 @@ export namespace Prisma {
      *     // ... data to create a SuperAdmin
      *   }
      * })
-     * 
+     *
      */
     create<T extends SuperAdminCreateArgs>(args: SelectSubset<T, SuperAdminCreateArgs<ExtArgs>>): Prisma__SuperAdminClient<$Result.GetResult<Prisma.$SuperAdminPayload<ExtArgs>, T, "create", GlobalOmitOptions>, never, ExtArgs, GlobalOmitOptions>
 
@@ -1471,7 +1571,7 @@ export namespace Prisma {
      *     // ... provide data here
      *   ]
      * })
-     *     
+     *
      */
     createMany<T extends SuperAdminCreateManyArgs>(args?: SelectSubset<T, SuperAdminCreateManyArgs<ExtArgs>>): Prisma.PrismaPromise<BatchPayload>
 
@@ -1485,7 +1585,7 @@ export namespace Prisma {
      *     // ... provide data here
      *   ]
      * })
-     * 
+     *
      * // Create many SuperAdmins and only return the `id`
      * const superAdminWithIdOnly = await prisma.superAdmin.createManyAndReturn({
      *   select: { id: true },
@@ -1495,7 +1595,7 @@ export namespace Prisma {
      * })
      * Note, that providing `undefined` is treated as the value not being there.
      * Read more here: https://pris.ly/d/null-undefined
-     * 
+     *
      */
     createManyAndReturn<T extends SuperAdminCreateManyAndReturnArgs>(args?: SelectSubset<T, SuperAdminCreateManyAndReturnArgs<ExtArgs>>): Prisma.PrismaPromise<$Result.GetResult<Prisma.$SuperAdminPayload<ExtArgs>, T, "createManyAndReturn", GlobalOmitOptions>>
 
@@ -1509,7 +1609,7 @@ export namespace Prisma {
      *     // ... filter to delete one SuperAdmin
      *   }
      * })
-     * 
+     *
      */
     delete<T extends SuperAdminDeleteArgs>(args: SelectSubset<T, SuperAdminDeleteArgs<ExtArgs>>): Prisma__SuperAdminClient<$Result.GetResult<Prisma.$SuperAdminPayload<ExtArgs>, T, "delete", GlobalOmitOptions>, never, ExtArgs, GlobalOmitOptions>
 
@@ -1526,7 +1626,7 @@ export namespace Prisma {
      *     // ... provide data here
      *   }
      * })
-     * 
+     *
      */
     update<T extends SuperAdminUpdateArgs>(args: SelectSubset<T, SuperAdminUpdateArgs<ExtArgs>>): Prisma__SuperAdminClient<$Result.GetResult<Prisma.$SuperAdminPayload<ExtArgs>, T, "update", GlobalOmitOptions>, never, ExtArgs, GlobalOmitOptions>
 
@@ -1540,7 +1640,7 @@ export namespace Prisma {
      *     // ... provide filter here
      *   }
      * })
-     * 
+     *
      */
     deleteMany<T extends SuperAdminDeleteManyArgs>(args?: SelectSubset<T, SuperAdminDeleteManyArgs<ExtArgs>>): Prisma.PrismaPromise<BatchPayload>
 
@@ -1559,7 +1659,7 @@ export namespace Prisma {
      *     // ... provide data here
      *   }
      * })
-     * 
+     *
      */
     updateMany<T extends SuperAdminUpdateManyArgs>(args: SelectSubset<T, SuperAdminUpdateManyArgs<ExtArgs>>): Prisma.PrismaPromise<BatchPayload>
 
@@ -1576,7 +1676,7 @@ export namespace Prisma {
      *     // ... provide data here
      *   ]
      * })
-     * 
+     *
      * // Update zero or more SuperAdmins and only return the `id`
      * const superAdminWithIdOnly = await prisma.superAdmin.updateManyAndReturn({
      *   select: { id: true },
@@ -1589,7 +1689,7 @@ export namespace Prisma {
      * })
      * Note, that providing `undefined` is treated as the value not being there.
      * Read more here: https://pris.ly/d/null-undefined
-     * 
+     *
      */
     updateManyAndReturn<T extends SuperAdminUpdateManyAndReturnArgs>(args: SelectSubset<T, SuperAdminUpdateManyAndReturnArgs<ExtArgs>>): Prisma.PrismaPromise<$Result.GetResult<Prisma.$SuperAdminPayload<ExtArgs>, T, "updateManyAndReturn", GlobalOmitOptions>>
 
@@ -1678,7 +1778,7 @@ export namespace Prisma {
      *     _all: true
      *   },
      * })
-     * 
+     *
     **/
     groupBy<
       T extends SuperAdminGroupByArgs,
@@ -1790,7 +1890,7 @@ export namespace Prisma {
     readonly createdAt: FieldRef<"SuperAdmin", 'DateTime'>
     readonly updatedAt: FieldRef<"SuperAdmin", 'DateTime'>
   }
-    
+
 
   // Custom InputTypes
   /**
@@ -1859,31 +1959,31 @@ export namespace Prisma {
     where?: SuperAdminWhereInput
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/sorting Sorting Docs}
-     * 
+     *
      * Determine the order of SuperAdmins to fetch.
      */
     orderBy?: SuperAdminOrderByWithRelationInput | SuperAdminOrderByWithRelationInput[]
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination#cursor-based-pagination Cursor Docs}
-     * 
+     *
      * Sets the position for searching for SuperAdmins.
      */
     cursor?: SuperAdminWhereUniqueInput
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
-     * 
+     *
      * Take `±n` SuperAdmins from the position of the cursor.
      */
     take?: number
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
-     * 
+     *
      * Skip the first `n` SuperAdmins.
      */
     skip?: number
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/distinct Distinct Docs}
-     * 
+     *
      * Filter by unique combinations of SuperAdmins.
      */
     distinct?: SuperAdminScalarFieldEnum | SuperAdminScalarFieldEnum[]
@@ -1911,31 +2011,31 @@ export namespace Prisma {
     where?: SuperAdminWhereInput
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/sorting Sorting Docs}
-     * 
+     *
      * Determine the order of SuperAdmins to fetch.
      */
     orderBy?: SuperAdminOrderByWithRelationInput | SuperAdminOrderByWithRelationInput[]
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination#cursor-based-pagination Cursor Docs}
-     * 
+     *
      * Sets the position for searching for SuperAdmins.
      */
     cursor?: SuperAdminWhereUniqueInput
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
-     * 
+     *
      * Take `±n` SuperAdmins from the position of the cursor.
      */
     take?: number
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
-     * 
+     *
      * Skip the first `n` SuperAdmins.
      */
     skip?: number
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/distinct Distinct Docs}
-     * 
+     *
      * Filter by unique combinations of SuperAdmins.
      */
     distinct?: SuperAdminScalarFieldEnum | SuperAdminScalarFieldEnum[]
@@ -1963,25 +2063,25 @@ export namespace Prisma {
     where?: SuperAdminWhereInput
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/sorting Sorting Docs}
-     * 
+     *
      * Determine the order of SuperAdmins to fetch.
      */
     orderBy?: SuperAdminOrderByWithRelationInput | SuperAdminOrderByWithRelationInput[]
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination#cursor-based-pagination Cursor Docs}
-     * 
+     *
      * Sets the position for listing SuperAdmins.
      */
     cursor?: SuperAdminWhereUniqueInput
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
-     * 
+     *
      * Take `±n` SuperAdmins from the position of the cursor.
      */
     take?: number
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
-     * 
+     *
      * Skip the first `n` SuperAdmins.
      */
     skip?: number
@@ -2357,55 +2457,55 @@ export namespace Prisma {
     where?: CompanyWhereInput
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/sorting Sorting Docs}
-     * 
+     *
      * Determine the order of Companies to fetch.
      */
     orderBy?: CompanyOrderByWithRelationInput | CompanyOrderByWithRelationInput[]
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination#cursor-based-pagination Cursor Docs}
-     * 
+     *
      * Sets the start position
      */
     cursor?: CompanyWhereUniqueInput
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
-     * 
+     *
      * Take `±n` Companies from the position of the cursor.
      */
     take?: number
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
-     * 
+     *
      * Skip the first `n` Companies.
      */
     skip?: number
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/aggregations Aggregation Docs}
-     * 
+     *
      * Count returned Companies
     **/
     _count?: true | CompanyCountAggregateInputType
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/aggregations Aggregation Docs}
-     * 
+     *
      * Select which fields to average
     **/
     _avg?: CompanyAvgAggregateInputType
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/aggregations Aggregation Docs}
-     * 
+     *
      * Select which fields to sum
     **/
     _sum?: CompanySumAggregateInputType
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/aggregations Aggregation Docs}
-     * 
+     *
      * Select which fields to find the minimum value
     **/
     _min?: CompanyMinAggregateInputType
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/aggregations Aggregation Docs}
-     * 
+     *
      * Select which fields to find the maximum value
     **/
     _max?: CompanyMaxAggregateInputType
@@ -2486,6 +2586,7 @@ export namespace Prisma {
     createdAt?: boolean
     updatedAt?: boolean
     auditLogs?: boolean | Company$auditLogsArgs<ExtArgs>
+    adminAccounts?: boolean | Company$adminAccountsArgs<ExtArgs>
     _count?: boolean | CompanyCountOutputTypeDefaultArgs<ExtArgs>
   }, ExtArgs["result"]["company"]>
 
@@ -2540,6 +2641,7 @@ export namespace Prisma {
   export type CompanyOmit<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetOmit<"id" | "name" | "slug" | "logoUrl" | "status" | "dbName" | "databaseUrl" | "primaryAdminEmail" | "plan" | "maxAdmins" | "maxJobs" | "createdAt" | "updatedAt", ExtArgs["result"]["company"]>
   export type CompanyInclude<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
     auditLogs?: boolean | Company$auditLogsArgs<ExtArgs>
+    adminAccounts?: boolean | Company$adminAccountsArgs<ExtArgs>
     _count?: boolean | CompanyCountOutputTypeDefaultArgs<ExtArgs>
   }
   export type CompanyIncludeCreateManyAndReturn<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {}
@@ -2549,6 +2651,7 @@ export namespace Prisma {
     name: "Company"
     objects: {
       auditLogs: Prisma.$SuperAdminAuditLogPayload<ExtArgs>[]
+      adminAccounts: Prisma.$CompanyAdminIdentityPayload<ExtArgs>[]
     }
     scalars: $Extensions.GetPayloadResult<{
       id: string
@@ -2643,13 +2746,13 @@ export namespace Prisma {
      * @example
      * // Get all Companies
      * const companies = await prisma.company.findMany()
-     * 
+     *
      * // Get first 10 Companies
      * const companies = await prisma.company.findMany({ take: 10 })
-     * 
+     *
      * // Only select the `id`
      * const companyWithIdOnly = await prisma.company.findMany({ select: { id: true } })
-     * 
+     *
      */
     findMany<T extends CompanyFindManyArgs>(args?: SelectSubset<T, CompanyFindManyArgs<ExtArgs>>): Prisma.PrismaPromise<$Result.GetResult<Prisma.$CompanyPayload<ExtArgs>, T, "findMany", GlobalOmitOptions>>
 
@@ -2663,7 +2766,7 @@ export namespace Prisma {
      *     // ... data to create a Company
      *   }
      * })
-     * 
+     *
      */
     create<T extends CompanyCreateArgs>(args: SelectSubset<T, CompanyCreateArgs<ExtArgs>>): Prisma__CompanyClient<$Result.GetResult<Prisma.$CompanyPayload<ExtArgs>, T, "create", GlobalOmitOptions>, never, ExtArgs, GlobalOmitOptions>
 
@@ -2677,7 +2780,7 @@ export namespace Prisma {
      *     // ... provide data here
      *   ]
      * })
-     *     
+     *
      */
     createMany<T extends CompanyCreateManyArgs>(args?: SelectSubset<T, CompanyCreateManyArgs<ExtArgs>>): Prisma.PrismaPromise<BatchPayload>
 
@@ -2691,7 +2794,7 @@ export namespace Prisma {
      *     // ... provide data here
      *   ]
      * })
-     * 
+     *
      * // Create many Companies and only return the `id`
      * const companyWithIdOnly = await prisma.company.createManyAndReturn({
      *   select: { id: true },
@@ -2701,7 +2804,7 @@ export namespace Prisma {
      * })
      * Note, that providing `undefined` is treated as the value not being there.
      * Read more here: https://pris.ly/d/null-undefined
-     * 
+     *
      */
     createManyAndReturn<T extends CompanyCreateManyAndReturnArgs>(args?: SelectSubset<T, CompanyCreateManyAndReturnArgs<ExtArgs>>): Prisma.PrismaPromise<$Result.GetResult<Prisma.$CompanyPayload<ExtArgs>, T, "createManyAndReturn", GlobalOmitOptions>>
 
@@ -2715,7 +2818,7 @@ export namespace Prisma {
      *     // ... filter to delete one Company
      *   }
      * })
-     * 
+     *
      */
     delete<T extends CompanyDeleteArgs>(args: SelectSubset<T, CompanyDeleteArgs<ExtArgs>>): Prisma__CompanyClient<$Result.GetResult<Prisma.$CompanyPayload<ExtArgs>, T, "delete", GlobalOmitOptions>, never, ExtArgs, GlobalOmitOptions>
 
@@ -2732,7 +2835,7 @@ export namespace Prisma {
      *     // ... provide data here
      *   }
      * })
-     * 
+     *
      */
     update<T extends CompanyUpdateArgs>(args: SelectSubset<T, CompanyUpdateArgs<ExtArgs>>): Prisma__CompanyClient<$Result.GetResult<Prisma.$CompanyPayload<ExtArgs>, T, "update", GlobalOmitOptions>, never, ExtArgs, GlobalOmitOptions>
 
@@ -2746,7 +2849,7 @@ export namespace Prisma {
      *     // ... provide filter here
      *   }
      * })
-     * 
+     *
      */
     deleteMany<T extends CompanyDeleteManyArgs>(args?: SelectSubset<T, CompanyDeleteManyArgs<ExtArgs>>): Prisma.PrismaPromise<BatchPayload>
 
@@ -2765,7 +2868,7 @@ export namespace Prisma {
      *     // ... provide data here
      *   }
      * })
-     * 
+     *
      */
     updateMany<T extends CompanyUpdateManyArgs>(args: SelectSubset<T, CompanyUpdateManyArgs<ExtArgs>>): Prisma.PrismaPromise<BatchPayload>
 
@@ -2782,7 +2885,7 @@ export namespace Prisma {
      *     // ... provide data here
      *   ]
      * })
-     * 
+     *
      * // Update zero or more Companies and only return the `id`
      * const companyWithIdOnly = await prisma.company.updateManyAndReturn({
      *   select: { id: true },
@@ -2795,7 +2898,7 @@ export namespace Prisma {
      * })
      * Note, that providing `undefined` is treated as the value not being there.
      * Read more here: https://pris.ly/d/null-undefined
-     * 
+     *
      */
     updateManyAndReturn<T extends CompanyUpdateManyAndReturnArgs>(args: SelectSubset<T, CompanyUpdateManyAndReturnArgs<ExtArgs>>): Prisma.PrismaPromise<$Result.GetResult<Prisma.$CompanyPayload<ExtArgs>, T, "updateManyAndReturn", GlobalOmitOptions>>
 
@@ -2884,7 +2987,7 @@ export namespace Prisma {
      *     _all: true
      *   },
      * })
-     * 
+     *
     **/
     groupBy<
       T extends CompanyGroupByArgs,
@@ -2959,6 +3062,7 @@ export namespace Prisma {
   export interface Prisma__CompanyClient<T, Null = never, ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs, GlobalOmitOptions = {}> extends Prisma.PrismaPromise<T> {
     readonly [Symbol.toStringTag]: "PrismaPromise"
     auditLogs<T extends Company$auditLogsArgs<ExtArgs> = {}>(args?: Subset<T, Company$auditLogsArgs<ExtArgs>>): Prisma.PrismaPromise<$Result.GetResult<Prisma.$SuperAdminAuditLogPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
+    adminAccounts<T extends Company$adminAccountsArgs<ExtArgs> = {}>(args?: Subset<T, Company$adminAccountsArgs<ExtArgs>>): Prisma.PrismaPromise<$Result.GetResult<Prisma.$CompanyAdminIdentityPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
     /**
      * Attaches callbacks for the resolution and/or rejection of the Promise.
      * @param onfulfilled The callback to execute when the Promise is resolved.
@@ -3002,7 +3106,7 @@ export namespace Prisma {
     readonly createdAt: FieldRef<"Company", 'DateTime'>
     readonly updatedAt: FieldRef<"Company", 'DateTime'>
   }
-    
+
 
   // Custom InputTypes
   /**
@@ -3071,31 +3175,31 @@ export namespace Prisma {
     where?: CompanyWhereInput
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/sorting Sorting Docs}
-     * 
+     *
      * Determine the order of Companies to fetch.
      */
     orderBy?: CompanyOrderByWithRelationInput | CompanyOrderByWithRelationInput[]
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination#cursor-based-pagination Cursor Docs}
-     * 
+     *
      * Sets the position for searching for Companies.
      */
     cursor?: CompanyWhereUniqueInput
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
-     * 
+     *
      * Take `±n` Companies from the position of the cursor.
      */
     take?: number
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
-     * 
+     *
      * Skip the first `n` Companies.
      */
     skip?: number
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/distinct Distinct Docs}
-     * 
+     *
      * Filter by unique combinations of Companies.
      */
     distinct?: CompanyScalarFieldEnum | CompanyScalarFieldEnum[]
@@ -3123,31 +3227,31 @@ export namespace Prisma {
     where?: CompanyWhereInput
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/sorting Sorting Docs}
-     * 
+     *
      * Determine the order of Companies to fetch.
      */
     orderBy?: CompanyOrderByWithRelationInput | CompanyOrderByWithRelationInput[]
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination#cursor-based-pagination Cursor Docs}
-     * 
+     *
      * Sets the position for searching for Companies.
      */
     cursor?: CompanyWhereUniqueInput
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
-     * 
+     *
      * Take `±n` Companies from the position of the cursor.
      */
     take?: number
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
-     * 
+     *
      * Skip the first `n` Companies.
      */
     skip?: number
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/distinct Distinct Docs}
-     * 
+     *
      * Filter by unique combinations of Companies.
      */
     distinct?: CompanyScalarFieldEnum | CompanyScalarFieldEnum[]
@@ -3175,25 +3279,25 @@ export namespace Prisma {
     where?: CompanyWhereInput
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/sorting Sorting Docs}
-     * 
+     *
      * Determine the order of Companies to fetch.
      */
     orderBy?: CompanyOrderByWithRelationInput | CompanyOrderByWithRelationInput[]
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination#cursor-based-pagination Cursor Docs}
-     * 
+     *
      * Sets the position for listing Companies.
      */
     cursor?: CompanyWhereUniqueInput
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
-     * 
+     *
      * Take `±n` Companies from the position of the cursor.
      */
     take?: number
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
-     * 
+     *
      * Skip the first `n` Companies.
      */
     skip?: number
@@ -3413,6 +3517,30 @@ export namespace Prisma {
   }
 
   /**
+   * Company.adminAccounts
+   */
+  export type Company$adminAccountsArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Select specific fields to fetch from the CompanyAdminIdentity
+     */
+    select?: CompanyAdminIdentitySelect<ExtArgs> | null
+    /**
+     * Omit specific fields from the CompanyAdminIdentity
+     */
+    omit?: CompanyAdminIdentityOmit<ExtArgs> | null
+    /**
+     * Choose, which related nodes to fetch as well
+     */
+    include?: CompanyAdminIdentityInclude<ExtArgs> | null
+    where?: CompanyAdminIdentityWhereInput
+    orderBy?: CompanyAdminIdentityOrderByWithRelationInput | CompanyAdminIdentityOrderByWithRelationInput[]
+    cursor?: CompanyAdminIdentityWhereUniqueInput
+    take?: number
+    skip?: number
+    distinct?: CompanyAdminIdentityScalarFieldEnum | CompanyAdminIdentityScalarFieldEnum[]
+  }
+
+  /**
    * Company without action
    */
   export type CompanyDefaultArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
@@ -3428,6 +3556,1051 @@ export namespace Prisma {
      * Choose, which related nodes to fetch as well
      */
     include?: CompanyInclude<ExtArgs> | null
+  }
+
+
+  /**
+   * Model CompanyAdminIdentity
+   */
+
+  export type AggregateCompanyAdminIdentity = {
+    _count: CompanyAdminIdentityCountAggregateOutputType | null
+    _min: CompanyAdminIdentityMinAggregateOutputType | null
+    _max: CompanyAdminIdentityMaxAggregateOutputType | null
+  }
+
+  export type CompanyAdminIdentityMinAggregateOutputType = {
+    id: string | null
+    companyId: string | null
+    email: string | null
+    createdAt: Date | null
+  }
+
+  export type CompanyAdminIdentityMaxAggregateOutputType = {
+    id: string | null
+    companyId: string | null
+    email: string | null
+    createdAt: Date | null
+  }
+
+  export type CompanyAdminIdentityCountAggregateOutputType = {
+    id: number
+    companyId: number
+    email: number
+    createdAt: number
+    _all: number
+  }
+
+
+  export type CompanyAdminIdentityMinAggregateInputType = {
+    id?: true
+    companyId?: true
+    email?: true
+    createdAt?: true
+  }
+
+  export type CompanyAdminIdentityMaxAggregateInputType = {
+    id?: true
+    companyId?: true
+    email?: true
+    createdAt?: true
+  }
+
+  export type CompanyAdminIdentityCountAggregateInputType = {
+    id?: true
+    companyId?: true
+    email?: true
+    createdAt?: true
+    _all?: true
+  }
+
+  export type CompanyAdminIdentityAggregateArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Filter which CompanyAdminIdentity to aggregate.
+     */
+    where?: CompanyAdminIdentityWhereInput
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/sorting Sorting Docs}
+     *
+     * Determine the order of CompanyAdminIdentities to fetch.
+     */
+    orderBy?: CompanyAdminIdentityOrderByWithRelationInput | CompanyAdminIdentityOrderByWithRelationInput[]
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination#cursor-based-pagination Cursor Docs}
+     *
+     * Sets the start position
+     */
+    cursor?: CompanyAdminIdentityWhereUniqueInput
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
+     *
+     * Take `±n` CompanyAdminIdentities from the position of the cursor.
+     */
+    take?: number
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
+     *
+     * Skip the first `n` CompanyAdminIdentities.
+     */
+    skip?: number
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/aggregations Aggregation Docs}
+     *
+     * Count returned CompanyAdminIdentities
+    **/
+    _count?: true | CompanyAdminIdentityCountAggregateInputType
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/aggregations Aggregation Docs}
+     *
+     * Select which fields to find the minimum value
+    **/
+    _min?: CompanyAdminIdentityMinAggregateInputType
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/aggregations Aggregation Docs}
+     *
+     * Select which fields to find the maximum value
+    **/
+    _max?: CompanyAdminIdentityMaxAggregateInputType
+  }
+
+  export type GetCompanyAdminIdentityAggregateType<T extends CompanyAdminIdentityAggregateArgs> = {
+        [P in keyof T & keyof AggregateCompanyAdminIdentity]: P extends '_count' | 'count'
+      ? T[P] extends true
+        ? number
+        : GetScalarType<T[P], AggregateCompanyAdminIdentity[P]>
+      : GetScalarType<T[P], AggregateCompanyAdminIdentity[P]>
+  }
+
+
+
+
+  export type CompanyAdminIdentityGroupByArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    where?: CompanyAdminIdentityWhereInput
+    orderBy?: CompanyAdminIdentityOrderByWithAggregationInput | CompanyAdminIdentityOrderByWithAggregationInput[]
+    by: CompanyAdminIdentityScalarFieldEnum[] | CompanyAdminIdentityScalarFieldEnum
+    having?: CompanyAdminIdentityScalarWhereWithAggregatesInput
+    take?: number
+    skip?: number
+    _count?: CompanyAdminIdentityCountAggregateInputType | true
+    _min?: CompanyAdminIdentityMinAggregateInputType
+    _max?: CompanyAdminIdentityMaxAggregateInputType
+  }
+
+  export type CompanyAdminIdentityGroupByOutputType = {
+    id: string
+    companyId: string
+    email: string
+    createdAt: Date
+    _count: CompanyAdminIdentityCountAggregateOutputType | null
+    _min: CompanyAdminIdentityMinAggregateOutputType | null
+    _max: CompanyAdminIdentityMaxAggregateOutputType | null
+  }
+
+  type GetCompanyAdminIdentityGroupByPayload<T extends CompanyAdminIdentityGroupByArgs> = Prisma.PrismaPromise<
+    Array<
+      PickEnumerable<CompanyAdminIdentityGroupByOutputType, T['by']> &
+        {
+          [P in ((keyof T) & (keyof CompanyAdminIdentityGroupByOutputType))]: P extends '_count'
+            ? T[P] extends boolean
+              ? number
+              : GetScalarType<T[P], CompanyAdminIdentityGroupByOutputType[P]>
+            : GetScalarType<T[P], CompanyAdminIdentityGroupByOutputType[P]>
+        }
+      >
+    >
+
+
+  export type CompanyAdminIdentitySelect<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetSelect<{
+    id?: boolean
+    companyId?: boolean
+    email?: boolean
+    createdAt?: boolean
+    company?: boolean | CompanyDefaultArgs<ExtArgs>
+  }, ExtArgs["result"]["companyAdminIdentity"]>
+
+  export type CompanyAdminIdentitySelectCreateManyAndReturn<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetSelect<{
+    id?: boolean
+    companyId?: boolean
+    email?: boolean
+    createdAt?: boolean
+    company?: boolean | CompanyDefaultArgs<ExtArgs>
+  }, ExtArgs["result"]["companyAdminIdentity"]>
+
+  export type CompanyAdminIdentitySelectUpdateManyAndReturn<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetSelect<{
+    id?: boolean
+    companyId?: boolean
+    email?: boolean
+    createdAt?: boolean
+    company?: boolean | CompanyDefaultArgs<ExtArgs>
+  }, ExtArgs["result"]["companyAdminIdentity"]>
+
+  export type CompanyAdminIdentitySelectScalar = {
+    id?: boolean
+    companyId?: boolean
+    email?: boolean
+    createdAt?: boolean
+  }
+
+  export type CompanyAdminIdentityOmit<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetOmit<"id" | "companyId" | "email" | "createdAt", ExtArgs["result"]["companyAdminIdentity"]>
+  export type CompanyAdminIdentityInclude<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    company?: boolean | CompanyDefaultArgs<ExtArgs>
+  }
+  export type CompanyAdminIdentityIncludeCreateManyAndReturn<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    company?: boolean | CompanyDefaultArgs<ExtArgs>
+  }
+  export type CompanyAdminIdentityIncludeUpdateManyAndReturn<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    company?: boolean | CompanyDefaultArgs<ExtArgs>
+  }
+
+  export type $CompanyAdminIdentityPayload<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    name: "CompanyAdminIdentity"
+    objects: {
+      company: Prisma.$CompanyPayload<ExtArgs>
+    }
+    scalars: $Extensions.GetPayloadResult<{
+      id: string
+      companyId: string
+      email: string
+      createdAt: Date
+    }, ExtArgs["result"]["companyAdminIdentity"]>
+    composites: {}
+  }
+
+  type CompanyAdminIdentityGetPayload<S extends boolean | null | undefined | CompanyAdminIdentityDefaultArgs> = $Result.GetResult<Prisma.$CompanyAdminIdentityPayload, S>
+
+  type CompanyAdminIdentityCountArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> =
+    Omit<CompanyAdminIdentityFindManyArgs, 'select' | 'include' | 'distinct' | 'omit'> & {
+      select?: CompanyAdminIdentityCountAggregateInputType | true
+    }
+
+  export interface CompanyAdminIdentityDelegate<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs, GlobalOmitOptions = {}> {
+    [K: symbol]: { types: Prisma.TypeMap<ExtArgs>['model']['CompanyAdminIdentity'], meta: { name: 'CompanyAdminIdentity' } }
+    /**
+     * Find zero or one CompanyAdminIdentity that matches the filter.
+     * @param {CompanyAdminIdentityFindUniqueArgs} args - Arguments to find a CompanyAdminIdentity
+     * @example
+     * // Get one CompanyAdminIdentity
+     * const companyAdminIdentity = await prisma.companyAdminIdentity.findUnique({
+     *   where: {
+     *     // ... provide filter here
+     *   }
+     * })
+     */
+    findUnique<T extends CompanyAdminIdentityFindUniqueArgs>(args: SelectSubset<T, CompanyAdminIdentityFindUniqueArgs<ExtArgs>>): Prisma__CompanyAdminIdentityClient<$Result.GetResult<Prisma.$CompanyAdminIdentityPayload<ExtArgs>, T, "findUnique", GlobalOmitOptions> | null, null, ExtArgs, GlobalOmitOptions>
+
+    /**
+     * Find one CompanyAdminIdentity that matches the filter or throw an error with `error.code='P2025'`
+     * if no matches were found.
+     * @param {CompanyAdminIdentityFindUniqueOrThrowArgs} args - Arguments to find a CompanyAdminIdentity
+     * @example
+     * // Get one CompanyAdminIdentity
+     * const companyAdminIdentity = await prisma.companyAdminIdentity.findUniqueOrThrow({
+     *   where: {
+     *     // ... provide filter here
+     *   }
+     * })
+     */
+    findUniqueOrThrow<T extends CompanyAdminIdentityFindUniqueOrThrowArgs>(args: SelectSubset<T, CompanyAdminIdentityFindUniqueOrThrowArgs<ExtArgs>>): Prisma__CompanyAdminIdentityClient<$Result.GetResult<Prisma.$CompanyAdminIdentityPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions>, never, ExtArgs, GlobalOmitOptions>
+
+    /**
+     * Find the first CompanyAdminIdentity that matches the filter.
+     * Note, that providing `undefined` is treated as the value not being there.
+     * Read more here: https://pris.ly/d/null-undefined
+     * @param {CompanyAdminIdentityFindFirstArgs} args - Arguments to find a CompanyAdminIdentity
+     * @example
+     * // Get one CompanyAdminIdentity
+     * const companyAdminIdentity = await prisma.companyAdminIdentity.findFirst({
+     *   where: {
+     *     // ... provide filter here
+     *   }
+     * })
+     */
+    findFirst<T extends CompanyAdminIdentityFindFirstArgs>(args?: SelectSubset<T, CompanyAdminIdentityFindFirstArgs<ExtArgs>>): Prisma__CompanyAdminIdentityClient<$Result.GetResult<Prisma.$CompanyAdminIdentityPayload<ExtArgs>, T, "findFirst", GlobalOmitOptions> | null, null, ExtArgs, GlobalOmitOptions>
+
+    /**
+     * Find the first CompanyAdminIdentity that matches the filter or
+     * throw `PrismaKnownClientError` with `P2025` code if no matches were found.
+     * Note, that providing `undefined` is treated as the value not being there.
+     * Read more here: https://pris.ly/d/null-undefined
+     * @param {CompanyAdminIdentityFindFirstOrThrowArgs} args - Arguments to find a CompanyAdminIdentity
+     * @example
+     * // Get one CompanyAdminIdentity
+     * const companyAdminIdentity = await prisma.companyAdminIdentity.findFirstOrThrow({
+     *   where: {
+     *     // ... provide filter here
+     *   }
+     * })
+     */
+    findFirstOrThrow<T extends CompanyAdminIdentityFindFirstOrThrowArgs>(args?: SelectSubset<T, CompanyAdminIdentityFindFirstOrThrowArgs<ExtArgs>>): Prisma__CompanyAdminIdentityClient<$Result.GetResult<Prisma.$CompanyAdminIdentityPayload<ExtArgs>, T, "findFirstOrThrow", GlobalOmitOptions>, never, ExtArgs, GlobalOmitOptions>
+
+    /**
+     * Find zero or more CompanyAdminIdentities that matches the filter.
+     * Note, that providing `undefined` is treated as the value not being there.
+     * Read more here: https://pris.ly/d/null-undefined
+     * @param {CompanyAdminIdentityFindManyArgs} args - Arguments to filter and select certain fields only.
+     * @example
+     * // Get all CompanyAdminIdentities
+     * const companyAdminIdentities = await prisma.companyAdminIdentity.findMany()
+     *
+     * // Get first 10 CompanyAdminIdentities
+     * const companyAdminIdentities = await prisma.companyAdminIdentity.findMany({ take: 10 })
+     *
+     * // Only select the `id`
+     * const companyAdminIdentityWithIdOnly = await prisma.companyAdminIdentity.findMany({ select: { id: true } })
+     *
+     */
+    findMany<T extends CompanyAdminIdentityFindManyArgs>(args?: SelectSubset<T, CompanyAdminIdentityFindManyArgs<ExtArgs>>): Prisma.PrismaPromise<$Result.GetResult<Prisma.$CompanyAdminIdentityPayload<ExtArgs>, T, "findMany", GlobalOmitOptions>>
+
+    /**
+     * Create a CompanyAdminIdentity.
+     * @param {CompanyAdminIdentityCreateArgs} args - Arguments to create a CompanyAdminIdentity.
+     * @example
+     * // Create one CompanyAdminIdentity
+     * const CompanyAdminIdentity = await prisma.companyAdminIdentity.create({
+     *   data: {
+     *     // ... data to create a CompanyAdminIdentity
+     *   }
+     * })
+     *
+     */
+    create<T extends CompanyAdminIdentityCreateArgs>(args: SelectSubset<T, CompanyAdminIdentityCreateArgs<ExtArgs>>): Prisma__CompanyAdminIdentityClient<$Result.GetResult<Prisma.$CompanyAdminIdentityPayload<ExtArgs>, T, "create", GlobalOmitOptions>, never, ExtArgs, GlobalOmitOptions>
+
+    /**
+     * Create many CompanyAdminIdentities.
+     * @param {CompanyAdminIdentityCreateManyArgs} args - Arguments to create many CompanyAdminIdentities.
+     * @example
+     * // Create many CompanyAdminIdentities
+     * const companyAdminIdentity = await prisma.companyAdminIdentity.createMany({
+     *   data: [
+     *     // ... provide data here
+     *   ]
+     * })
+     *
+     */
+    createMany<T extends CompanyAdminIdentityCreateManyArgs>(args?: SelectSubset<T, CompanyAdminIdentityCreateManyArgs<ExtArgs>>): Prisma.PrismaPromise<BatchPayload>
+
+    /**
+     * Create many CompanyAdminIdentities and returns the data saved in the database.
+     * @param {CompanyAdminIdentityCreateManyAndReturnArgs} args - Arguments to create many CompanyAdminIdentities.
+     * @example
+     * // Create many CompanyAdminIdentities
+     * const companyAdminIdentity = await prisma.companyAdminIdentity.createManyAndReturn({
+     *   data: [
+     *     // ... provide data here
+     *   ]
+     * })
+     *
+     * // Create many CompanyAdminIdentities and only return the `id`
+     * const companyAdminIdentityWithIdOnly = await prisma.companyAdminIdentity.createManyAndReturn({
+     *   select: { id: true },
+     *   data: [
+     *     // ... provide data here
+     *   ]
+     * })
+     * Note, that providing `undefined` is treated as the value not being there.
+     * Read more here: https://pris.ly/d/null-undefined
+     *
+     */
+    createManyAndReturn<T extends CompanyAdminIdentityCreateManyAndReturnArgs>(args?: SelectSubset<T, CompanyAdminIdentityCreateManyAndReturnArgs<ExtArgs>>): Prisma.PrismaPromise<$Result.GetResult<Prisma.$CompanyAdminIdentityPayload<ExtArgs>, T, "createManyAndReturn", GlobalOmitOptions>>
+
+    /**
+     * Delete a CompanyAdminIdentity.
+     * @param {CompanyAdminIdentityDeleteArgs} args - Arguments to delete one CompanyAdminIdentity.
+     * @example
+     * // Delete one CompanyAdminIdentity
+     * const CompanyAdminIdentity = await prisma.companyAdminIdentity.delete({
+     *   where: {
+     *     // ... filter to delete one CompanyAdminIdentity
+     *   }
+     * })
+     *
+     */
+    delete<T extends CompanyAdminIdentityDeleteArgs>(args: SelectSubset<T, CompanyAdminIdentityDeleteArgs<ExtArgs>>): Prisma__CompanyAdminIdentityClient<$Result.GetResult<Prisma.$CompanyAdminIdentityPayload<ExtArgs>, T, "delete", GlobalOmitOptions>, never, ExtArgs, GlobalOmitOptions>
+
+    /**
+     * Update one CompanyAdminIdentity.
+     * @param {CompanyAdminIdentityUpdateArgs} args - Arguments to update one CompanyAdminIdentity.
+     * @example
+     * // Update one CompanyAdminIdentity
+     * const companyAdminIdentity = await prisma.companyAdminIdentity.update({
+     *   where: {
+     *     // ... provide filter here
+     *   },
+     *   data: {
+     *     // ... provide data here
+     *   }
+     * })
+     *
+     */
+    update<T extends CompanyAdminIdentityUpdateArgs>(args: SelectSubset<T, CompanyAdminIdentityUpdateArgs<ExtArgs>>): Prisma__CompanyAdminIdentityClient<$Result.GetResult<Prisma.$CompanyAdminIdentityPayload<ExtArgs>, T, "update", GlobalOmitOptions>, never, ExtArgs, GlobalOmitOptions>
+
+    /**
+     * Delete zero or more CompanyAdminIdentities.
+     * @param {CompanyAdminIdentityDeleteManyArgs} args - Arguments to filter CompanyAdminIdentities to delete.
+     * @example
+     * // Delete a few CompanyAdminIdentities
+     * const { count } = await prisma.companyAdminIdentity.deleteMany({
+     *   where: {
+     *     // ... provide filter here
+     *   }
+     * })
+     *
+     */
+    deleteMany<T extends CompanyAdminIdentityDeleteManyArgs>(args?: SelectSubset<T, CompanyAdminIdentityDeleteManyArgs<ExtArgs>>): Prisma.PrismaPromise<BatchPayload>
+
+    /**
+     * Update zero or more CompanyAdminIdentities.
+     * Note, that providing `undefined` is treated as the value not being there.
+     * Read more here: https://pris.ly/d/null-undefined
+     * @param {CompanyAdminIdentityUpdateManyArgs} args - Arguments to update one or more rows.
+     * @example
+     * // Update many CompanyAdminIdentities
+     * const companyAdminIdentity = await prisma.companyAdminIdentity.updateMany({
+     *   where: {
+     *     // ... provide filter here
+     *   },
+     *   data: {
+     *     // ... provide data here
+     *   }
+     * })
+     *
+     */
+    updateMany<T extends CompanyAdminIdentityUpdateManyArgs>(args: SelectSubset<T, CompanyAdminIdentityUpdateManyArgs<ExtArgs>>): Prisma.PrismaPromise<BatchPayload>
+
+    /**
+     * Update zero or more CompanyAdminIdentities and returns the data updated in the database.
+     * @param {CompanyAdminIdentityUpdateManyAndReturnArgs} args - Arguments to update many CompanyAdminIdentities.
+     * @example
+     * // Update many CompanyAdminIdentities
+     * const companyAdminIdentity = await prisma.companyAdminIdentity.updateManyAndReturn({
+     *   where: {
+     *     // ... provide filter here
+     *   },
+     *   data: [
+     *     // ... provide data here
+     *   ]
+     * })
+     *
+     * // Update zero or more CompanyAdminIdentities and only return the `id`
+     * const companyAdminIdentityWithIdOnly = await prisma.companyAdminIdentity.updateManyAndReturn({
+     *   select: { id: true },
+     *   where: {
+     *     // ... provide filter here
+     *   },
+     *   data: [
+     *     // ... provide data here
+     *   ]
+     * })
+     * Note, that providing `undefined` is treated as the value not being there.
+     * Read more here: https://pris.ly/d/null-undefined
+     *
+     */
+    updateManyAndReturn<T extends CompanyAdminIdentityUpdateManyAndReturnArgs>(args: SelectSubset<T, CompanyAdminIdentityUpdateManyAndReturnArgs<ExtArgs>>): Prisma.PrismaPromise<$Result.GetResult<Prisma.$CompanyAdminIdentityPayload<ExtArgs>, T, "updateManyAndReturn", GlobalOmitOptions>>
+
+    /**
+     * Create or update one CompanyAdminIdentity.
+     * @param {CompanyAdminIdentityUpsertArgs} args - Arguments to update or create a CompanyAdminIdentity.
+     * @example
+     * // Update or create a CompanyAdminIdentity
+     * const companyAdminIdentity = await prisma.companyAdminIdentity.upsert({
+     *   create: {
+     *     // ... data to create a CompanyAdminIdentity
+     *   },
+     *   update: {
+     *     // ... in case it already exists, update
+     *   },
+     *   where: {
+     *     // ... the filter for the CompanyAdminIdentity we want to update
+     *   }
+     * })
+     */
+    upsert<T extends CompanyAdminIdentityUpsertArgs>(args: SelectSubset<T, CompanyAdminIdentityUpsertArgs<ExtArgs>>): Prisma__CompanyAdminIdentityClient<$Result.GetResult<Prisma.$CompanyAdminIdentityPayload<ExtArgs>, T, "upsert", GlobalOmitOptions>, never, ExtArgs, GlobalOmitOptions>
+
+
+    /**
+     * Count the number of CompanyAdminIdentities.
+     * Note, that providing `undefined` is treated as the value not being there.
+     * Read more here: https://pris.ly/d/null-undefined
+     * @param {CompanyAdminIdentityCountArgs} args - Arguments to filter CompanyAdminIdentities to count.
+     * @example
+     * // Count the number of CompanyAdminIdentities
+     * const count = await prisma.companyAdminIdentity.count({
+     *   where: {
+     *     // ... the filter for the CompanyAdminIdentities we want to count
+     *   }
+     * })
+    **/
+    count<T extends CompanyAdminIdentityCountArgs>(
+      args?: Subset<T, CompanyAdminIdentityCountArgs>,
+    ): Prisma.PrismaPromise<
+      T extends $Utils.Record<'select', any>
+        ? T['select'] extends true
+          ? number
+          : GetScalarType<T['select'], CompanyAdminIdentityCountAggregateOutputType>
+        : number
+    >
+
+    /**
+     * Allows you to perform aggregations operations on a CompanyAdminIdentity.
+     * Note, that providing `undefined` is treated as the value not being there.
+     * Read more here: https://pris.ly/d/null-undefined
+     * @param {CompanyAdminIdentityAggregateArgs} args - Select which aggregations you would like to apply and on what fields.
+     * @example
+     * // Ordered by age ascending
+     * // Where email contains prisma.io
+     * // Limited to the 10 users
+     * const aggregations = await prisma.user.aggregate({
+     *   _avg: {
+     *     age: true,
+     *   },
+     *   where: {
+     *     email: {
+     *       contains: "prisma.io",
+     *     },
+     *   },
+     *   orderBy: {
+     *     age: "asc",
+     *   },
+     *   take: 10,
+     * })
+    **/
+    aggregate<T extends CompanyAdminIdentityAggregateArgs>(args: Subset<T, CompanyAdminIdentityAggregateArgs>): Prisma.PrismaPromise<GetCompanyAdminIdentityAggregateType<T>>
+
+    /**
+     * Group by CompanyAdminIdentity.
+     * Note, that providing `undefined` is treated as the value not being there.
+     * Read more here: https://pris.ly/d/null-undefined
+     * @param {CompanyAdminIdentityGroupByArgs} args - Group by arguments.
+     * @example
+     * // Group by city, order by createdAt, get count
+     * const result = await prisma.user.groupBy({
+     *   by: ['city', 'createdAt'],
+     *   orderBy: {
+     *     createdAt: true
+     *   },
+     *   _count: {
+     *     _all: true
+     *   },
+     * })
+     *
+    **/
+    groupBy<
+      T extends CompanyAdminIdentityGroupByArgs,
+      HasSelectOrTake extends Or<
+        Extends<'skip', Keys<T>>,
+        Extends<'take', Keys<T>>
+      >,
+      OrderByArg extends True extends HasSelectOrTake
+        ? { orderBy: CompanyAdminIdentityGroupByArgs['orderBy'] }
+        : { orderBy?: CompanyAdminIdentityGroupByArgs['orderBy'] },
+      OrderFields extends ExcludeUnderscoreKeys<Keys<MaybeTupleToUnion<T['orderBy']>>>,
+      ByFields extends MaybeTupleToUnion<T['by']>,
+      ByValid extends Has<ByFields, OrderFields>,
+      HavingFields extends GetHavingFields<T['having']>,
+      HavingValid extends Has<ByFields, HavingFields>,
+      ByEmpty extends T['by'] extends never[] ? True : False,
+      InputErrors extends ByEmpty extends True
+      ? `Error: "by" must not be empty.`
+      : HavingValid extends False
+      ? {
+          [P in HavingFields]: P extends ByFields
+            ? never
+            : P extends string
+            ? `Error: Field "${P}" used in "having" needs to be provided in "by".`
+            : [
+                Error,
+                'Field ',
+                P,
+                ` in "having" needs to be provided in "by"`,
+              ]
+        }[HavingFields]
+      : 'take' extends Keys<T>
+      ? 'orderBy' extends Keys<T>
+        ? ByValid extends True
+          ? {}
+          : {
+              [P in OrderFields]: P extends ByFields
+                ? never
+                : `Error: Field "${P}" in "orderBy" needs to be provided in "by"`
+            }[OrderFields]
+        : 'Error: If you provide "take", you also need to provide "orderBy"'
+      : 'skip' extends Keys<T>
+      ? 'orderBy' extends Keys<T>
+        ? ByValid extends True
+          ? {}
+          : {
+              [P in OrderFields]: P extends ByFields
+                ? never
+                : `Error: Field "${P}" in "orderBy" needs to be provided in "by"`
+            }[OrderFields]
+        : 'Error: If you provide "skip", you also need to provide "orderBy"'
+      : ByValid extends True
+      ? {}
+      : {
+          [P in OrderFields]: P extends ByFields
+            ? never
+            : `Error: Field "${P}" in "orderBy" needs to be provided in "by"`
+        }[OrderFields]
+    >(args: SubsetIntersection<T, CompanyAdminIdentityGroupByArgs, OrderByArg> & InputErrors): {} extends InputErrors ? GetCompanyAdminIdentityGroupByPayload<T> : Prisma.PrismaPromise<InputErrors>
+  /**
+   * Fields of the CompanyAdminIdentity model
+   */
+  readonly fields: CompanyAdminIdentityFieldRefs;
+  }
+
+  /**
+   * The delegate class that acts as a "Promise-like" for CompanyAdminIdentity.
+   * Why is this prefixed with `Prisma__`?
+   * Because we want to prevent naming conflicts as mentioned in
+   * https://github.com/prisma/prisma-client-js/issues/707
+   */
+  export interface Prisma__CompanyAdminIdentityClient<T, Null = never, ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs, GlobalOmitOptions = {}> extends Prisma.PrismaPromise<T> {
+    readonly [Symbol.toStringTag]: "PrismaPromise"
+    company<T extends CompanyDefaultArgs<ExtArgs> = {}>(args?: Subset<T, CompanyDefaultArgs<ExtArgs>>): Prisma__CompanyClient<$Result.GetResult<Prisma.$CompanyPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | Null, Null, ExtArgs, GlobalOmitOptions>
+    /**
+     * Attaches callbacks for the resolution and/or rejection of the Promise.
+     * @param onfulfilled The callback to execute when the Promise is resolved.
+     * @param onrejected The callback to execute when the Promise is rejected.
+     * @returns A Promise for the completion of which ever callback is executed.
+     */
+    then<TResult1 = T, TResult2 = never>(onfulfilled?: ((value: T) => TResult1 | PromiseLike<TResult1>) | undefined | null, onrejected?: ((reason: any) => TResult2 | PromiseLike<TResult2>) | undefined | null): $Utils.JsPromise<TResult1 | TResult2>
+    /**
+     * Attaches a callback for only the rejection of the Promise.
+     * @param onrejected The callback to execute when the Promise is rejected.
+     * @returns A Promise for the completion of the callback.
+     */
+    catch<TResult = never>(onrejected?: ((reason: any) => TResult | PromiseLike<TResult>) | undefined | null): $Utils.JsPromise<T | TResult>
+    /**
+     * Attaches a callback that is invoked when the Promise is settled (fulfilled or rejected). The
+     * resolved value cannot be modified from the callback.
+     * @param onfinally The callback to execute when the Promise is settled (fulfilled or rejected).
+     * @returns A Promise for the completion of the callback.
+     */
+    finally(onfinally?: (() => void) | undefined | null): $Utils.JsPromise<T>
+  }
+
+
+
+
+  /**
+   * Fields of the CompanyAdminIdentity model
+   */
+  interface CompanyAdminIdentityFieldRefs {
+    readonly id: FieldRef<"CompanyAdminIdentity", 'String'>
+    readonly companyId: FieldRef<"CompanyAdminIdentity", 'String'>
+    readonly email: FieldRef<"CompanyAdminIdentity", 'String'>
+    readonly createdAt: FieldRef<"CompanyAdminIdentity", 'DateTime'>
+  }
+
+
+  // Custom InputTypes
+  /**
+   * CompanyAdminIdentity findUnique
+   */
+  export type CompanyAdminIdentityFindUniqueArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Select specific fields to fetch from the CompanyAdminIdentity
+     */
+    select?: CompanyAdminIdentitySelect<ExtArgs> | null
+    /**
+     * Omit specific fields from the CompanyAdminIdentity
+     */
+    omit?: CompanyAdminIdentityOmit<ExtArgs> | null
+    /**
+     * Choose, which related nodes to fetch as well
+     */
+    include?: CompanyAdminIdentityInclude<ExtArgs> | null
+    /**
+     * Filter, which CompanyAdminIdentity to fetch.
+     */
+    where: CompanyAdminIdentityWhereUniqueInput
+  }
+
+  /**
+   * CompanyAdminIdentity findUniqueOrThrow
+   */
+  export type CompanyAdminIdentityFindUniqueOrThrowArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Select specific fields to fetch from the CompanyAdminIdentity
+     */
+    select?: CompanyAdminIdentitySelect<ExtArgs> | null
+    /**
+     * Omit specific fields from the CompanyAdminIdentity
+     */
+    omit?: CompanyAdminIdentityOmit<ExtArgs> | null
+    /**
+     * Choose, which related nodes to fetch as well
+     */
+    include?: CompanyAdminIdentityInclude<ExtArgs> | null
+    /**
+     * Filter, which CompanyAdminIdentity to fetch.
+     */
+    where: CompanyAdminIdentityWhereUniqueInput
+  }
+
+  /**
+   * CompanyAdminIdentity findFirst
+   */
+  export type CompanyAdminIdentityFindFirstArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Select specific fields to fetch from the CompanyAdminIdentity
+     */
+    select?: CompanyAdminIdentitySelect<ExtArgs> | null
+    /**
+     * Omit specific fields from the CompanyAdminIdentity
+     */
+    omit?: CompanyAdminIdentityOmit<ExtArgs> | null
+    /**
+     * Choose, which related nodes to fetch as well
+     */
+    include?: CompanyAdminIdentityInclude<ExtArgs> | null
+    /**
+     * Filter, which CompanyAdminIdentity to fetch.
+     */
+    where?: CompanyAdminIdentityWhereInput
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/sorting Sorting Docs}
+     *
+     * Determine the order of CompanyAdminIdentities to fetch.
+     */
+    orderBy?: CompanyAdminIdentityOrderByWithRelationInput | CompanyAdminIdentityOrderByWithRelationInput[]
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination#cursor-based-pagination Cursor Docs}
+     *
+     * Sets the position for searching for CompanyAdminIdentities.
+     */
+    cursor?: CompanyAdminIdentityWhereUniqueInput
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
+     *
+     * Take `±n` CompanyAdminIdentities from the position of the cursor.
+     */
+    take?: number
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
+     *
+     * Skip the first `n` CompanyAdminIdentities.
+     */
+    skip?: number
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/distinct Distinct Docs}
+     *
+     * Filter by unique combinations of CompanyAdminIdentities.
+     */
+    distinct?: CompanyAdminIdentityScalarFieldEnum | CompanyAdminIdentityScalarFieldEnum[]
+  }
+
+  /**
+   * CompanyAdminIdentity findFirstOrThrow
+   */
+  export type CompanyAdminIdentityFindFirstOrThrowArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Select specific fields to fetch from the CompanyAdminIdentity
+     */
+    select?: CompanyAdminIdentitySelect<ExtArgs> | null
+    /**
+     * Omit specific fields from the CompanyAdminIdentity
+     */
+    omit?: CompanyAdminIdentityOmit<ExtArgs> | null
+    /**
+     * Choose, which related nodes to fetch as well
+     */
+    include?: CompanyAdminIdentityInclude<ExtArgs> | null
+    /**
+     * Filter, which CompanyAdminIdentity to fetch.
+     */
+    where?: CompanyAdminIdentityWhereInput
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/sorting Sorting Docs}
+     *
+     * Determine the order of CompanyAdminIdentities to fetch.
+     */
+    orderBy?: CompanyAdminIdentityOrderByWithRelationInput | CompanyAdminIdentityOrderByWithRelationInput[]
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination#cursor-based-pagination Cursor Docs}
+     *
+     * Sets the position for searching for CompanyAdminIdentities.
+     */
+    cursor?: CompanyAdminIdentityWhereUniqueInput
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
+     *
+     * Take `±n` CompanyAdminIdentities from the position of the cursor.
+     */
+    take?: number
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
+     *
+     * Skip the first `n` CompanyAdminIdentities.
+     */
+    skip?: number
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/distinct Distinct Docs}
+     *
+     * Filter by unique combinations of CompanyAdminIdentities.
+     */
+    distinct?: CompanyAdminIdentityScalarFieldEnum | CompanyAdminIdentityScalarFieldEnum[]
+  }
+
+  /**
+   * CompanyAdminIdentity findMany
+   */
+  export type CompanyAdminIdentityFindManyArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Select specific fields to fetch from the CompanyAdminIdentity
+     */
+    select?: CompanyAdminIdentitySelect<ExtArgs> | null
+    /**
+     * Omit specific fields from the CompanyAdminIdentity
+     */
+    omit?: CompanyAdminIdentityOmit<ExtArgs> | null
+    /**
+     * Choose, which related nodes to fetch as well
+     */
+    include?: CompanyAdminIdentityInclude<ExtArgs> | null
+    /**
+     * Filter, which CompanyAdminIdentities to fetch.
+     */
+    where?: CompanyAdminIdentityWhereInput
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/sorting Sorting Docs}
+     *
+     * Determine the order of CompanyAdminIdentities to fetch.
+     */
+    orderBy?: CompanyAdminIdentityOrderByWithRelationInput | CompanyAdminIdentityOrderByWithRelationInput[]
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination#cursor-based-pagination Cursor Docs}
+     *
+     * Sets the position for listing CompanyAdminIdentities.
+     */
+    cursor?: CompanyAdminIdentityWhereUniqueInput
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
+     *
+     * Take `±n` CompanyAdminIdentities from the position of the cursor.
+     */
+    take?: number
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
+     *
+     * Skip the first `n` CompanyAdminIdentities.
+     */
+    skip?: number
+    distinct?: CompanyAdminIdentityScalarFieldEnum | CompanyAdminIdentityScalarFieldEnum[]
+  }
+
+  /**
+   * CompanyAdminIdentity create
+   */
+  export type CompanyAdminIdentityCreateArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Select specific fields to fetch from the CompanyAdminIdentity
+     */
+    select?: CompanyAdminIdentitySelect<ExtArgs> | null
+    /**
+     * Omit specific fields from the CompanyAdminIdentity
+     */
+    omit?: CompanyAdminIdentityOmit<ExtArgs> | null
+    /**
+     * Choose, which related nodes to fetch as well
+     */
+    include?: CompanyAdminIdentityInclude<ExtArgs> | null
+    /**
+     * The data needed to create a CompanyAdminIdentity.
+     */
+    data: XOR<CompanyAdminIdentityCreateInput, CompanyAdminIdentityUncheckedCreateInput>
+  }
+
+  /**
+   * CompanyAdminIdentity createMany
+   */
+  export type CompanyAdminIdentityCreateManyArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * The data used to create many CompanyAdminIdentities.
+     */
+    data: CompanyAdminIdentityCreateManyInput | CompanyAdminIdentityCreateManyInput[]
+    skipDuplicates?: boolean
+  }
+
+  /**
+   * CompanyAdminIdentity createManyAndReturn
+   */
+  export type CompanyAdminIdentityCreateManyAndReturnArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Select specific fields to fetch from the CompanyAdminIdentity
+     */
+    select?: CompanyAdminIdentitySelectCreateManyAndReturn<ExtArgs> | null
+    /**
+     * Omit specific fields from the CompanyAdminIdentity
+     */
+    omit?: CompanyAdminIdentityOmit<ExtArgs> | null
+    /**
+     * The data used to create many CompanyAdminIdentities.
+     */
+    data: CompanyAdminIdentityCreateManyInput | CompanyAdminIdentityCreateManyInput[]
+    skipDuplicates?: boolean
+    /**
+     * Choose, which related nodes to fetch as well
+     */
+    include?: CompanyAdminIdentityIncludeCreateManyAndReturn<ExtArgs> | null
+  }
+
+  /**
+   * CompanyAdminIdentity update
+   */
+  export type CompanyAdminIdentityUpdateArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Select specific fields to fetch from the CompanyAdminIdentity
+     */
+    select?: CompanyAdminIdentitySelect<ExtArgs> | null
+    /**
+     * Omit specific fields from the CompanyAdminIdentity
+     */
+    omit?: CompanyAdminIdentityOmit<ExtArgs> | null
+    /**
+     * Choose, which related nodes to fetch as well
+     */
+    include?: CompanyAdminIdentityInclude<ExtArgs> | null
+    /**
+     * The data needed to update a CompanyAdminIdentity.
+     */
+    data: XOR<CompanyAdminIdentityUpdateInput, CompanyAdminIdentityUncheckedUpdateInput>
+    /**
+     * Choose, which CompanyAdminIdentity to update.
+     */
+    where: CompanyAdminIdentityWhereUniqueInput
+  }
+
+  /**
+   * CompanyAdminIdentity updateMany
+   */
+  export type CompanyAdminIdentityUpdateManyArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * The data used to update CompanyAdminIdentities.
+     */
+    data: XOR<CompanyAdminIdentityUpdateManyMutationInput, CompanyAdminIdentityUncheckedUpdateManyInput>
+    /**
+     * Filter which CompanyAdminIdentities to update
+     */
+    where?: CompanyAdminIdentityWhereInput
+    /**
+     * Limit how many CompanyAdminIdentities to update.
+     */
+    limit?: number
+  }
+
+  /**
+   * CompanyAdminIdentity updateManyAndReturn
+   */
+  export type CompanyAdminIdentityUpdateManyAndReturnArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Select specific fields to fetch from the CompanyAdminIdentity
+     */
+    select?: CompanyAdminIdentitySelectUpdateManyAndReturn<ExtArgs> | null
+    /**
+     * Omit specific fields from the CompanyAdminIdentity
+     */
+    omit?: CompanyAdminIdentityOmit<ExtArgs> | null
+    /**
+     * The data used to update CompanyAdminIdentities.
+     */
+    data: XOR<CompanyAdminIdentityUpdateManyMutationInput, CompanyAdminIdentityUncheckedUpdateManyInput>
+    /**
+     * Filter which CompanyAdminIdentities to update
+     */
+    where?: CompanyAdminIdentityWhereInput
+    /**
+     * Limit how many CompanyAdminIdentities to update.
+     */
+    limit?: number
+    /**
+     * Choose, which related nodes to fetch as well
+     */
+    include?: CompanyAdminIdentityIncludeUpdateManyAndReturn<ExtArgs> | null
+  }
+
+  /**
+   * CompanyAdminIdentity upsert
+   */
+  export type CompanyAdminIdentityUpsertArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Select specific fields to fetch from the CompanyAdminIdentity
+     */
+    select?: CompanyAdminIdentitySelect<ExtArgs> | null
+    /**
+     * Omit specific fields from the CompanyAdminIdentity
+     */
+    omit?: CompanyAdminIdentityOmit<ExtArgs> | null
+    /**
+     * Choose, which related nodes to fetch as well
+     */
+    include?: CompanyAdminIdentityInclude<ExtArgs> | null
+    /**
+     * The filter to search for the CompanyAdminIdentity to update in case it exists.
+     */
+    where: CompanyAdminIdentityWhereUniqueInput
+    /**
+     * In case the CompanyAdminIdentity found by the `where` argument doesn't exist, create a new CompanyAdminIdentity with this data.
+     */
+    create: XOR<CompanyAdminIdentityCreateInput, CompanyAdminIdentityUncheckedCreateInput>
+    /**
+     * In case the CompanyAdminIdentity was found with the provided `where` argument, update it with this data.
+     */
+    update: XOR<CompanyAdminIdentityUpdateInput, CompanyAdminIdentityUncheckedUpdateInput>
+  }
+
+  /**
+   * CompanyAdminIdentity delete
+   */
+  export type CompanyAdminIdentityDeleteArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Select specific fields to fetch from the CompanyAdminIdentity
+     */
+    select?: CompanyAdminIdentitySelect<ExtArgs> | null
+    /**
+     * Omit specific fields from the CompanyAdminIdentity
+     */
+    omit?: CompanyAdminIdentityOmit<ExtArgs> | null
+    /**
+     * Choose, which related nodes to fetch as well
+     */
+    include?: CompanyAdminIdentityInclude<ExtArgs> | null
+    /**
+     * Filter which CompanyAdminIdentity to delete.
+     */
+    where: CompanyAdminIdentityWhereUniqueInput
+  }
+
+  /**
+   * CompanyAdminIdentity deleteMany
+   */
+  export type CompanyAdminIdentityDeleteManyArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Filter which CompanyAdminIdentities to delete
+     */
+    where?: CompanyAdminIdentityWhereInput
+    /**
+     * Limit how many CompanyAdminIdentities to delete.
+     */
+    limit?: number
+  }
+
+  /**
+   * CompanyAdminIdentity without action
+   */
+  export type CompanyAdminIdentityDefaultArgs<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
+    /**
+     * Select specific fields to fetch from the CompanyAdminIdentity
+     */
+    select?: CompanyAdminIdentitySelect<ExtArgs> | null
+    /**
+     * Omit specific fields from the CompanyAdminIdentity
+     */
+    omit?: CompanyAdminIdentityOmit<ExtArgs> | null
+    /**
+     * Choose, which related nodes to fetch as well
+     */
+    include?: CompanyAdminIdentityInclude<ExtArgs> | null
   }
 
 
@@ -3501,43 +4674,43 @@ export namespace Prisma {
     where?: SuperAdminAuditLogWhereInput
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/sorting Sorting Docs}
-     * 
+     *
      * Determine the order of SuperAdminAuditLogs to fetch.
      */
     orderBy?: SuperAdminAuditLogOrderByWithRelationInput | SuperAdminAuditLogOrderByWithRelationInput[]
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination#cursor-based-pagination Cursor Docs}
-     * 
+     *
      * Sets the start position
      */
     cursor?: SuperAdminAuditLogWhereUniqueInput
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
-     * 
+     *
      * Take `±n` SuperAdminAuditLogs from the position of the cursor.
      */
     take?: number
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
-     * 
+     *
      * Skip the first `n` SuperAdminAuditLogs.
      */
     skip?: number
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/aggregations Aggregation Docs}
-     * 
+     *
      * Count returned SuperAdminAuditLogs
     **/
     _count?: true | SuperAdminAuditLogCountAggregateInputType
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/aggregations Aggregation Docs}
-     * 
+     *
      * Select which fields to find the minimum value
     **/
     _min?: SuperAdminAuditLogMinAggregateInputType
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/aggregations Aggregation Docs}
-     * 
+     *
      * Select which fields to find the maximum value
     **/
     _max?: SuperAdminAuditLogMaxAggregateInputType
@@ -3740,13 +4913,13 @@ export namespace Prisma {
      * @example
      * // Get all SuperAdminAuditLogs
      * const superAdminAuditLogs = await prisma.superAdminAuditLog.findMany()
-     * 
+     *
      * // Get first 10 SuperAdminAuditLogs
      * const superAdminAuditLogs = await prisma.superAdminAuditLog.findMany({ take: 10 })
-     * 
+     *
      * // Only select the `id`
      * const superAdminAuditLogWithIdOnly = await prisma.superAdminAuditLog.findMany({ select: { id: true } })
-     * 
+     *
      */
     findMany<T extends SuperAdminAuditLogFindManyArgs>(args?: SelectSubset<T, SuperAdminAuditLogFindManyArgs<ExtArgs>>): Prisma.PrismaPromise<$Result.GetResult<Prisma.$SuperAdminAuditLogPayload<ExtArgs>, T, "findMany", GlobalOmitOptions>>
 
@@ -3760,7 +4933,7 @@ export namespace Prisma {
      *     // ... data to create a SuperAdminAuditLog
      *   }
      * })
-     * 
+     *
      */
     create<T extends SuperAdminAuditLogCreateArgs>(args: SelectSubset<T, SuperAdminAuditLogCreateArgs<ExtArgs>>): Prisma__SuperAdminAuditLogClient<$Result.GetResult<Prisma.$SuperAdminAuditLogPayload<ExtArgs>, T, "create", GlobalOmitOptions>, never, ExtArgs, GlobalOmitOptions>
 
@@ -3774,7 +4947,7 @@ export namespace Prisma {
      *     // ... provide data here
      *   ]
      * })
-     *     
+     *
      */
     createMany<T extends SuperAdminAuditLogCreateManyArgs>(args?: SelectSubset<T, SuperAdminAuditLogCreateManyArgs<ExtArgs>>): Prisma.PrismaPromise<BatchPayload>
 
@@ -3788,7 +4961,7 @@ export namespace Prisma {
      *     // ... provide data here
      *   ]
      * })
-     * 
+     *
      * // Create many SuperAdminAuditLogs and only return the `id`
      * const superAdminAuditLogWithIdOnly = await prisma.superAdminAuditLog.createManyAndReturn({
      *   select: { id: true },
@@ -3798,7 +4971,7 @@ export namespace Prisma {
      * })
      * Note, that providing `undefined` is treated as the value not being there.
      * Read more here: https://pris.ly/d/null-undefined
-     * 
+     *
      */
     createManyAndReturn<T extends SuperAdminAuditLogCreateManyAndReturnArgs>(args?: SelectSubset<T, SuperAdminAuditLogCreateManyAndReturnArgs<ExtArgs>>): Prisma.PrismaPromise<$Result.GetResult<Prisma.$SuperAdminAuditLogPayload<ExtArgs>, T, "createManyAndReturn", GlobalOmitOptions>>
 
@@ -3812,7 +4985,7 @@ export namespace Prisma {
      *     // ... filter to delete one SuperAdminAuditLog
      *   }
      * })
-     * 
+     *
      */
     delete<T extends SuperAdminAuditLogDeleteArgs>(args: SelectSubset<T, SuperAdminAuditLogDeleteArgs<ExtArgs>>): Prisma__SuperAdminAuditLogClient<$Result.GetResult<Prisma.$SuperAdminAuditLogPayload<ExtArgs>, T, "delete", GlobalOmitOptions>, never, ExtArgs, GlobalOmitOptions>
 
@@ -3829,7 +5002,7 @@ export namespace Prisma {
      *     // ... provide data here
      *   }
      * })
-     * 
+     *
      */
     update<T extends SuperAdminAuditLogUpdateArgs>(args: SelectSubset<T, SuperAdminAuditLogUpdateArgs<ExtArgs>>): Prisma__SuperAdminAuditLogClient<$Result.GetResult<Prisma.$SuperAdminAuditLogPayload<ExtArgs>, T, "update", GlobalOmitOptions>, never, ExtArgs, GlobalOmitOptions>
 
@@ -3843,7 +5016,7 @@ export namespace Prisma {
      *     // ... provide filter here
      *   }
      * })
-     * 
+     *
      */
     deleteMany<T extends SuperAdminAuditLogDeleteManyArgs>(args?: SelectSubset<T, SuperAdminAuditLogDeleteManyArgs<ExtArgs>>): Prisma.PrismaPromise<BatchPayload>
 
@@ -3862,7 +5035,7 @@ export namespace Prisma {
      *     // ... provide data here
      *   }
      * })
-     * 
+     *
      */
     updateMany<T extends SuperAdminAuditLogUpdateManyArgs>(args: SelectSubset<T, SuperAdminAuditLogUpdateManyArgs<ExtArgs>>): Prisma.PrismaPromise<BatchPayload>
 
@@ -3879,7 +5052,7 @@ export namespace Prisma {
      *     // ... provide data here
      *   ]
      * })
-     * 
+     *
      * // Update zero or more SuperAdminAuditLogs and only return the `id`
      * const superAdminAuditLogWithIdOnly = await prisma.superAdminAuditLog.updateManyAndReturn({
      *   select: { id: true },
@@ -3892,7 +5065,7 @@ export namespace Prisma {
      * })
      * Note, that providing `undefined` is treated as the value not being there.
      * Read more here: https://pris.ly/d/null-undefined
-     * 
+     *
      */
     updateManyAndReturn<T extends SuperAdminAuditLogUpdateManyAndReturnArgs>(args: SelectSubset<T, SuperAdminAuditLogUpdateManyAndReturnArgs<ExtArgs>>): Prisma.PrismaPromise<$Result.GetResult<Prisma.$SuperAdminAuditLogPayload<ExtArgs>, T, "updateManyAndReturn", GlobalOmitOptions>>
 
@@ -3981,7 +5154,7 @@ export namespace Prisma {
      *     _all: true
      *   },
      * })
-     * 
+     *
     **/
     groupBy<
       T extends SuperAdminAuditLogGroupByArgs,
@@ -4093,7 +5266,7 @@ export namespace Prisma {
     readonly metadata: FieldRef<"SuperAdminAuditLog", 'Json'>
     readonly createdAt: FieldRef<"SuperAdminAuditLog", 'DateTime'>
   }
-    
+
 
   // Custom InputTypes
   /**
@@ -4162,31 +5335,31 @@ export namespace Prisma {
     where?: SuperAdminAuditLogWhereInput
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/sorting Sorting Docs}
-     * 
+     *
      * Determine the order of SuperAdminAuditLogs to fetch.
      */
     orderBy?: SuperAdminAuditLogOrderByWithRelationInput | SuperAdminAuditLogOrderByWithRelationInput[]
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination#cursor-based-pagination Cursor Docs}
-     * 
+     *
      * Sets the position for searching for SuperAdminAuditLogs.
      */
     cursor?: SuperAdminAuditLogWhereUniqueInput
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
-     * 
+     *
      * Take `±n` SuperAdminAuditLogs from the position of the cursor.
      */
     take?: number
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
-     * 
+     *
      * Skip the first `n` SuperAdminAuditLogs.
      */
     skip?: number
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/distinct Distinct Docs}
-     * 
+     *
      * Filter by unique combinations of SuperAdminAuditLogs.
      */
     distinct?: SuperAdminAuditLogScalarFieldEnum | SuperAdminAuditLogScalarFieldEnum[]
@@ -4214,31 +5387,31 @@ export namespace Prisma {
     where?: SuperAdminAuditLogWhereInput
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/sorting Sorting Docs}
-     * 
+     *
      * Determine the order of SuperAdminAuditLogs to fetch.
      */
     orderBy?: SuperAdminAuditLogOrderByWithRelationInput | SuperAdminAuditLogOrderByWithRelationInput[]
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination#cursor-based-pagination Cursor Docs}
-     * 
+     *
      * Sets the position for searching for SuperAdminAuditLogs.
      */
     cursor?: SuperAdminAuditLogWhereUniqueInput
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
-     * 
+     *
      * Take `±n` SuperAdminAuditLogs from the position of the cursor.
      */
     take?: number
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
-     * 
+     *
      * Skip the first `n` SuperAdminAuditLogs.
      */
     skip?: number
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/distinct Distinct Docs}
-     * 
+     *
      * Filter by unique combinations of SuperAdminAuditLogs.
      */
     distinct?: SuperAdminAuditLogScalarFieldEnum | SuperAdminAuditLogScalarFieldEnum[]
@@ -4266,25 +5439,25 @@ export namespace Prisma {
     where?: SuperAdminAuditLogWhereInput
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/sorting Sorting Docs}
-     * 
+     *
      * Determine the order of SuperAdminAuditLogs to fetch.
      */
     orderBy?: SuperAdminAuditLogOrderByWithRelationInput | SuperAdminAuditLogOrderByWithRelationInput[]
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination#cursor-based-pagination Cursor Docs}
-     * 
+     *
      * Sets the position for listing SuperAdminAuditLogs.
      */
     cursor?: SuperAdminAuditLogWhereUniqueInput
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
-     * 
+     *
      * Take `±n` SuperAdminAuditLogs from the position of the cursor.
      */
     take?: number
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/pagination Pagination Docs}
-     * 
+     *
      * Skip the first `n` SuperAdminAuditLogs.
      */
     skip?: number
@@ -4571,6 +5744,16 @@ export namespace Prisma {
   export type CompanyScalarFieldEnum = (typeof CompanyScalarFieldEnum)[keyof typeof CompanyScalarFieldEnum]
 
 
+  export const CompanyAdminIdentityScalarFieldEnum: {
+    id: 'id',
+    companyId: 'companyId',
+    email: 'email',
+    createdAt: 'createdAt'
+  };
+
+  export type CompanyAdminIdentityScalarFieldEnum = (typeof CompanyAdminIdentityScalarFieldEnum)[keyof typeof CompanyAdminIdentityScalarFieldEnum]
+
+
   export const SuperAdminAuditLogScalarFieldEnum: {
     id: 'id',
     superAdminId: 'superAdminId',
@@ -4633,91 +5816,91 @@ export namespace Prisma {
    * Reference to a field of type 'String'
    */
   export type StringFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'String'>
-    
+
 
 
   /**
    * Reference to a field of type 'String[]'
    */
   export type ListStringFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'String[]'>
-    
+
 
 
   /**
    * Reference to a field of type 'Boolean'
    */
   export type BooleanFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'Boolean'>
-    
+
 
 
   /**
    * Reference to a field of type 'DateTime'
    */
   export type DateTimeFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'DateTime'>
-    
+
 
 
   /**
    * Reference to a field of type 'DateTime[]'
    */
   export type ListDateTimeFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'DateTime[]'>
-    
+
 
 
   /**
    * Reference to a field of type 'CompanyStatus'
    */
   export type EnumCompanyStatusFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'CompanyStatus'>
-    
+
 
 
   /**
    * Reference to a field of type 'CompanyStatus[]'
    */
   export type ListEnumCompanyStatusFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'CompanyStatus[]'>
-    
+
 
 
   /**
    * Reference to a field of type 'Int'
    */
   export type IntFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'Int'>
-    
+
 
 
   /**
    * Reference to a field of type 'Int[]'
    */
   export type ListIntFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'Int[]'>
-    
+
 
 
   /**
    * Reference to a field of type 'Json'
    */
   export type JsonFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'Json'>
-    
+
 
 
   /**
    * Reference to a field of type 'QueryMode'
    */
   export type EnumQueryModeFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'QueryMode'>
-    
+
 
 
   /**
    * Reference to a field of type 'Float'
    */
   export type FloatFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'Float'>
-    
+
 
 
   /**
    * Reference to a field of type 'Float[]'
    */
   export type ListFloatFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'Float[]'>
-    
+
   /**
    * Deep Input Types
    */
@@ -4806,6 +5989,7 @@ export namespace Prisma {
     createdAt?: DateTimeFilter<"Company"> | Date | string
     updatedAt?: DateTimeFilter<"Company"> | Date | string
     auditLogs?: SuperAdminAuditLogListRelationFilter
+    adminAccounts?: CompanyAdminIdentityListRelationFilter
   }
 
   export type CompanyOrderByWithRelationInput = {
@@ -4823,6 +6007,7 @@ export namespace Prisma {
     createdAt?: SortOrder
     updatedAt?: SortOrder
     auditLogs?: SuperAdminAuditLogOrderByRelationAggregateInput
+    adminAccounts?: CompanyAdminIdentityOrderByRelationAggregateInput
   }
 
   export type CompanyWhereUniqueInput = Prisma.AtLeast<{
@@ -4843,6 +6028,7 @@ export namespace Prisma {
     createdAt?: DateTimeFilter<"Company"> | Date | string
     updatedAt?: DateTimeFilter<"Company"> | Date | string
     auditLogs?: SuperAdminAuditLogListRelationFilter
+    adminAccounts?: CompanyAdminIdentityListRelationFilter
   }, "id" | "slug" | "dbName">
 
   export type CompanyOrderByWithAggregationInput = {
@@ -4883,6 +6069,57 @@ export namespace Prisma {
     maxJobs?: IntWithAggregatesFilter<"Company"> | number
     createdAt?: DateTimeWithAggregatesFilter<"Company"> | Date | string
     updatedAt?: DateTimeWithAggregatesFilter<"Company"> | Date | string
+  }
+
+  export type CompanyAdminIdentityWhereInput = {
+    AND?: CompanyAdminIdentityWhereInput | CompanyAdminIdentityWhereInput[]
+    OR?: CompanyAdminIdentityWhereInput[]
+    NOT?: CompanyAdminIdentityWhereInput | CompanyAdminIdentityWhereInput[]
+    id?: StringFilter<"CompanyAdminIdentity"> | string
+    companyId?: StringFilter<"CompanyAdminIdentity"> | string
+    email?: StringFilter<"CompanyAdminIdentity"> | string
+    createdAt?: DateTimeFilter<"CompanyAdminIdentity"> | Date | string
+    company?: XOR<CompanyScalarRelationFilter, CompanyWhereInput>
+  }
+
+  export type CompanyAdminIdentityOrderByWithRelationInput = {
+    id?: SortOrder
+    companyId?: SortOrder
+    email?: SortOrder
+    createdAt?: SortOrder
+    company?: CompanyOrderByWithRelationInput
+  }
+
+  export type CompanyAdminIdentityWhereUniqueInput = Prisma.AtLeast<{
+    id?: string
+    companyId_email?: CompanyAdminIdentityCompanyIdEmailCompoundUniqueInput
+    AND?: CompanyAdminIdentityWhereInput | CompanyAdminIdentityWhereInput[]
+    OR?: CompanyAdminIdentityWhereInput[]
+    NOT?: CompanyAdminIdentityWhereInput | CompanyAdminIdentityWhereInput[]
+    companyId?: StringFilter<"CompanyAdminIdentity"> | string
+    email?: StringFilter<"CompanyAdminIdentity"> | string
+    createdAt?: DateTimeFilter<"CompanyAdminIdentity"> | Date | string
+    company?: XOR<CompanyScalarRelationFilter, CompanyWhereInput>
+  }, "id" | "companyId_email">
+
+  export type CompanyAdminIdentityOrderByWithAggregationInput = {
+    id?: SortOrder
+    companyId?: SortOrder
+    email?: SortOrder
+    createdAt?: SortOrder
+    _count?: CompanyAdminIdentityCountOrderByAggregateInput
+    _max?: CompanyAdminIdentityMaxOrderByAggregateInput
+    _min?: CompanyAdminIdentityMinOrderByAggregateInput
+  }
+
+  export type CompanyAdminIdentityScalarWhereWithAggregatesInput = {
+    AND?: CompanyAdminIdentityScalarWhereWithAggregatesInput | CompanyAdminIdentityScalarWhereWithAggregatesInput[]
+    OR?: CompanyAdminIdentityScalarWhereWithAggregatesInput[]
+    NOT?: CompanyAdminIdentityScalarWhereWithAggregatesInput | CompanyAdminIdentityScalarWhereWithAggregatesInput[]
+    id?: StringWithAggregatesFilter<"CompanyAdminIdentity"> | string
+    companyId?: StringWithAggregatesFilter<"CompanyAdminIdentity"> | string
+    email?: StringWithAggregatesFilter<"CompanyAdminIdentity"> | string
+    createdAt?: DateTimeWithAggregatesFilter<"CompanyAdminIdentity"> | Date | string
   }
 
   export type SuperAdminAuditLogWhereInput = {
@@ -5037,6 +6274,7 @@ export namespace Prisma {
     createdAt?: Date | string
     updatedAt?: Date | string
     auditLogs?: SuperAdminAuditLogCreateNestedManyWithoutCompanyInput
+    adminAccounts?: CompanyAdminIdentityCreateNestedManyWithoutCompanyInput
   }
 
   export type CompanyUncheckedCreateInput = {
@@ -5054,6 +6292,7 @@ export namespace Prisma {
     createdAt?: Date | string
     updatedAt?: Date | string
     auditLogs?: SuperAdminAuditLogUncheckedCreateNestedManyWithoutCompanyInput
+    adminAccounts?: CompanyAdminIdentityUncheckedCreateNestedManyWithoutCompanyInput
   }
 
   export type CompanyUpdateInput = {
@@ -5071,6 +6310,7 @@ export namespace Prisma {
     createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
     updatedAt?: DateTimeFieldUpdateOperationsInput | Date | string
     auditLogs?: SuperAdminAuditLogUpdateManyWithoutCompanyNestedInput
+    adminAccounts?: CompanyAdminIdentityUpdateManyWithoutCompanyNestedInput
   }
 
   export type CompanyUncheckedUpdateInput = {
@@ -5088,6 +6328,7 @@ export namespace Prisma {
     createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
     updatedAt?: DateTimeFieldUpdateOperationsInput | Date | string
     auditLogs?: SuperAdminAuditLogUncheckedUpdateManyWithoutCompanyNestedInput
+    adminAccounts?: CompanyAdminIdentityUncheckedUpdateManyWithoutCompanyNestedInput
   }
 
   export type CompanyCreateManyInput = {
@@ -5136,6 +6377,54 @@ export namespace Prisma {
     maxJobs?: IntFieldUpdateOperationsInput | number
     createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
     updatedAt?: DateTimeFieldUpdateOperationsInput | Date | string
+  }
+
+  export type CompanyAdminIdentityCreateInput = {
+    id?: string
+    email: string
+    createdAt?: Date | string
+    company: CompanyCreateNestedOneWithoutAdminAccountsInput
+  }
+
+  export type CompanyAdminIdentityUncheckedCreateInput = {
+    id?: string
+    companyId: string
+    email: string
+    createdAt?: Date | string
+  }
+
+  export type CompanyAdminIdentityUpdateInput = {
+    id?: StringFieldUpdateOperationsInput | string
+    email?: StringFieldUpdateOperationsInput | string
+    createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
+    company?: CompanyUpdateOneRequiredWithoutAdminAccountsNestedInput
+  }
+
+  export type CompanyAdminIdentityUncheckedUpdateInput = {
+    id?: StringFieldUpdateOperationsInput | string
+    companyId?: StringFieldUpdateOperationsInput | string
+    email?: StringFieldUpdateOperationsInput | string
+    createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
+  }
+
+  export type CompanyAdminIdentityCreateManyInput = {
+    id?: string
+    companyId: string
+    email: string
+    createdAt?: Date | string
+  }
+
+  export type CompanyAdminIdentityUpdateManyMutationInput = {
+    id?: StringFieldUpdateOperationsInput | string
+    email?: StringFieldUpdateOperationsInput | string
+    createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
+  }
+
+  export type CompanyAdminIdentityUncheckedUpdateManyInput = {
+    id?: StringFieldUpdateOperationsInput | string
+    companyId?: StringFieldUpdateOperationsInput | string
+    email?: StringFieldUpdateOperationsInput | string
+    createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
   }
 
   export type SuperAdminAuditLogCreateInput = {
@@ -5343,9 +6632,19 @@ export namespace Prisma {
     not?: NestedIntFilter<$PrismaModel> | number
   }
 
+  export type CompanyAdminIdentityListRelationFilter = {
+    every?: CompanyAdminIdentityWhereInput
+    some?: CompanyAdminIdentityWhereInput
+    none?: CompanyAdminIdentityWhereInput
+  }
+
   export type SortOrderInput = {
     sort: SortOrder
     nulls?: NullsOrder
+  }
+
+  export type CompanyAdminIdentityOrderByRelationAggregateInput = {
+    _count?: SortOrder
   }
 
   export type CompanyCountOrderByAggregateInput = {
@@ -5448,6 +6747,37 @@ export namespace Prisma {
     _sum?: NestedIntFilter<$PrismaModel>
     _min?: NestedIntFilter<$PrismaModel>
     _max?: NestedIntFilter<$PrismaModel>
+  }
+
+  export type CompanyScalarRelationFilter = {
+    is?: CompanyWhereInput
+    isNot?: CompanyWhereInput
+  }
+
+  export type CompanyAdminIdentityCompanyIdEmailCompoundUniqueInput = {
+    companyId: string
+    email: string
+  }
+
+  export type CompanyAdminIdentityCountOrderByAggregateInput = {
+    id?: SortOrder
+    companyId?: SortOrder
+    email?: SortOrder
+    createdAt?: SortOrder
+  }
+
+  export type CompanyAdminIdentityMaxOrderByAggregateInput = {
+    id?: SortOrder
+    companyId?: SortOrder
+    email?: SortOrder
+    createdAt?: SortOrder
+  }
+
+  export type CompanyAdminIdentityMinOrderByAggregateInput = {
+    id?: SortOrder
+    companyId?: SortOrder
+    email?: SortOrder
+    createdAt?: SortOrder
   }
   export type JsonNullableFilter<$PrismaModel = never> =
     | PatchUndefined<
@@ -5595,11 +6925,25 @@ export namespace Prisma {
     connect?: SuperAdminAuditLogWhereUniqueInput | SuperAdminAuditLogWhereUniqueInput[]
   }
 
+  export type CompanyAdminIdentityCreateNestedManyWithoutCompanyInput = {
+    create?: XOR<CompanyAdminIdentityCreateWithoutCompanyInput, CompanyAdminIdentityUncheckedCreateWithoutCompanyInput> | CompanyAdminIdentityCreateWithoutCompanyInput[] | CompanyAdminIdentityUncheckedCreateWithoutCompanyInput[]
+    connectOrCreate?: CompanyAdminIdentityCreateOrConnectWithoutCompanyInput | CompanyAdminIdentityCreateOrConnectWithoutCompanyInput[]
+    createMany?: CompanyAdminIdentityCreateManyCompanyInputEnvelope
+    connect?: CompanyAdminIdentityWhereUniqueInput | CompanyAdminIdentityWhereUniqueInput[]
+  }
+
   export type SuperAdminAuditLogUncheckedCreateNestedManyWithoutCompanyInput = {
     create?: XOR<SuperAdminAuditLogCreateWithoutCompanyInput, SuperAdminAuditLogUncheckedCreateWithoutCompanyInput> | SuperAdminAuditLogCreateWithoutCompanyInput[] | SuperAdminAuditLogUncheckedCreateWithoutCompanyInput[]
     connectOrCreate?: SuperAdminAuditLogCreateOrConnectWithoutCompanyInput | SuperAdminAuditLogCreateOrConnectWithoutCompanyInput[]
     createMany?: SuperAdminAuditLogCreateManyCompanyInputEnvelope
     connect?: SuperAdminAuditLogWhereUniqueInput | SuperAdminAuditLogWhereUniqueInput[]
+  }
+
+  export type CompanyAdminIdentityUncheckedCreateNestedManyWithoutCompanyInput = {
+    create?: XOR<CompanyAdminIdentityCreateWithoutCompanyInput, CompanyAdminIdentityUncheckedCreateWithoutCompanyInput> | CompanyAdminIdentityCreateWithoutCompanyInput[] | CompanyAdminIdentityUncheckedCreateWithoutCompanyInput[]
+    connectOrCreate?: CompanyAdminIdentityCreateOrConnectWithoutCompanyInput | CompanyAdminIdentityCreateOrConnectWithoutCompanyInput[]
+    createMany?: CompanyAdminIdentityCreateManyCompanyInputEnvelope
+    connect?: CompanyAdminIdentityWhereUniqueInput | CompanyAdminIdentityWhereUniqueInput[]
   }
 
   export type NullableStringFieldUpdateOperationsInput = {
@@ -5632,6 +6976,20 @@ export namespace Prisma {
     deleteMany?: SuperAdminAuditLogScalarWhereInput | SuperAdminAuditLogScalarWhereInput[]
   }
 
+  export type CompanyAdminIdentityUpdateManyWithoutCompanyNestedInput = {
+    create?: XOR<CompanyAdminIdentityCreateWithoutCompanyInput, CompanyAdminIdentityUncheckedCreateWithoutCompanyInput> | CompanyAdminIdentityCreateWithoutCompanyInput[] | CompanyAdminIdentityUncheckedCreateWithoutCompanyInput[]
+    connectOrCreate?: CompanyAdminIdentityCreateOrConnectWithoutCompanyInput | CompanyAdminIdentityCreateOrConnectWithoutCompanyInput[]
+    upsert?: CompanyAdminIdentityUpsertWithWhereUniqueWithoutCompanyInput | CompanyAdminIdentityUpsertWithWhereUniqueWithoutCompanyInput[]
+    createMany?: CompanyAdminIdentityCreateManyCompanyInputEnvelope
+    set?: CompanyAdminIdentityWhereUniqueInput | CompanyAdminIdentityWhereUniqueInput[]
+    disconnect?: CompanyAdminIdentityWhereUniqueInput | CompanyAdminIdentityWhereUniqueInput[]
+    delete?: CompanyAdminIdentityWhereUniqueInput | CompanyAdminIdentityWhereUniqueInput[]
+    connect?: CompanyAdminIdentityWhereUniqueInput | CompanyAdminIdentityWhereUniqueInput[]
+    update?: CompanyAdminIdentityUpdateWithWhereUniqueWithoutCompanyInput | CompanyAdminIdentityUpdateWithWhereUniqueWithoutCompanyInput[]
+    updateMany?: CompanyAdminIdentityUpdateManyWithWhereWithoutCompanyInput | CompanyAdminIdentityUpdateManyWithWhereWithoutCompanyInput[]
+    deleteMany?: CompanyAdminIdentityScalarWhereInput | CompanyAdminIdentityScalarWhereInput[]
+  }
+
   export type SuperAdminAuditLogUncheckedUpdateManyWithoutCompanyNestedInput = {
     create?: XOR<SuperAdminAuditLogCreateWithoutCompanyInput, SuperAdminAuditLogUncheckedCreateWithoutCompanyInput> | SuperAdminAuditLogCreateWithoutCompanyInput[] | SuperAdminAuditLogUncheckedCreateWithoutCompanyInput[]
     connectOrCreate?: SuperAdminAuditLogCreateOrConnectWithoutCompanyInput | SuperAdminAuditLogCreateOrConnectWithoutCompanyInput[]
@@ -5644,6 +7002,34 @@ export namespace Prisma {
     update?: SuperAdminAuditLogUpdateWithWhereUniqueWithoutCompanyInput | SuperAdminAuditLogUpdateWithWhereUniqueWithoutCompanyInput[]
     updateMany?: SuperAdminAuditLogUpdateManyWithWhereWithoutCompanyInput | SuperAdminAuditLogUpdateManyWithWhereWithoutCompanyInput[]
     deleteMany?: SuperAdminAuditLogScalarWhereInput | SuperAdminAuditLogScalarWhereInput[]
+  }
+
+  export type CompanyAdminIdentityUncheckedUpdateManyWithoutCompanyNestedInput = {
+    create?: XOR<CompanyAdminIdentityCreateWithoutCompanyInput, CompanyAdminIdentityUncheckedCreateWithoutCompanyInput> | CompanyAdminIdentityCreateWithoutCompanyInput[] | CompanyAdminIdentityUncheckedCreateWithoutCompanyInput[]
+    connectOrCreate?: CompanyAdminIdentityCreateOrConnectWithoutCompanyInput | CompanyAdminIdentityCreateOrConnectWithoutCompanyInput[]
+    upsert?: CompanyAdminIdentityUpsertWithWhereUniqueWithoutCompanyInput | CompanyAdminIdentityUpsertWithWhereUniqueWithoutCompanyInput[]
+    createMany?: CompanyAdminIdentityCreateManyCompanyInputEnvelope
+    set?: CompanyAdminIdentityWhereUniqueInput | CompanyAdminIdentityWhereUniqueInput[]
+    disconnect?: CompanyAdminIdentityWhereUniqueInput | CompanyAdminIdentityWhereUniqueInput[]
+    delete?: CompanyAdminIdentityWhereUniqueInput | CompanyAdminIdentityWhereUniqueInput[]
+    connect?: CompanyAdminIdentityWhereUniqueInput | CompanyAdminIdentityWhereUniqueInput[]
+    update?: CompanyAdminIdentityUpdateWithWhereUniqueWithoutCompanyInput | CompanyAdminIdentityUpdateWithWhereUniqueWithoutCompanyInput[]
+    updateMany?: CompanyAdminIdentityUpdateManyWithWhereWithoutCompanyInput | CompanyAdminIdentityUpdateManyWithWhereWithoutCompanyInput[]
+    deleteMany?: CompanyAdminIdentityScalarWhereInput | CompanyAdminIdentityScalarWhereInput[]
+  }
+
+  export type CompanyCreateNestedOneWithoutAdminAccountsInput = {
+    create?: XOR<CompanyCreateWithoutAdminAccountsInput, CompanyUncheckedCreateWithoutAdminAccountsInput>
+    connectOrCreate?: CompanyCreateOrConnectWithoutAdminAccountsInput
+    connect?: CompanyWhereUniqueInput
+  }
+
+  export type CompanyUpdateOneRequiredWithoutAdminAccountsNestedInput = {
+    create?: XOR<CompanyCreateWithoutAdminAccountsInput, CompanyUncheckedCreateWithoutAdminAccountsInput>
+    connectOrCreate?: CompanyCreateOrConnectWithoutAdminAccountsInput
+    upsert?: CompanyUpsertWithoutAdminAccountsInput
+    connect?: CompanyWhereUniqueInput
+    update?: XOR<XOR<CompanyUpdateToOneWithWhereWithoutAdminAccountsInput, CompanyUpdateWithoutAdminAccountsInput>, CompanyUncheckedUpdateWithoutAdminAccountsInput>
   }
 
   export type SuperAdminCreateNestedOneWithoutAuditLogsInput = {
@@ -5945,6 +7331,28 @@ export namespace Prisma {
     skipDuplicates?: boolean
   }
 
+  export type CompanyAdminIdentityCreateWithoutCompanyInput = {
+    id?: string
+    email: string
+    createdAt?: Date | string
+  }
+
+  export type CompanyAdminIdentityUncheckedCreateWithoutCompanyInput = {
+    id?: string
+    email: string
+    createdAt?: Date | string
+  }
+
+  export type CompanyAdminIdentityCreateOrConnectWithoutCompanyInput = {
+    where: CompanyAdminIdentityWhereUniqueInput
+    create: XOR<CompanyAdminIdentityCreateWithoutCompanyInput, CompanyAdminIdentityUncheckedCreateWithoutCompanyInput>
+  }
+
+  export type CompanyAdminIdentityCreateManyCompanyInputEnvelope = {
+    data: CompanyAdminIdentityCreateManyCompanyInput | CompanyAdminIdentityCreateManyCompanyInput[]
+    skipDuplicates?: boolean
+  }
+
   export type SuperAdminAuditLogUpsertWithWhereUniqueWithoutCompanyInput = {
     where: SuperAdminAuditLogWhereUniqueInput
     update: XOR<SuperAdminAuditLogUpdateWithoutCompanyInput, SuperAdminAuditLogUncheckedUpdateWithoutCompanyInput>
@@ -5959,6 +7367,116 @@ export namespace Prisma {
   export type SuperAdminAuditLogUpdateManyWithWhereWithoutCompanyInput = {
     where: SuperAdminAuditLogScalarWhereInput
     data: XOR<SuperAdminAuditLogUpdateManyMutationInput, SuperAdminAuditLogUncheckedUpdateManyWithoutCompanyInput>
+  }
+
+  export type CompanyAdminIdentityUpsertWithWhereUniqueWithoutCompanyInput = {
+    where: CompanyAdminIdentityWhereUniqueInput
+    update: XOR<CompanyAdminIdentityUpdateWithoutCompanyInput, CompanyAdminIdentityUncheckedUpdateWithoutCompanyInput>
+    create: XOR<CompanyAdminIdentityCreateWithoutCompanyInput, CompanyAdminIdentityUncheckedCreateWithoutCompanyInput>
+  }
+
+  export type CompanyAdminIdentityUpdateWithWhereUniqueWithoutCompanyInput = {
+    where: CompanyAdminIdentityWhereUniqueInput
+    data: XOR<CompanyAdminIdentityUpdateWithoutCompanyInput, CompanyAdminIdentityUncheckedUpdateWithoutCompanyInput>
+  }
+
+  export type CompanyAdminIdentityUpdateManyWithWhereWithoutCompanyInput = {
+    where: CompanyAdminIdentityScalarWhereInput
+    data: XOR<CompanyAdminIdentityUpdateManyMutationInput, CompanyAdminIdentityUncheckedUpdateManyWithoutCompanyInput>
+  }
+
+  export type CompanyAdminIdentityScalarWhereInput = {
+    AND?: CompanyAdminIdentityScalarWhereInput | CompanyAdminIdentityScalarWhereInput[]
+    OR?: CompanyAdminIdentityScalarWhereInput[]
+    NOT?: CompanyAdminIdentityScalarWhereInput | CompanyAdminIdentityScalarWhereInput[]
+    id?: StringFilter<"CompanyAdminIdentity"> | string
+    companyId?: StringFilter<"CompanyAdminIdentity"> | string
+    email?: StringFilter<"CompanyAdminIdentity"> | string
+    createdAt?: DateTimeFilter<"CompanyAdminIdentity"> | Date | string
+  }
+
+  export type CompanyCreateWithoutAdminAccountsInput = {
+    id?: string
+    name: string
+    slug: string
+    logoUrl?: string | null
+    status?: $Enums.CompanyStatus
+    dbName: string
+    databaseUrl: string
+    primaryAdminEmail: string
+    plan?: string
+    maxAdmins?: number
+    maxJobs?: number
+    createdAt?: Date | string
+    updatedAt?: Date | string
+    auditLogs?: SuperAdminAuditLogCreateNestedManyWithoutCompanyInput
+  }
+
+  export type CompanyUncheckedCreateWithoutAdminAccountsInput = {
+    id?: string
+    name: string
+    slug: string
+    logoUrl?: string | null
+    status?: $Enums.CompanyStatus
+    dbName: string
+    databaseUrl: string
+    primaryAdminEmail: string
+    plan?: string
+    maxAdmins?: number
+    maxJobs?: number
+    createdAt?: Date | string
+    updatedAt?: Date | string
+    auditLogs?: SuperAdminAuditLogUncheckedCreateNestedManyWithoutCompanyInput
+  }
+
+  export type CompanyCreateOrConnectWithoutAdminAccountsInput = {
+    where: CompanyWhereUniqueInput
+    create: XOR<CompanyCreateWithoutAdminAccountsInput, CompanyUncheckedCreateWithoutAdminAccountsInput>
+  }
+
+  export type CompanyUpsertWithoutAdminAccountsInput = {
+    update: XOR<CompanyUpdateWithoutAdminAccountsInput, CompanyUncheckedUpdateWithoutAdminAccountsInput>
+    create: XOR<CompanyCreateWithoutAdminAccountsInput, CompanyUncheckedCreateWithoutAdminAccountsInput>
+    where?: CompanyWhereInput
+  }
+
+  export type CompanyUpdateToOneWithWhereWithoutAdminAccountsInput = {
+    where?: CompanyWhereInput
+    data: XOR<CompanyUpdateWithoutAdminAccountsInput, CompanyUncheckedUpdateWithoutAdminAccountsInput>
+  }
+
+  export type CompanyUpdateWithoutAdminAccountsInput = {
+    id?: StringFieldUpdateOperationsInput | string
+    name?: StringFieldUpdateOperationsInput | string
+    slug?: StringFieldUpdateOperationsInput | string
+    logoUrl?: NullableStringFieldUpdateOperationsInput | string | null
+    status?: EnumCompanyStatusFieldUpdateOperationsInput | $Enums.CompanyStatus
+    dbName?: StringFieldUpdateOperationsInput | string
+    databaseUrl?: StringFieldUpdateOperationsInput | string
+    primaryAdminEmail?: StringFieldUpdateOperationsInput | string
+    plan?: StringFieldUpdateOperationsInput | string
+    maxAdmins?: IntFieldUpdateOperationsInput | number
+    maxJobs?: IntFieldUpdateOperationsInput | number
+    createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
+    updatedAt?: DateTimeFieldUpdateOperationsInput | Date | string
+    auditLogs?: SuperAdminAuditLogUpdateManyWithoutCompanyNestedInput
+  }
+
+  export type CompanyUncheckedUpdateWithoutAdminAccountsInput = {
+    id?: StringFieldUpdateOperationsInput | string
+    name?: StringFieldUpdateOperationsInput | string
+    slug?: StringFieldUpdateOperationsInput | string
+    logoUrl?: NullableStringFieldUpdateOperationsInput | string | null
+    status?: EnumCompanyStatusFieldUpdateOperationsInput | $Enums.CompanyStatus
+    dbName?: StringFieldUpdateOperationsInput | string
+    databaseUrl?: StringFieldUpdateOperationsInput | string
+    primaryAdminEmail?: StringFieldUpdateOperationsInput | string
+    plan?: StringFieldUpdateOperationsInput | string
+    maxAdmins?: IntFieldUpdateOperationsInput | number
+    maxJobs?: IntFieldUpdateOperationsInput | number
+    createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
+    updatedAt?: DateTimeFieldUpdateOperationsInput | Date | string
+    auditLogs?: SuperAdminAuditLogUncheckedUpdateManyWithoutCompanyNestedInput
   }
 
   export type SuperAdminCreateWithoutAuditLogsInput = {
@@ -6000,6 +7518,7 @@ export namespace Prisma {
     maxJobs?: number
     createdAt?: Date | string
     updatedAt?: Date | string
+    adminAccounts?: CompanyAdminIdentityCreateNestedManyWithoutCompanyInput
   }
 
   export type CompanyUncheckedCreateWithoutAuditLogsInput = {
@@ -6016,6 +7535,7 @@ export namespace Prisma {
     maxJobs?: number
     createdAt?: Date | string
     updatedAt?: Date | string
+    adminAccounts?: CompanyAdminIdentityUncheckedCreateNestedManyWithoutCompanyInput
   }
 
   export type CompanyCreateOrConnectWithoutAuditLogsInput = {
@@ -6079,6 +7599,7 @@ export namespace Prisma {
     maxJobs?: IntFieldUpdateOperationsInput | number
     createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
     updatedAt?: DateTimeFieldUpdateOperationsInput | Date | string
+    adminAccounts?: CompanyAdminIdentityUpdateManyWithoutCompanyNestedInput
   }
 
   export type CompanyUncheckedUpdateWithoutAuditLogsInput = {
@@ -6095,6 +7616,7 @@ export namespace Prisma {
     maxJobs?: IntFieldUpdateOperationsInput | number
     createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
     updatedAt?: DateTimeFieldUpdateOperationsInput | Date | string
+    adminAccounts?: CompanyAdminIdentityUncheckedUpdateManyWithoutCompanyNestedInput
   }
 
   export type SuperAdminAuditLogCreateManySuperAdminInput = {
@@ -6137,6 +7659,12 @@ export namespace Prisma {
     createdAt?: Date | string
   }
 
+  export type CompanyAdminIdentityCreateManyCompanyInput = {
+    id?: string
+    email: string
+    createdAt?: Date | string
+  }
+
   export type SuperAdminAuditLogUpdateWithoutCompanyInput = {
     id?: StringFieldUpdateOperationsInput | string
     action?: StringFieldUpdateOperationsInput | string
@@ -6158,6 +7686,24 @@ export namespace Prisma {
     superAdminId?: StringFieldUpdateOperationsInput | string
     action?: StringFieldUpdateOperationsInput | string
     metadata?: NullableJsonNullValueInput | InputJsonValue
+    createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
+  }
+
+  export type CompanyAdminIdentityUpdateWithoutCompanyInput = {
+    id?: StringFieldUpdateOperationsInput | string
+    email?: StringFieldUpdateOperationsInput | string
+    createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
+  }
+
+  export type CompanyAdminIdentityUncheckedUpdateWithoutCompanyInput = {
+    id?: StringFieldUpdateOperationsInput | string
+    email?: StringFieldUpdateOperationsInput | string
+    createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
+  }
+
+  export type CompanyAdminIdentityUncheckedUpdateManyWithoutCompanyInput = {
+    id?: StringFieldUpdateOperationsInput | string
+    email?: StringFieldUpdateOperationsInput | string
     createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
   }
 

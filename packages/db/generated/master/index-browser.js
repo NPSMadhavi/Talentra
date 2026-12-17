@@ -147,6 +147,13 @@ exports.Prisma.CompanyScalarFieldEnum = {
   updatedAt: 'updatedAt'
 };
 
+exports.Prisma.CompanyAdminIdentityScalarFieldEnum = {
+  id: 'id',
+  companyId: 'companyId',
+  email: 'email',
+  createdAt: 'createdAt'
+};
+
 exports.Prisma.SuperAdminAuditLogScalarFieldEnum = {
   id: 'id',
   superAdminId: 'superAdminId',
@@ -191,6 +198,7 @@ exports.CompanyStatus = exports.$Enums.CompanyStatus = {
 exports.Prisma.ModelName = {
   SuperAdmin: 'SuperAdmin',
   Company: 'Company',
+  CompanyAdminIdentity: 'CompanyAdminIdentity',
   SuperAdminAuditLog: 'SuperAdminAuditLog'
 };
 

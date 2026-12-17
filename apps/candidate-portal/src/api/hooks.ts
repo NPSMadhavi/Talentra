@@ -74,7 +74,7 @@ export const useRequestCode = () =>
 export function useAdminPasswordLogin() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (v: { email: string; password: string; tenantSlug?: string }) =>
+    mutationFn: (v: { email: string; password: string; tenantSlug?: string; companyId?: string }) =>
       api<{ ok: true; tenantSlug?: string; companyName?: string }>("/auth/password/login", { json: v, portal: "admin" }),
     onSuccess: async () => {
       await qc.invalidateQueries({ queryKey: qk.me("admin") });
@@ -91,7 +91,7 @@ export const useRequestAdminPasswordReset = () =>
 
 export const useResetAdminPassword = () =>
   useMutation({
-    mutationFn: (v: { token: string; password: string }) =>
+    mutationFn: (v: { token: string; password: string; companyId?: string; tenantSlug?: string }) =>
       api<{ ok: true }>("/auth/password/reset", { json: v, portal: "admin" }),
   });
 

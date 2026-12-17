@@ -629,9 +629,7 @@ export function OfferModule({
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <h1 className="text-2xl font-bold tracking-tight text-ink md:text-[28px]">Offers</h1>
-              <p className="text-xs text-ink-muted">
-                Upload your offer letter template &amp; e-signature, and manage candidate offer letters.
-              </p>
+              <p className="text-xs text-ink-muted">Manage offer letters.</p>
             </div>
 
             <div className="flex items-center gap-2">

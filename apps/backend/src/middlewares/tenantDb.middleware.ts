@@ -31,7 +31,10 @@ export async function attachTenantDbContext(req: Request, res: Response, next: N
     const querySlug = typeof req.query?.tenantSlug === "string" ? req.query.tenantSlug.trim() : "";
     const bodySlug = typeof req.body?.tenantSlug === "string" ? req.body.tenantSlug.trim() : "";
     const isAuthRoute = reqPath.startsWith("/auth/");
-    const isLoginRoute = reqPath === "/auth/password/login" || reqPath === "/auth/password/reset/request";
+    const isLoginRoute =
+      reqPath === "/auth/password/login" ||
+      reqPath === "/auth/password/reset/request" ||
+      reqPath === "/auth/password/reset";
     const cookieSlug = isLoginRoute
       ? ""
       : typeof req.cookies?.verity_tenant === "string"
@@ -48,6 +51,11 @@ export async function attachTenantDbContext(req: Request, res: Response, next: N
 
     const portal = resolvePortalFromRequest(req);
     const adminCompany = portal === "admin" ? readAdminCompanyCookie(req) : null;
+
+    // An unauthenticated common admin entry must not depend on the default tenant DB.
+    if (reqPath === "/auth/me" && portal === "admin" && !adminCompany && !directSlug) {
+      return next();
+    }
 
     // For common /admin login, clients may still call /t/<default>/admin/* before they know the company slug.
     // Prefer the authenticated admin company cookie when the direct slug is missing or a platform default alias.

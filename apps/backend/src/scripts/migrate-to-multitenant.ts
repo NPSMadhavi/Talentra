@@ -20,8 +20,9 @@ function replaceDbInUrl(baseUrl: string, targetDbName: string): string {
 
 async function main() {
   const adminDbUrl = env.POSTGRES_ADMIN_URL || replaceDbInUrl(env.DATABASE_URL, "postgres");
-  const masterDbUrl = env.MASTER_DATABASE_URL || replaceDbInUrl(env.DATABASE_URL, "brutallyhired_master");
-  const masterDbName = new URL(masterDbUrl).pathname.replace(/^\//, "") || "brutallyhired_master";
+  const masterDbUrl = env.MASTER_DATABASE_URL || env.DATABASE_URL;
+  const masterDbName = new URL(masterDbUrl).pathname.replace(/^\//, "");
+  if (!masterDbName) throw new Error("Master database name is missing from its configured URL.");
 
   // 1. Create Master Control Plane DB if missing
   const pgAdmin = new MasterPrismaClient({ datasources: { db: { url: adminDbUrl } } });

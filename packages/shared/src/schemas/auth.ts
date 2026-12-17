@@ -15,6 +15,7 @@ const tenantSlugSchema = z.string().trim().min(1).max(64);
 export const adminPasswordLoginSchema = z.object({
   email: emailSchema,
   password: z.string().min(1).max(128),
+  companyId: z.string().trim().min(1).max(64).optional(),
   // Optional to support common /admin login (company resolved from master DB by email).
   tenantSlug: tenantSlugSchema.optional(),
 });
@@ -28,6 +29,8 @@ export const adminPasswordResetRequestSchema = z.object({
 export const adminPasswordResetSchema = z.object({
   token: z.string().min(32).max(128),
   password: z.string().min(1).max(128),
+  companyId: z.string().trim().min(1).max(64).optional(),
+  tenantSlug: tenantSlugSchema.optional(),
 });
 
 /** Relative in-app paths only — prevents open redirects. */

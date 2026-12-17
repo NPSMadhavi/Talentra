@@ -5,7 +5,7 @@ import { useMe, useOnboarding, useOverview, useProfile, useWithdraw } from "@/ap
 import { useTenantCtx } from "@/components/layout/TenantContext";
 import { Button } from "@/components/ui/Button";
 import { ErrorState, InlineError, PageLoader } from "@/components/ui/feedback";
-import { Calendar, Check, Clock, File, Pin, Shield, User } from "@/components/ui/icons";
+import { Calendar, Check, File, Pin, Shield, User } from "@/components/ui/icons";
 import { useFormat } from "@/lib/format";
 
 const STAGE_STEPS = [
@@ -80,13 +80,12 @@ export function OverviewPage() {
   })();
 
   const now = new Date();
-  const todayWeekday = now.toLocaleDateString("en-GB", { weekday: "long" });
   const todayDate = now.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
 
   let pillLabel = "Waiting on Talentra";
   let pillTone: "primary" | "wait" | "ok" = "wait";
   let nextTitle = "A recruiter is reviewing your application";
-  let nextSub = "We'll email you and update this page as soon as there's news. Nothing is rejected automatically.";
+  let nextSub = "We'll email you when there's an update.";
   let chips: string[] = [];
   let bottomLeft = "Nothing to do right now. You can close this page.";
   let nextHref: string | null = null;
@@ -106,8 +105,8 @@ export function OverviewPage() {
     pillLabel = `Your turn · Closes ${f.dateTime(action.dueAt)}`;
     pillTone = "primary";
     nextTitle = action.title || "Complete Round 1 Assessment";
-    nextSub = "Round 1 is an online assessment. Start when you have an uninterrupted block of time.";
-    chips = ["45 min once you start", "Online", `Closes ${f.dateTime(action.dueAt)}`];
+    nextSub = "Start when you're ready.";
+    chips = ["Online", `Closes ${f.dateTime(action.dueAt)}`];
     nextHref = `${base}/assessments/${action.inviteId}`;
     nextCta = "Start assessment";
     bottomLeft = "";
@@ -132,7 +131,7 @@ export function OverviewPage() {
       pillLabel = "Your turn";
       pillTone = "primary";
       nextTitle = "Complete Round 1 Assessment";
-      nextSub = "Round 1 is an online assessment. Start when you have an uninterrupted block of time.";
+      nextSub = "Start when you're ready.";
       chips = ["Online", "Proctored"];
       nextHref = `${base}/assessments/invite-${o.id}`;
       nextCta = "Start assessment";
@@ -189,7 +188,7 @@ export function OverviewPage() {
     nextCta = "View onboarding details";
     bottomLeft = "";
   } else {
-    afterText = "If your profile matches what we're looking for, you'll be invited to the Round 1 online assessment.";
+    afterText = "We'll contact you if there is an update.";
   }
 
   const onboardingDocs = onboarding.data?.tasks || [];
@@ -214,18 +213,13 @@ export function OverviewPage() {
 
   return (
     <div className="space-y-5">
-      {/* Role Hero Card with Today Date Card (v19) */}
+      {/* Role */}
       <section
-        className="relative flex flex-wrap items-center justify-between gap-5 overflow-hidden rounded-[28px] border border-white px-7 py-5 shadow-[0_20px_50px_rgba(26,119,167,0.12)] sm:px-9"
-        style={{ background: "linear-gradient(115deg, #fff, #eaf4f9 60%, #dcf1f2)" }}
+        className="flex flex-wrap items-center justify-between gap-5 rounded-2xl border border-line bg-white px-6 py-5 shadow-xs"
       >
-        <div
-          aria-hidden
-          className="pointer-events-none absolute right-[120px] top-[-90px] h-[260px] w-[260px] rounded-full border-[36px] border-[#1b9ab8]/10"
-        />
-        <div className="relative z-10 min-w-0">
+        <div className="min-w-0">
           <p className="mb-1 text-[13.5px] font-bold text-[#146592]">
-            {firstName ? `Hi ${firstName}, here's where your application stands` : "Application Progress"}
+            {firstName ? `Hi ${firstName}` : "Application"}
           </p>
           <h1 className="font-display text-[24px] font-extrabold leading-tight tracking-tight text-[#0f1b3d] sm:text-[28px]">
             {o.job.title}
@@ -236,16 +230,6 @@ export function OverviewPage() {
           </p>
         </div>
 
-        {/* Today Date Block (v19) */}
-        <div className="relative z-10 ml-auto hidden shrink-0 text-right sm:block">
-          <small className="block text-[13px] font-semibold text-[#5d6985]">{todayWeekday}</small>
-          <strong className="block whitespace-nowrap font-display text-[22px] font-extrabold leading-tight text-[#0f1b3d]">
-            {todayDate}
-          </strong>
-          <span className="mt-1 inline-block rounded-full border border-[#e3e8ef] bg-white px-3 py-0.5 text-[12px] font-bold text-[#146592]">
-            ● Today
-          </span>
-        </div>
       </section>
 
       {/* Mobile Step Toggle + Full-Width 8-Step Application Rail */}
@@ -314,13 +298,7 @@ export function OverviewPage() {
 
       {/* Single Full-Width Workspace Card (v19) */}
       <section className="overflow-hidden rounded-[26px] border border-[#e3e8ef] bg-white shadow-[0_24px_60px_rgba(15,27,61,0.08)]">
-        <div
-          className="relative border-b border-[#e3e8ef] px-6 pb-6 pt-7 sm:px-8"
-          style={{ background: "linear-gradient(120deg, #eaf4f9, #fff)" }}
-        >
-          <div className="hidden sm:grid absolute right-7 top-7 h-16 w-16 place-items-center rounded-[20px] bg-gradient-to-br from-[#1a77a7] to-[#1b9ab8] text-white shadow-[0_12px_26px_rgba(26,119,167,0.28)]">
-            <Clock size={28} />
-          </div>
+        <div className="border-b border-line px-6 py-6 sm:px-8">
           {pillLabel && (
             <span
               className={`inline-flex items-center gap-2 rounded-full px-3 py-1 text-[13px] font-semibold ${
@@ -384,7 +362,7 @@ export function OverviewPage() {
             <div>
               <h3 className="font-display text-[15px] font-bold text-[#0f1b3d]">Before you start</h3>
               <p className="mt-1.5 text-[14px] text-[#5d6985]">
-                Use a laptop with a steady connection. The assessment timer starts when you press Start and cannot be paused.
+                The timer starts when you begin and cannot be paused.
               </p>
             </div>
           )}

@@ -54,7 +54,7 @@ import { generateJobDescription, generateJobDescriptionHtml } from "@/lib/jobGen
 import { JobDescriptionEditor } from "./JobDescriptionEditor";
 import { BrutallyScoreModule, buildRoleScreeningQuestions, getScreeningCutoffThreshold, getScreeningDeadlineDays, getStandardGlobalScreeningQuestions } from "./BrutallyScoreModule";
 import { AssessmentRoundsStudio, getSavedAssessmentRounds } from "./AssessmentRoundsStudio";
-import { AdminCommandHeader, CountUp, Sparkline } from "./AdminPreviewWidgets";
+import { AdminCommandHeader, CountUp } from "./AdminPreviewWidgets";
 import { InterviewSlotsModule } from "./InterviewSlotsModule";
 import { InterviewsModule } from "./InterviewsModule";
 import { OfferModule } from "./OfferModule";
@@ -108,6 +108,18 @@ interface AdminJobRecord {
   questions: NonNullable<JobItem["questions"]>;
 }
 
+interface AssessmentQuestionReview {
+  questionId: string;
+  questionNumber: number;
+  prompt: string;
+  answered: boolean;
+  submittedAnswer: string;
+  correctAnswer: string;
+  isCorrect: boolean;
+  earnedPoints: number;
+  maxPoints: number;
+}
+
 interface AdminApplicationRecord {
   id: string;
   stage: string;
@@ -119,14 +131,22 @@ interface AdminApplicationRecord {
     id: string;
     status: string;
     hrReviewStatus?: string | null;
-    attempt?: { id: string; startedAt?: string | null; submittedAt?: string | null; autoScore?: number | null } | null;
+    attempt?: {
+      id: string;
+      startedAt?: string | null;
+      submittedAt?: string | null;
+      autoScore?: number | null;
+      round1Report?: {
+        questionReviews?: AssessmentQuestionReview[];
+      } | null;
+    } | null;
   }>;
   user: {
     email: string;
     displayName: string | null;
     candidates: Array<{ firstName: string | null; lastName: string | null; phone: string | null; city: string | null; experience: string | null }>;
   };
-  job: { title: string; department: string | null };
+  job: { id: string; title: string; department: string | null };
   scores: Array<{ total: number }>;
 }
 
@@ -209,6 +229,7 @@ function mapAdminApplication(application: AdminApplicationRecord): ApplicationIt
     id: application.id,
     candidateName: candidateName || application.user.email,
     email: application.user.email,
+    jobId: application.job.id,
     phone: profile?.phone || undefined,
     city: profile?.city || undefined,
     experience: profile?.experience || undefined,
@@ -224,6 +245,7 @@ function mapAdminApplication(application: AdminApplicationRecord): ApplicationIt
     round1Submitted,
     round1Passed,
     round1Score: r1Score,
+    round1QuestionReviews: latestInvite?.attempt?.round1Report?.questionReviews,
     assessmentStatus: latestInvite?.status || (application.stage === "ASSESSMENT" ? "INVITED" : undefined),
     proctoringReports: Array.isArray(sr?.proctoringReports) ? sr.proctoringReports : undefined,
     score,
@@ -235,6 +257,7 @@ function mapAdminApplication(application: AdminApplicationRecord): ApplicationIt
 
 interface ApplicationItem {
   id: string;
+  jobId?: string;
   candidateName?: string;
   email: string;
   phone?: string;
@@ -277,6 +300,7 @@ interface ApplicationItem {
   round3Completed?: boolean;
   assessmentTerminated?: boolean;
   round1Score?: number;
+  round1QuestionReviews?: AssessmentQuestionReview[];
   finalCtc?: string;
   ctcInWords?: string;
   joiningDate?: string;
@@ -1526,7 +1550,6 @@ export function AdminDashboard() {
       setRound3WorkLocInput(activeReviewApp.workLocation || activeReviewApp.city || "Singapore (Hybrid)");
     }
   }, [activeReviewApp?.id]);
-  const [reviewRound1Open, setReviewRound1Open] = useState(false);
   const [viewingResumeApp, setViewingResumeApp] = useState<ApplicationItem | null>(null);
   const [resolvedResumeUrl, setResolvedResumeUrl] = useState<string>("");
 
@@ -3640,7 +3663,7 @@ export function AdminDashboard() {
                           </Button>
                         </div>
 
-                        {/* Top Fact Cards Row (Animated Sparkline KPIs) */}
+                        {/* Hiring metrics */}
                         <div className="stagger grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
                           <button
                             type="button"
@@ -3657,7 +3680,6 @@ export function AdminDashboard() {
                               <span className="font-display text-[30px] font-extrabold leading-none tracking-tight text-ink">
                                 <CountUp value={applications.length} />
                               </span>
-                              <Sparkline data={[1, 2, 2, 3, 4, Math.max(2, applications.length)]} />
                             </div>
                           </button>
 
@@ -3857,9 +3879,7 @@ export function AdminDashboard() {
 
                     {/* TAB 2: CANDIDATES */}
                     {activeTab === "candidates" && activeReviewApp && (() => {
-                      const candRounds = getSavedAssessmentRounds(undefined, activeReviewApp.jobTitle);
-                      const r1 = candRounds.find((r) => r.roundNumber === 1 || r.type === "TECHNICAL_MCQ") || candRounds[0];
-                      const r1Questions = r1?.mcqQuestions || [];
+                      const r1QuestionReviews = activeReviewApp.round1QuestionReviews || [];
                       const isDisqualified =
                         activeReviewApp.stage === "REJECTED" &&
                         (activeReviewApp.rejectionReason?.includes("Proctoring") ||
@@ -3891,7 +3911,7 @@ export function AdminDashboard() {
                               }
                             })()));
                       const isPassed = ["INTERVIEW", "OFFER", "ONBOARDING", "HIRED"].includes(activeReviewApp.stage);
-                      const r1Score = isDisqualified ? 0 : (activeReviewApp.round1Score ?? activeReviewApp.score ?? 0);
+                      const r1Score = isDisqualified ? 0 : (activeReviewApp.round1Score ?? 0);
 
                       return (
                         <div className="space-y-6">
@@ -3904,7 +3924,6 @@ export function AdminDashboard() {
                                 aria-label="Go back"
                                 onClick={() => {
                                   setActiveReviewApp(null);
-                                  setReviewRound1Open(false);
                                 }}
                                 className="inline-flex items-center justify-center p-1 text-ink hover:text-brand transition-colors cursor-pointer"
                               >
@@ -4100,26 +4119,23 @@ export function AdminDashboard() {
                           </div>
 
                           {/* SCREENING TEST RESPONSES & APPROVAL */}
-                          <div className="rounded-2xl border border-blue-200 bg-gradient-to-br from-blue-50/40 via-white to-white p-5 space-y-4 shadow-xs">
+                          <div className="rounded-xl border border-line bg-white p-4 space-y-4">
                             <div className="flex flex-wrap items-center justify-between gap-2">
                               <div>
-                                <h4 className="text-base font-bold text-ink">Screening Test Responses (Talentra Score)</h4>
-                                <span className="text-xs text-ink-muted">
-                                  Review the candidate&apos;s screening answers and approve to Shortlisted.
-                                </span>
+                                <h4 className="text-base font-bold text-ink">Talentra Score</h4>
                               </div>
                               <div className="flex items-center gap-2">
                                 {activeReviewApp.screeningTestSubmitted ? (
                                   <span className="rounded-full bg-teal-100 text-teal-800 px-3 py-1 text-xs font-bold">
-                                    Score: {activeReviewApp.screeningScore ?? 100}/100
+                                    Score: {activeReviewApp.screeningScore ?? "—"}/100
                                   </span>
                                 ) : activeReviewApp.screeningTestSent ? (
                                   <span className="rounded-full bg-amber-100 text-amber-800 px-3 py-1 text-xs font-bold">
-                                    Screening Sent · Awaiting Candidate
+                                    Awaiting candidate
                                   </span>
                                 ) : (
                                   <span className="rounded-full bg-canvas border border-line text-ink-muted px-3 py-1 text-xs font-semibold">
-                                    Not Sent Yet
+                                    Not sent
                                   </span>
                                 )}
                                 {activeReviewApp.stage === "IN_REVIEW" && (
@@ -4130,14 +4146,14 @@ export function AdminDashboard() {
                                     onClick={() => void handleSendScreeningTest(activeReviewApp)}
                                     className="border border-line bg-white text-xs font-semibold"
                                   >
-                                    {activeReviewApp.screeningTestSent ? "Resend Screening Test" : "Send Screening Test"}
+                                    Send Screening Test
                                   </Button>
                                 )}
                               </div>
                             </div>
 
                             {activeReviewApp.screeningTestSubmitted && Array.isArray(activeReviewApp.screeningAnswers) && activeReviewApp.screeningAnswers.length > 0 ? (
-                              <div className="grid gap-2.5 sm:grid-cols-2">
+                              <div className="grid gap-2">
                                 {activeReviewApp.screeningAnswers.map((ans, idx) => (
                                   <div key={ans.questionId || idx} className="rounded-xl border border-line bg-white p-3 space-y-1 text-xs">
                                     <div className="flex items-start justify-between gap-2">
@@ -4150,11 +4166,34 @@ export function AdminDashboard() {
                                   </div>
                                 ))}
                               </div>
-                            ) : !activeReviewApp.screeningTestSent ? (
-                              <p className="text-xs text-ink-muted">
-                                Click &apos;Send Screening Test&apos; to email the Talentra Score screening questions to this candidate.
-                              </p>
                             ) : null}
+
+                            {activeReviewApp.screeningTestSubmitted && activeReviewApp.stage === "IN_REVIEW" && (
+                              <div className="flex flex-wrap gap-2">
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="primary"
+                                  onClick={() => void handleStageAdvance("SHORTLISTED", activeReviewApp)}
+                                  className="text-xs font-semibold"
+                                >
+                                  Approve
+                                </Button>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="ghost"
+                                  onClick={() => {
+                                    setRejectActionType("ON_HOLD");
+                                    setRejectCustomNote("");
+                                    setRejectModalOpen(true);
+                                  }}
+                                  className="border border-line text-xs font-semibold"
+                                >
+                                  Hold
+                                </Button>
+                              </div>
+                            )}
 
                             {((activeReviewApp as any).round1InProgress || (activeReviewApp as any).assessmentStatus === "IN_PROGRESS") &&
                               activeReviewApp.stage !== "ON_HOLD" &&
@@ -4289,29 +4328,6 @@ export function AdminDashboard() {
                               </div>
                             )}
 
-                            {/* Talentra Score Breakdown & Audit Metadata (Section 5.2) */}
-                            <div className="rounded-xl border border-line bg-white p-3.5 text-xs space-y-2">
-                              <div className="flex flex-wrap items-center justify-between gap-2">
-                                <strong className="text-ink">Talentra Score Breakdown &amp; Audit</strong>
-                              </div>
-                              <div className="grid grid-cols-3 gap-2">
-                                <div className="rounded-lg bg-canvas px-2.5 py-1.5">
-                                  <span className="text-[10px] text-ink-muted block">Overall Fit</span>
-                                  <strong className="text-ink">{activeReviewApp.score ?? 0}/100</strong>
-                                </div>
-                                <div className="rounded-lg bg-canvas px-2.5 py-1.5">
-                                  <span className="text-[10px] text-ink-muted block">Confidence</span>
-                                  <strong className="text-ink">{activeReviewApp.score >= 70 ? "High" : "Review Required"}</strong>
-                                </div>
-                                <div className="rounded-lg bg-canvas px-2.5 py-1.5">
-                                  <span className="text-[10px] text-ink-muted block">Missing Info</span>
-                                  <strong className="text-ink">
-                                    {activeReviewApp.screeningTestSubmitted ? "None" : "Screening Pending"}
-                                  </strong>
-                                </div>
-                              </div>
-                            </div>
-
                             {/* Screening Expired / Extension Request & Outbound Call/WhatsApp Log (Section 5.3) */}
                             {(activeReviewApp.screeningExpired || activeReviewApp.extensionRequested) && (
                               <div className="rounded-xl border border-line bg-white p-3.5 text-xs space-y-3">
@@ -4392,10 +4408,10 @@ export function AdminDashboard() {
                                     </span>
                                     <div>
                                       <h4 className="text-base font-bold text-ink">
-                                        Round 1: Technical & Architecture Practical Assessment
+                                        Round 1 Assessment
                                       </h4>
                                       <span className="text-xs text-ink-muted">
-                                        {r1?.mcqQuestionCount || r1Questions.length || 15} Questions Evaluated • {r1?.durationMinutes || 45} Mins Timed
+                                        {r1QuestionReviews.length} questions
                                       </span>
                                     </div>
                                   </div>
@@ -4426,39 +4442,6 @@ export function AdminDashboard() {
                                         {activeReviewApp.stage === "ASSESSMENT" ? "Assessment In Progress" : "Awaiting Slot / Dispatch"}
                                       </span>
                                     )}
-                                  </div>
-                                </div>
-
-                                {/* Clean 3-Metric Round 1 Summary Grid */}
-                                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-                                  <div className="rounded-xl border border-line bg-white p-3.5 space-y-0.5 shadow-xs">
-                                    <span className="text-[10px] font-semibold text-ink-muted uppercase block">First Round Marks</span>
-                                    <strong className={`text-lg font-bold block ${isPassed ? "text-teal-700" : isDisqualified || isRound1OnHold ? "text-rose-600" : "text-ink"}`}>
-                                      {isPassed ? `${r1Score} / 100` : isDisqualified ? "0 / 100" : isRound1OnHold ? "On Hold" : "Pending"}
-                                    </strong>
-                                    <span className="text-[10px] text-teal-800 font-medium">Policy Cutoff: 75/100</span>
-                                  </div>
-
-                                  <div className="rounded-xl border border-line bg-white p-3.5 space-y-0.5 shadow-xs">
-                                    <span className="text-[10px] font-semibold text-ink-muted uppercase block">MCQ Accuracy</span>
-                                    <strong className={`text-lg font-bold block ${isDisqualified || isRound1OnHold ? "text-rose-600" : "text-ink"}`}>
-                                      {isPassed ? `${r1Score}%` : isDisqualified ? "Terminated" : isRound1OnHold ? "Paused" : "—"}
-                                    </strong>
-                                    <span className="text-[10px] text-ink-muted font-medium">
-                                      {isPassed ? "Graded Score" : isRound1OnHold ? "Session paused for HR review" : "Awaiting submission"}
-                                    </span>
-                                  </div>
-
-                                  <div className="rounded-xl border border-line bg-white p-3.5 space-y-0.5 shadow-xs">
-                                    <span className="text-[10px] font-semibold text-ink-muted uppercase block">Proctoring Alerts</span>
-                                    <strong className={`text-lg font-bold block ${isDisqualified || isRound1OnHold || r1ProctoringLogs.length > 0 ? "text-rose-600" : "text-teal-700"}`}>
-                                      {isDisqualified || isRound1OnHold || r1ProctoringLogs.length > 0
-                                        ? `${r1ProctoringLogs.length || 5} Alert${(r1ProctoringLogs.length || 5) === 1 ? "" : "s"}`
-                                        : "Clean (0 Alerts)"}
-                                    </strong>
-                                    <span className="text-[10px] text-ink-muted font-medium">
-                                      {r1ProctoringLogs.length > 0 || isRound1OnHold ? "Review alerts & hold status below" : "Camera & screen proctored"}
-                                    </span>
                                   </div>
                                 </div>
 
@@ -4510,65 +4493,25 @@ export function AdminDashboard() {
                                   );
                                 })()}
 
-                                {/* Expand / Collapse 15 Questions Detail */}
-                                <div className="pt-2 flex items-center justify-between border-t border-teal-100">
-                                  <button
-                                    type="button"
-                                    onClick={() => setReviewRound1Open(!reviewRound1Open)}
-                                    className="text-xs font-semibold text-brand hover:underline flex items-center gap-1.5 cursor-pointer"
-                                  >
-                                    <span>
-                                      {reviewRound1Open
-                                        ? `▲ Hide All ${r1?.mcqQuestionCount || r1Questions.length || 15} Exam Questions & Candidate Responses`
-                                        : `▼ View Complete ${r1?.mcqQuestionCount || r1Questions.length || 15} Questions & Candidate Answers Breakdown`}
-                                    </span>
-                                  </button>
-                                </div>
-
-                                {/* Detailed Questions Breakdown Drawer */}
-                                {reviewRound1Open && (
-                                  <div className="space-y-2.5 pt-2 border-t border-line">
-                                    {r1Questions.slice(0, r1?.mcqQuestionCount || r1Questions.length || 15).map((q, idx) => {
-                                      const isCorrect = idx !== 8;
-                                      const selectedOption = isCorrect ? q.correctOptionIndex : (q.correctOptionIndex + 1) % q.options.length;
-
-                                      return (
-                                        <div key={q.id || idx} className="rounded-xl border border-line bg-white p-3.5 space-y-2 text-xs">
-                                          <div className="flex items-start justify-between gap-2">
-                                            <span className="font-bold text-ink">
-                                              #{idx + 1}. {q.prompt}
-                                            </span>
-                                            <span
-                                              className={`shrink-0 rounded px-2 py-0.5 text-[10px] font-bold ${isCorrect ? "bg-teal-100 text-teal-800" : "bg-rose-100 text-rose-800"
-                                                }`}
-                                            >
-                                              {isCorrect ? "✓ Correct (+7 Pts)" : "✗ Incorrect (0 Pts)"}
-                                            </span>
-                                          </div>
-
-                                          <div className="space-y-1 pl-2 border-l-2 border-line">
-                                            {q.options.map((opt, oIdx) => (
-                                              <div
-                                                key={oIdx}
-                                                className={`p-1.5 rounded-lg text-[11px] flex items-center justify-between ${oIdx === q.correctOptionIndex
-                                                  ? "bg-teal-50 text-teal-900 font-semibold border border-teal-200"
-                                                  : oIdx === selectedOption
-                                                    ? "bg-rose-50 text-rose-900 font-semibold border border-rose-200"
-                                                    : "text-ink-muted"
-                                                  }`}
-                                              >
-                                                <span>{opt}</span>
-                                                {oIdx === selectedOption && (
-                                                  <span className="text-[10px] font-mono font-bold">
-                                                    {isCorrect ? "(Candidate Answer ✓)" : "(Candidate Answer ✗)"}
-                                                  </span>
-                                                )}
-                                              </div>
-                                            ))}
-                                          </div>
+                                {r1QuestionReviews.length > 0 && (
+                                  <div className="space-y-2 border-t border-teal-100 pt-3">
+                                    <h5 className="text-xs font-bold text-ink">Candidate answers</h5>
+                                    {r1QuestionReviews.map((question) => (
+                                      <div key={question.questionId} className="rounded-xl border border-line bg-white p-3 text-xs">
+                                        <div className="flex items-start justify-between gap-2">
+                                          <strong className="text-ink">
+                                            {question.questionNumber}. {question.prompt}
+                                          </strong>
+                                          <span className="shrink-0 text-ink-muted">
+                                            {question.earnedPoints}/{question.maxPoints}
+                                          </span>
                                         </div>
-                                      );
-                                    })}
+                                        <p className="mt-2 text-ink-2">Answer: {question.submittedAnswer}</p>
+                                        {!question.isCorrect && (
+                                          <p className="mt-1 text-ink-muted">Expected: {question.correctAnswer}</p>
+                                        )}
+                                      </div>
+                                    ))}
                                   </div>
                                 )}
                               </div>
@@ -4812,7 +4755,7 @@ export function AdminDashboard() {
                           <div>
                             <h1 className="text-2xl font-bold tracking-tight text-ink md:text-[28px]">Candidates</h1>
                             <p className="mt-1.5 text-sm text-ink-muted">
-                              Everyone in the flow — scores, stage and what's holding them up.
+                              Application status and screening scores.
                             </p>
                           </div>
                         </div>
@@ -4873,8 +4816,8 @@ export function AdminDashboard() {
                               <h3 className="text-sm font-bold text-ink">No candidates found</h3>
                               <p className="text-xs text-ink-muted max-w-sm mx-auto">
                                 {searchQuery || stageFilter !== "ALL" || candidateJobFilter !== "ALL"
-                                  ? "No candidates match the current search or stage filter."
-                                  : "When candidates apply for jobs through the candidate portal, their complete details and submitted resume will appear here."}
+                                  ? "No matches for these filters."
+                                  : "Candidates will appear here when they apply."}
                               </p>
                             </div>
                           ) : (
@@ -5036,7 +4979,7 @@ export function AdminDashboard() {
                           <div>
                             <h1 className="text-2xl font-bold tracking-tight text-ink md:text-[28px]">Jobs</h1>
                             <p className="mt-1.5 text-sm text-ink-muted">
-                              Create roles and publish them to your selected channels.
+                              Manage job listings.
                             </p>
                           </div>
                           <div className="flex flex-wrap items-center gap-2">
@@ -5067,13 +5010,8 @@ export function AdminDashboard() {
                                 </div>
                                 <div className="space-y-1">
                                   <h3 className="text-sm font-bold text-ink">No Job Openings Posted</h3>
-                                  <p className="text-xs text-ink-muted max-w-sm mx-auto">
-                                    There are currently no active job listings. Click "Create job" to create a new requisition with an auto-generated job description.
-                                  </p>
+                                  <p className="text-xs text-ink-muted max-w-sm mx-auto">No job listings yet.</p>
                                 </div>
-                                <Button icon={<Plus size={16} />} onClick={() => setNewJobOpen(true)}>
-                                  Create First Job
-                                </Button>
                               </div>
                             );
                           }

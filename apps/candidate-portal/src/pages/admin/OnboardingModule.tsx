@@ -249,9 +249,6 @@ export function OnboardingModule({
         {filteredCandidates.length === 0 ? (
           <div className="p-10 text-center space-y-2">
             <p className="text-sm font-semibold text-ink">No onboarded candidates yet</p>
-            <p className="text-xs text-ink-muted">
-              Once a candidate signs and submits their offer letter, they will automatically appear here.
-            </p>
           </div>
         ) : (
           <div className="overflow-x-auto">

@@ -8,17 +8,13 @@ import { Alert, Check, ChevronLeft, Clipboard, Clock, Globe, Monitor, Shield, Vi
 import { proctoringSupported, useProctoring, type CheckState } from "@/hooks/useProctoring";
 import { useProctoringLab } from "@/hooks/useProctoringLab";
 import { GazeCalibrationModal } from "@/components/proctoring/ProctoringLabPanel";
-import { sendEmailNotification } from "@/lib/emailService";
 import { useFormat } from "@/lib/format";
-import { pushSharedAdminState } from "@/lib/sharedStateSync";
 import { useQueryClient } from "@tanstack/react-query";
 import type { AssessmentInviteDto, AttemptDto } from "@verity/shared";
 import { clsx } from "clsx";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useParams } from "react-router-dom";
-import { getSavedAssessmentRounds } from "../admin/AssessmentRoundsStudio";
-import { getScreeningCutoffThreshold } from "../admin/BrutallyScoreModule";
 import { AssessmentRunner, type Round1SubmissionResult } from "./AssessmentRunner";
 import { Round2ProjectWorkspace, type Round2ProjectDto } from "./Round2ProjectWorkspace";
 
@@ -85,18 +81,6 @@ export function AssessmentPage() {
     return null;
   }, [appId]);
 
-  const configuredRound = useMemo(() => {
-    const rounds = getSavedAssessmentRounds(candidateApp?.jobId, candidateApp?.jobTitle);
-    if (isRound2) {
-      return (
-        rounds.find((r) => r.roundNumber === 2 || r.id === "round-2" || r.type === "LIVE_CODING") ||
-        rounds[1] ||
-        rounds[0]
-      );
-    }
-    return rounds.find((r) => r.type === "TECHNICAL_MCQ" || r.roundNumber === 1) || rounds[0];
-  }, [candidateApp, isRound2]);
-
   const q = useAssessment(tenant.slug, inviteId);
   const start = useStartAttempt(tenant.slug, inviteId);
   const proctor = useProctoring(tenant.slug);
@@ -109,7 +93,6 @@ export function AssessmentPage() {
   const [round2Started, setRound2Started] = useState(false);
   const [round2LinkExpired, setRound2LinkExpired] = useState(false);
   const [round2AiReport, setRound2AiReport] = useState<any>(null);
-  const [round1DbInvite, setRound1DbInvite] = useState<any>(null);
   const [round1ReviewResult, setRound1ReviewResult] = useState<Round1SubmissionResult | null>(null);
   const [finalScore, setFinalScore] = useState<number | null>(null);
   const [agreed, setAgreed] = useState(false);
@@ -254,7 +237,6 @@ export function AssessmentPage() {
         .then((r) => (r.ok ? r.json() : null))
         .then((data) => {
           if (data?.invite) {
-            setRound1DbInvite(data.invite);
             if (data.invite.status === "SUBMITTED") {
               setFinalScore(typeof data.invite.attempt?.autoScore === "number" ? data.invite.attempt.autoScore : null);
               const rep = data.invite.attempt?.round1Report;
@@ -340,34 +322,26 @@ export function AssessmentPage() {
     id: inviteId || (isRound2 ? "assess-round-2" : "assess-1"),
     title: isRound2 && round2Project
       ? `Round 2: ${round2Project.taskSpec.title}`
-      : round1DbInvite?.template?.title || (isRound2 ? "Round 2: Technical Project Assessment" : configuredRound?.name || "Technical Assessment"),
+      : "Assessment",
     description:
       isRound2 && round2Project
         ? round2Project.taskSpec.description
-        : round1DbInvite?.template?.description ||
-          configuredRound?.description ||
-          "Technical multiple-choice questions evaluated for foundational concepts, architecture, and syntax.",
+        : "",
     durationMinutes:
       isRound2 && round2Project
         ? round2Project.durationMinutes
-        : round1DbInvite?.template?.durationMinutes || configuredRound?.durationMinutes || 45,
-    proctored: configuredRound?.proctored ?? true,
+        : 45,
+    proctored: true,
     topics:
       isRound2 && round2Project
         ? round2Project.taskSpec.requiredTechnologies
-        : round1DbInvite?.template?.topics || [
-            "Architecture & Memory",
-            "Database Isolation",
-            "Algorithms & Caching",
-            "Proctoring Telemetry",
-          ],
+        : [],
     questionCount:
       isRound2 && round2Project
         ? round2Project.taskSpec.functionalRequirements?.length || 4
-        : round1DbInvite?.template?.questions?.length || configuredRound?.mcqQuestions?.length || 5,
+        : 0,
     dueAt:
       (isRound2 && round2Project?.dueAt) ||
-      round1DbInvite?.dueAt ||
       new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString(),
     status:
       isRound2 && round2Project
@@ -376,11 +350,21 @@ export function AssessmentPage() {
           : round2Project.submittedAt
           ? "SUBMITTED"
           : "INVITED"
-        : round1DbInvite?.status || "INVITED",
+        : "INVITED",
     attempt: null,
   };
 
   const inv = (isRound2 && round2Project) ? fallbackInv : (q.data || fallbackInv);
+
+  if (!isRound2 && q.isPending) return <PageLoader />;
+  if (!isRound2 && (!q.data || q.error)) {
+    return (
+      <div className="card mx-auto max-w-xl p-6">
+        <h1 className="mb-2 text-lg font-bold text-ink">Assessment unavailable</h1>
+        <InlineError error={q.error} />
+      </div>
+    );
+  }
 
   const back = (
     <Link to={`/${tenant.slug}/applications/${appId}/interviews`} className="inline-flex items-center gap-1 text-sm font-semibold no-underline text-brand hover:text-brand-hover">
@@ -390,212 +374,12 @@ export function AssessmentPage() {
   );
 
   const handleExamDone = async (result?: Round1SubmissionResult) => {
-    const computedScore = typeof result?.autoScore === "number" ? result.autoScore : undefined;
-    if (computedScore !== undefined) setFinalScore(computedScore);
+    setFinalScore(typeof result?.autoScore === "number" ? result.autoScore : null);
     if (result && !isRound2) setRound1ReviewResult(result);
-    const requiredThreshold =
-      typeof result?.requiredScore === "number"
-        ? result.requiredScore
-        : getScreeningCutoffThreshold(candidateApp?.jobId);
-    const passedRound1Auto =
-      !isRound2 &&
-      !result?.disqualified &&
-      (typeof result?.passedRound1 === "boolean"
-        ? result.passedRound1
-        : (computedScore ?? 0) >= requiredThreshold);
-    const resolvedStage =
-      typeof result?.stage === "string" && result.stage
-        ? result.stage
-        : result?.disqualified
-          ? "IN_REVIEW"
-          : passedRound1Auto
-            ? "INTERVIEW"
-            : "IN_REVIEW";
-    if (!isRound2) {
-      setRound1DbInvite((prev: any) => (prev ? { ...prev, status: "SUBMITTED" } : prev));
-    }
     setAttempt(null);
     setDone(true);
-    try {
-      const rawApps = localStorage.getItem("bh_admin_applications");
-      let candidateEmail = candidateApp?.email || "candidate@talentra.sg";
-      let candidateName = candidateApp?.candidateName || "Candidate";
-      let jobTitle = candidateApp?.jobTitle || "Software Developer";
-      if (rawApps) {
-        const parsed = JSON.parse(rawApps);
-        if (Array.isArray(parsed)) {
-          const updated = parsed.map((a: any) => {
-            if (a.id === appId) {
-              candidateEmail = a.email || candidateEmail;
-              candidateName = a.candidateName || candidateName;
-              jobTitle = a.jobTitle || jobTitle;
-              if (isRound2) {
-                return {
-                  ...a,
-                  round2Submitted: true,
-                  round2SubmittedAt: new Date().toISOString(),
-                  notes: "Round 2 Technical Project submitted & AI evaluated. Pending HR final decision.",
-                };
-              }
-              return {
-                ...a,
-                stage: resolvedStage,
-                round1Submitted: true,
-                round1Passed: passedRound1Auto,
-                round1Selected: passedRound1Auto,
-                round2Unlocked: passedRound1Auto,
-                round2SlotsSent: passedRound1Auto,
-                testSubmittedAt: new Date().toISOString(),
-                score: computedScore !== undefined ? computedScore : a.score,
-                round1Score: computedScore !== undefined ? computedScore : a.round1Score,
-                notes: passedRound1Auto
-                  ? `Round 1 AI Evaluated (${computedScore ?? 0}/100 >= ${requiredThreshold}) — Shortlisted for Next Round. Book slot unlocked.`
-                  : "Round 1 Assessment submitted by candidate. Ready for HR review.",
-              };
-            }
-            return a;
-          });
-          localStorage.setItem("bh_admin_applications", JSON.stringify(updated));
-        }
-      }
-
-      // Record submitted session in bh_assessment_sessions
-      try {
-        const rawSess = localStorage.getItem("bh_assessment_sessions");
-        let sessions = rawSess ? JSON.parse(rawSess) : [];
-        let sTarget = sessions.find(
-          (s: any) => s.candidateId === appId || s.candidateEmail === candidateEmail || s.candidateName === candidateName
-        );
-        const subTime = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-        const sessionScore = computedScore ?? 0;
-        if (sTarget) {
-          sTarget.status = "SUBMITTED";
-          sTarget.score = sessionScore;
-          sTarget.submittedAt = new Date().toISOString();
-          sTarget.auditTrail = [
-            ...(sTarget.auditTrail || []),
-            {
-              time: subTime,
-              event: `${isRound2 ? "Round 2" : "Round 1"} Practical Assessment submitted by candidate. Ready for HR review.`,
-              tone: "ok",
-            },
-          ];
-        } else {
-          sessions.unshift({
-            id: `assess-${Date.now()}`,
-            candidateId: appId,
-            candidateName,
-            candidateEmail,
-            jobTitle,
-            assessmentTitle: isRound2 ? "Round 2 Technical Assessment" : (configuredRound?.name || "Technical & Architecture Practical Assessment"),
-            mode: "HIGHER_ASSURANCE",
-            invitedAt: "Earlier",
-            submittedAt: new Date().toISOString(),
-            expiresIn: "Completed",
-            systemTest: { consent: true, webcam: true, screenShare: true, audio: true, networkLatency: "24ms" },
-            durationMins: 45,
-            autosaveCheckpoints: 1,
-            status: "SUBMITTED",
-            score: sessionScore,
-            aiSignals: { faceVisibilityPct: 99, extraPersonsCount: 0, phoneDetected: false, monitorCount: 1, focusLossCount: 0, interruptionsCount: 0 },
-            riskScore: 0,
-            riskLevel: "LOW",
-            auditTrail: [
-              {
-                time: subTime,
-                event: `${isRound2 ? "Round 2" : "Round 1"} Practical Assessment submitted by candidate. Ready for HR review.`,
-                tone: "ok",
-              },
-            ],
-          });
-        }
-        localStorage.setItem("bh_assessment_sessions", JSON.stringify(sessions));
-      } catch (err) {
-        console.warn("Session storage error:", err);
-      }
-
-      // Record in bh_admin_interviews
-      try {
-        const rawInterviews = localStorage.getItem("bh_admin_interviews");
-        const parsed = rawInterviews ? JSON.parse(rawInterviews) : {};
-        const roundKey = isRound2 ? "round-2" : "round-1";
-        parsed[`${appId}_${roundKey}`] = {
-          roundId: roundKey,
-          appId,
-          status: "COMPLETED",
-          completedAt: new Date().toISOString(),
-        };
-        parsed[roundKey] = parsed[`${appId}_${roundKey}`];
-        localStorage.setItem("bh_admin_interviews", JSON.stringify(parsed));
-      } catch (err) {
-        console.warn("Interview storage error:", err);
-      }
-
-      // Record in bh_assignment_submissions
-      try {
-        const rawSub = localStorage.getItem("bh_assignment_submissions");
-        const parsed = rawSub ? JSON.parse(rawSub) : {};
-        const roundKey = isRound2 ? "round-2" : "round-1";
-        const submissionScore = computedScore ?? 0;
-        parsed[`${appId}_${roundKey}`] = {
-          status: "SUBMITTED",
-          score: submissionScore,
-          submittedAt: new Date().toISOString(),
-          evaluation: {
-            score: submissionScore,
-            verdict: "STRONG PASS",
-            summary: isRound2
-              ? "Exceptional Round 2 performance with solid distributed architecture and resilience rationale."
-              : "Strong practical submission with thorough system design and proctoring telemetry integrity.",
-            strengths: isRound2
-              ? ["Kafka partition key partitioning mastery", "Idempotent transactional storage outbox"]
-              : ["Clean transactional deduplication", "Idempotent consumer architecture"],
-            areasForImprovement: ["Consider circuit breaker thresholds under split-brain"],
-            interviewDefenseQuestions: ["How does your partition key handle rebalancing?"],
-          },
-        };
-        parsed[roundKey] = parsed[`${appId}_${roundKey}`];
-        localStorage.setItem("bh_assignment_submissions", JSON.stringify(parsed));
-      } catch (err) {
-        console.warn("Assignment submission storage error:", err);
-      }
-
-      // Automatically dispatch email to candidate (shortlist + slot booking if Round 1 AI evaluation passed)
-      await sendEmailNotification({
-        to: candidateEmail,
-        recipientName: candidateName,
-        stage: passedRound1Auto ? "INTERVIEW" : "TEST_SUBMITTED",
-        jobTitle,
-        portalPath: `/${tenant.slug}/applications/${appId}/interviews`,
-        tenantSlug: tenant.slug,
-        customSubject: isRound2
-          ? `Round 2 Assessment Submitted: ${jobTitle} — TalentraAI`
-          : passedRound1Auto
-          ? `Congratulations! Selected & Shortlisted for Next Round — Book Your Slot (${jobTitle})`
-          : `Practical Assessment Submitted: ${jobTitle} — TalentraAI`,
-        customHeading: isRound2
-          ? `Round 2 Technical Assessment Submitted Successfully`
-          : passedRound1Auto
-          ? `Congratulations! You Are Selected & Shortlisted for the Next Round`
-          : `Practical Assessment Submitted Successfully`,
-        customBody: isRound2
-          ? `Dear ${candidateName}, your Round 2 assessment for the ${jobTitle} position has been successfully submitted. Our hiring panel has received your score and proctoring telemetry.`
-          : passedRound1Auto
-          ? `Dear ${candidateName},\n\nCongratulations! Our AI evaluation of your Round 1 Assessment (${computedScore ?? 85}/100) met the required score for ${jobTitle} at TalentraAI.\n\nYou are selected and shortlisted for the next round! Please book your preferred slot for the next round directly in your candidate portal.`
-          : `Dear ${candidateName}, your practical assessment for the ${jobTitle} position has been successfully submitted and received by our system. Our HR team is reviewing your submission and telemetry.`,
-      });
-
-      window.dispatchEvent(new Event("storage"));
-      window.dispatchEvent(
-        new CustomEvent("bh_application_updated", {
-          detail: { stage: isRound2 ? "ROUND_2_SUBMITTED" : passedRound1Auto ? "INTERVIEW" : "TEST_SUBMITTED", appId },
-        })
-      );
-    } catch (e) {
-      console.warn("Failed to advance stage post-exam:", e);
-    }
     invalidateApplication(qc, tenant.slug, appId);
-    void q.refetch();
+    await q.refetch();
   };
 
   if (done || inv.status === "SUBMITTED") {
@@ -761,47 +545,6 @@ export function AssessmentPage() {
         candidateApp?.stage === "INTERVIEW")
   );
 
-  const isAlreadyTerminated = (() => {
-    if (round2UnlockedByAdmin) return false;
-    const cid = candidateApp?.id || appId;
-    try {
-      if (localStorage.getItem(`bh_assessment_disqualified_${cid}`) === "1") return true;
-      const saved = localStorage.getItem(`bh_proctoring_reports_${cid}`);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length >= 5) return true;
-      }
-      if (candidateApp?.assessmentTerminated || candidateApp?.stage === "REJECTED" || candidateApp?.stage === "ON_HOLD") return true;
-      if (localStorage.getItem(`bh_assessment_entered_${cid}`) === "1" && !candidateApp?.resumedByAdmin) return true;
-      if (!isRound2 && inv.status === "IN_PROGRESS" && !candidateApp?.resumedByAdmin) return true;
-    } catch {}
-    return false;
-  })();
-
-  if (isAlreadyTerminated && !attempt && !round2Started) {
-    return (
-      <div className="card mx-auto max-w-xl flex flex-col items-center gap-4 p-8 text-center border-2 border-amber-200 bg-amber-50/30">
-        <span className="flex h-16 w-16 items-center justify-center rounded-full bg-amber-100 text-amber-700">
-          <Alert size={34} />
-        </span>
-        <h1 className="text-2xl font-bold text-ink">
-          {candidateApp?.stage === "REJECTED" ? "Application Terminated" : "Assessment Session Locked"}
-        </h1>
-        <p className="text-sm text-ink-muted">
-          {candidateApp?.stage === "REJECTED"
-            ? "This assessment session has been terminated by the hiring team."
-            : "This assessment is a one-time session. Your session has already been entered or placed on hold for HR review."}
-        </p>
-        <Link
-          to={`/${tenant.slug}/applications/${appId}`}
-          className="rounded-xl bg-ink px-5 py-2.5 text-xs font-bold text-white no-underline hover:opacity-90"
-        >
-          Return to Application Overview
-        </Link>
-      </div>
-    );
-  }
-
   if (isRound2 && round2Started && round2Project) {
     return (
       <Round2ProjectWorkspace
@@ -830,7 +573,6 @@ export function AssessmentPage() {
         candidateEmail={candidateApp?.email || ""}
         jobTitle={candidateApp?.jobTitle || "Software Developer"}
         portMonitorOnline={portMonitorStatus.connected}
-        passThreshold={getScreeningCutoffThreshold(candidateApp?.jobId)}
         onDone={(res) => void handleExamDone(res)}
       />
     );
@@ -853,39 +595,6 @@ export function AssessmentPage() {
 
   const begin = async () => {
     if (inv.proctored) await document.documentElement.requestFullscreen().catch(() => undefined);
-    try {
-      const cid = candidateApp?.id || appId;
-      localStorage.setItem(`bh_assessment_entered_${cid}`, "1");
-    } catch {}
-
-    // Sync "In Progress / Taking Assessment" status to Admin Panel immediately
-    try {
-      const rawApps = localStorage.getItem("bh_admin_applications");
-      if (rawApps) {
-        const apps = JSON.parse(rawApps);
-        if (Array.isArray(apps)) {
-          const nowIso = new Date().toISOString();
-          const updated = apps.map((a: any) =>
-            a.id === appId || a.id === candidateApp?.id
-              ? {
-                  ...a,
-                  stage: "ASSESSMENT",
-                  holdReason: undefined,
-                  screeningTestSubmitted: true,
-                  assessmentStatus: "IN_PROGRESS",
-                  round1InProgress: !isRound2,
-                  assessmentStartedAt: a.assessmentStartedAt || nowIso,
-                  notes: isRound2 ? "Candidate is currently taking Round 2." : "Candidate is currently taking Round 1 Assessment.",
-                }
-              : a,
-          );
-          localStorage.setItem("bh_admin_applications", JSON.stringify(updated));
-          void pushSharedAdminState(tenant.slug, { bh_admin_applications: updated });
-          window.dispatchEvent(new Event("storage"));
-        }
-      }
-    } catch {}
-
     // If Round 2 has a DB-backed AI Technical Project, start it and launch the Round 2 Project Workspace
     if (isRound2 && round2Project) {
       try {
@@ -907,244 +616,13 @@ export function AssessmentPage() {
       return;
     }
 
-    // 1. Draw randomized N questions from the job's 70-question curated bank (with configured Duration)
-    let assessmentQuestions: any[] = [];
-    let resolvedDurationMins: number | undefined = configuredRound?.durationMinutes;
-    const drawTargetCount =
-      typeof configuredRound?.mcqQuestionCount === "number" && configuredRound.mcqQuestionCount > 0
-        ? configuredRound.mcqQuestionCount
-        : undefined;
-
-    if (!isRound2 && candidateApp?.jobId) {
-      try {
-        const qsParam = drawTargetCount ? `?count=${drawTargetCount}` : "";
-        const drawRes = await fetch(`/api/t/${tenant.slug}/jobs/${candidateApp.jobId}/mcq-bank/draw${qsParam}`, {
-          credentials: "include",
-        });
-        if (drawRes.ok) {
-          const drawData = await drawRes.json();
-          if (typeof drawData.durationMinutes === "number" && drawData.durationMinutes > 0 && !resolvedDurationMins) {
-            resolvedDurationMins = drawData.durationMinutes;
-          }
-          if (Array.isArray(drawData.questions) && drawData.questions.length > 0) {
-            assessmentQuestions = drawData.questions.map((q: any, idx: number) => ({
-              id: q.id || `q-${idx + 1}`,
-              order: idx + 1,
-              type: "SINGLE_CHOICE" as const,
-              prompt: String(q.prompt || "").replace(/^\[.*?\]\s*/, ""),
-              options: Array.isArray(q.options) ? q.options : [],
-              ...(typeof q.correctOptionIndex === "number" ? { correctOptionIndex: q.correctOptionIndex } : {}),
-            }));
-          }
-        }
-      } catch {}
-    }
-
-    if (!isRound2 && assessmentQuestions.length === 0 && configuredRound?.mcqQuestions && configuredRound.mcqQuestions.length > 0) {
-      const targetCount = Math.max(1, Number(configuredRound.mcqQuestionCount) || configuredRound.mcqQuestions.length);
-      const shuffled = [...configuredRound.mcqQuestions];
-      for (let i = shuffled.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
-        const tmp = shuffled[i]!;
-        shuffled[i] = shuffled[j]!;
-        shuffled[j] = tmp;
-      }
-      assessmentQuestions = shuffled.slice(0, targetCount).map((q, idx) => ({
-        id: q.id || `q-${idx + 1}`,
-        order: idx + 1,
-        type: "SINGLE_CHOICE" as const,
-        prompt: q.prompt.replace(/^\[.*?\]\s*/, ""),
-        options: q.options,
-        ...(typeof q.correctOptionIndex === "number" ? { correctOptionIndex: q.correctOptionIndex } : {}),
-      }));
-    } else if (!isRound2 && assessmentQuestions.length === 0 && round1DbInvite?.template?.questions?.length > 0) {
-      assessmentQuestions = round1DbInvite.template.questions.map((q: any, idx: number) => ({
-        id: q.id || `q-${idx + 1}`,
-        order: q.order || idx + 1,
-        type: q.type || ("SINGLE_CHOICE" as const),
-        prompt: String(q.prompt || "").replace(/^\[.*?\]\s*/, ""),
-        options: Array.isArray(q.options) ? q.options : [],
-      }));
-    }
-
-    if (isRound2 && assessmentQuestions.length === 0) {
-      assessmentQuestions = [
-        {
-          id: "r2-q-1",
-          order: 1,
-          type: "SINGLE_CHOICE",
-          prompt:
-            "In high-concurrency event ingestion with Kafka, how do you handle hot partition keys without causing head-of-line blocking or worker saturation?",
-          options: [
-            "Add a synthetic randomized jitter suffix to the partition key (e.g., key#salt) and fan-out to sub-queues",
-            "Reduce the total number of partitions so all messages serialize through a single broker",
-            "Disable consumer acknowledgments and rely on ephemeral memory queues",
-            "Drop duplicate frames at the gateway before writing to disk",
-          ],
-        },
-        {
-          id: "r2-q-2",
-          order: 2,
-          type: "SINGLE_CHOICE",
-          prompt:
-            "When designing an idempotent webhook delivery system, what storage combination guarantees zero duplicate executions with sub-millisecond response latency?",
-          options: [
-            "Distributed Redis lock with TTL + transactional outbox in PostgreSQL",
-            "Client-side cookies with encrypted local storage tokens",
-            "Periodic cron jobs polling unacknowledged HTTP requests",
-            "Stateless round-robin reverse proxy caching",
-          ],
-        },
-        {
-          id: "r2-q-3",
-          order: 3,
-          type: "SINGLE_CHOICE",
-          prompt:
-            "How should a distributed proctoring video stream gracefully handle intermittent candidate network disconnections without losing integrity telemetries?",
-          options: [
-            "Buffer audio/video frames in encrypted IndexedDB client cache with jittered exponential backoff retransmission",
-            "Immediately terminate the exam session and disqualify the candidate upon the first dropped packet",
-            "Downgrade all video traffic to uncompressed raw UDP sockets",
-            "Disable SSL certificates to reduce TLS handshake overhead",
-          ],
-        },
-        {
-          id: "r2-q-4",
-          order: 4,
-          type: "SINGLE_CHOICE",
-          prompt:
-            "What database isolation level is required to prevent write skew anomalies in distributed candidate slot reservation systems?",
-          options: [
-            "Serializable (or Snapshot Isolation with strict write predicates)",
-            "Read Uncommitted with dirty reads allowed",
-            "Read Committed with client-side optimistic timeouts",
-            "Repeatable Read without row locks",
-          ],
-        },
-        {
-          id: "r2-q-5",
-          order: 5,
-          type: "SINGLE_CHOICE",
-          prompt:
-            "Under severe CPU throttling on the examination client machine, how should background proctoring worker threads maintain frame telemetry without starving the browser UI?",
-          options: [
-            "Offload frame processing to a Dedicated Web Worker using OffscreenCanvas and requestIdleCallback",
-            "Run intensive neural network model inference synchronously in the main JavaScript thread",
-            "Increase CSS animations and DOM node creation rates",
-            "Block user keyboard input until video frames are uploaded",
-          ],
-        },
-      ];
-    }
-
-    // 2. Generate 30 AI questions via gateway tailored to job description, required skills, and candidate experience & skills
-    if (assessmentQuestions.length === 0) {
-      try {
-        let matchedJob: any = null;
-        try {
-          const rawJobs = localStorage.getItem("bh_admin_jobs");
-          if (rawJobs) {
-            const parsedJobs = JSON.parse(rawJobs);
-            if (Array.isArray(parsedJobs)) {
-              matchedJob = parsedJobs.find(
-                (j: any) => j.id === candidateApp?.jobId || j.title === candidateApp?.jobTitle,
-              );
-            }
-          }
-        } catch {}
-
-        const genRes = await fetch(`/api/t/${tenant.slug}/ai-generate-assessment-round`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", "x-verity-csrf": "1" },
-          body: JSON.stringify({
-            roundType: "TECHNICAL_MCQ",
-            jobTitle: candidateApp?.jobTitle || matchedJob?.title || "Software Developer",
-            jobDescription: matchedJob?.description || "",
-            jobRequiredSkills: matchedJob?.keywords || matchedJob?.mandatoryCertifications || "",
-            candidateName: candidateApp?.candidateName || "Candidate",
-            candidateExperience: candidateApp?.experience || "",
-            candidateSkills: candidateApp?.skills || "",
-            candidateResume: candidateApp?.resumeText || candidateApp?.notes || "",
-            questionCount: 30,
-          }),
-        });
-        if (genRes.ok) {
-          const genData = await genRes.json();
-          if (Array.isArray(genData?.data?.questions) && genData.data.questions.length > 0) {
-            assessmentQuestions = genData.data.questions.map((q: any, idx: number) => ({
-              id: q.id || `q-${idx + 1}`,
-              order: idx + 1,
-              type: "SINGLE_CHOICE" as const,
-              prompt: (q.prompt || "").replace(/^\[.*?\]\s*/, ""),
-              options: q.options,
-              ...(typeof q.correctOptionIndex === "number" ? { correctOptionIndex: q.correctOptionIndex } : {}),
-            }));
-          }
-        }
-      } catch (err) {
-        console.warn("Dynamic AI question generation note:", err);
-      }
-    }
-
-    const durationMins = resolvedDurationMins || configuredRound?.durationMinutes || 45;
-
     try {
       const a = await start.mutateAsync();
-      if (assessmentQuestions.length > 0) {
-        a.questions = assessmentQuestions;
-      }
-      a.serverNow = new Date().toISOString();
-      a.deadlineAt = new Date(Date.now() + durationMins * 60 * 1000).toISOString();
+      invalidateApplication(qc, tenant.slug, appId);
       if (inv.proctored) proctor.start(a.id);
       setAttempt(a);
     } catch {
-      // Resilient fallback attempt with standard evaluation questions or dynamic AI questions
-      const mockQuestions = assessmentQuestions.length > 0 ? assessmentQuestions : [
-        {
-          id: "q-1",
-          order: 1,
-          type: "SINGLE_CHOICE",
-          prompt:
-            "In a high-throughput event-driven microservices architecture, how should transactional idempotency be maintained across message consumer restarts?",
-          options: [
-            "Process messages sequentially without tracking consumer offsets.",
-            "Use a deduplication key stored in an atomic datastore transaction alongside the state change (Idempotent Consumer pattern).",
-            "Rely entirely on network TCP delivery guarantees.",
-            "Drop repeated messages silently without verifying state.",
-          ],
-        },
-        {
-          id: "q-2",
-          order: 2,
-          type: "SINGLE_CHOICE",
-          prompt:
-            "When designing client-side video proctoring telemetry in React, what is the best strategy to handle network dropouts without losing proctoring frames?",
-          options: [
-            "Buffer recorded chunks into IndexedDB / memory with auto-retry backoff upon connection recovery.",
-            "Discard unuploaded chunks immediately to conserve CPU cycles.",
-            "Lock the UI thread until the network recovers.",
-            "Force user to restart the assessment from beginning.",
-          ],
-        },
-        {
-          id: "q-3",
-          order: 3,
-          type: "TEXT",
-          prompt:
-            "Briefly explain how you would design database partitioning and caching for an enterprise multi-tenant candidate assessment platform handling 100k concurrent exam sessions.",
-          options: [],
-        },
-      ];
-
-      const mockAttempt: AttemptDto = {
-        id: `attempt-${Date.now()}`,
-        deadlineAt: new Date(Date.now() + durationMins * 60 * 1000).toISOString(),
-        serverNow: new Date().toISOString(),
-        questions: mockQuestions,
-        answers: {},
-      };
-      if (inv.proctored) proctor.start(mockAttempt.id);
-      setAttempt(mockAttempt);
+      return;
     }
   };
 

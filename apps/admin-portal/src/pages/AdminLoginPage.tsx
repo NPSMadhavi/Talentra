@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { api } from "@/lib/api";
+import type { AdminCompanyChoice } from "@verity/shared";
+import { ApiError, api } from "@/lib/api";
 import { initials } from "@/lib/format";
 import { useTenant } from "@/components/layout/TenantContext";
 
@@ -10,10 +11,21 @@ export function AdminLoginPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const [companyChoices, setCompanyChoices] = useState<AdminCompanyChoice[]>([]);
+  const [selectedCompanyId, setSelectedCompanyId] = useState("");
 
   const login = useMutation({
-    mutationFn: (v: { email: string; password: string; tenantSlug?: string }) =>
+    mutationFn: (v: { email: string; password: string; companyId?: string }) =>
       api<{ ok: true; tenantSlug?: string; companyName?: string }>("/auth/password/login", { method: "POST", json: v }),
+    onError: (error) => {
+      if (error instanceof ApiError && error.code === "company_selection_required") {
+        setCompanyChoices(error.companies ?? []);
+        setSelectedCompanyId("");
+      } else {
+        setCompanyChoices([]);
+        setSelectedCompanyId("");
+      }
+    },
     onSuccess: (res) => {
       // Persist resolved company context for the current admin session (used by tenant DB middleware / UI).
       if (res?.tenantSlug) {
@@ -26,7 +38,7 @@ export function AdminLoginPage() {
   const handleLogin = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     // Common /admin login: do not send tenantSlug; backend resolves company by admin email via master DB.
-    login.mutate({ email, password });
+    login.mutate({ email, password, ...(selectedCompanyId ? { companyId: selectedCompanyId } : {}) });
   };
 
   return (
@@ -62,7 +74,11 @@ export function AdminLoginPage() {
                 autoComplete="username"
                 placeholder="name@company.com"
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                onChange={(e) => {
+                  setEmail(e.target.value);
+                  setCompanyChoices([]);
+                  setSelectedCompanyId("");
+                }}
                 className="w-full rounded-xl border border-line bg-white px-3.5 py-2.5 text-sm text-ink focus:border-[#0b624d] focus:outline-none"
                 required
               />
@@ -80,7 +96,11 @@ export function AdminLoginPage() {
                   autoComplete="current-password"
                   placeholder="Enter your password"
                   value={password}
-                  onChange={(e) => setPassword(e.target.value)}
+                  onChange={(e) => {
+                    setPassword(e.target.value);
+                    setCompanyChoices([]);
+                    setSelectedCompanyId("");
+                  }}
                   className="w-full rounded-xl border border-line bg-white px-3.5 py-2.5 pr-16 text-sm text-ink focus:border-[#0b624d] focus:outline-none"
                   required
                 />
@@ -94,15 +114,39 @@ export function AdminLoginPage() {
               </div>
             </div>
 
+            {companyChoices.length > 0 && (
+              <div className="space-y-1.5">
+                <label htmlFor="admin-company" className="block text-xs font-semibold uppercase tracking-wider text-[#687771]">
+                  COMPANY
+                </label>
+                <select
+                  id="admin-company"
+                  value={selectedCompanyId}
+                  onChange={(e) => setSelectedCompanyId(e.target.value)}
+                  required
+                  className="w-full rounded-xl border border-line bg-white px-3.5 py-2.5 text-sm text-ink focus:border-[#0b624d] focus:outline-none"
+                >
+                  <option value="">Select a company</option>
+                  {companyChoices.map((company) => (
+                    <option key={company.id} value={company.id}>{company.name}</option>
+                  ))}
+                </select>
+              </div>
+            )}
+
             {login.isError && (
               <p className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700" role="alert">
-                The email or password is incorrect, or this account does not have admin access.
+                {login.error instanceof ApiError && login.error.status === 503
+                  ? "Sign-in is temporarily unavailable. Please try again."
+                  : companyChoices.length > 0
+                    ? "Select your company to continue."
+                    : "The email or password is incorrect, or this account does not have admin access."}
               </p>
             )}
 
             <button
               type="submit"
-              disabled={login.isPending}
+              disabled={login.isPending || (companyChoices.length > 0 && !selectedCompanyId)}
               className="mt-1 flex min-h-[46px] w-full items-center justify-center rounded-[11px] bg-[#0b624d] px-4 py-3 font-display text-sm font-bold text-white shadow-[0_8px_16px_rgba(11,98,77,0.22)] transition hover:bg-[#09553f] disabled:opacity-60"
             >
               {login.isPending ? "Signing in..." : "Sign In as Admin"}

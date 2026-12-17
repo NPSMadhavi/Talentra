@@ -7,6 +7,13 @@ import type { ResumeSummary } from "./schemas/candidate.js";
 
 export interface ApiErrorBody {
   error: { code: string; message?: string; fields?: Record<string, string[]> };
+  companies?: AdminCompanyChoice[];
+}
+
+export interface AdminCompanyChoice {
+  id: string;
+  name: string;
+  slug: string;
 }
 
 export interface TenantPublic {

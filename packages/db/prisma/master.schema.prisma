@@ -44,10 +44,24 @@ model Company {
   createdAt         DateTime      @default(now())
   updatedAt         DateTime      @updatedAt
 
-  auditLogs SuperAdminAuditLog[]
+  auditLogs     SuperAdminAuditLog[]
+  adminAccounts CompanyAdminIdentity[]
 
   @@index([status])
   @@map("companies")
+}
+
+model CompanyAdminIdentity {
+  id        String   @id @default(cuid())
+  companyId String
+  email     String
+  createdAt DateTime @default(now())
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, email])
+  @@index([email])
+  @@map("company_admin_identities")
 }
 
 model SuperAdminAuditLog {

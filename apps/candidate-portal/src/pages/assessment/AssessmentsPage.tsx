@@ -15,57 +15,8 @@ export function AssessmentsPage() {
   const q = useAssessments(tenant.slug, appId);
   const appOverview = useOverview(tenant.slug, appId);
 
-  let items = q.data || [];
-  if (items.length === 0) {
-    const jobTitle = appOverview.data?.job?.title || "Technical Role";
-    let roundTitle = "Round 1 Assessment";
-    let durationMinutes = 45;
-    try {
-      const jobId = appOverview.data?.job?.id;
-      if (jobId) {
-        const saved = localStorage.getItem(`bh_assessment_rounds_${jobId}`);
-        if (saved) {
-          const parsed = JSON.parse(saved);
-          const r1 = Array.isArray(parsed) ? parsed.find((r: any) => r.roundNumber === 1 || r.type === "TECHNICAL_MCQ") : null;
-          if (r1?.name) roundTitle = r1.name;
-          if (typeof r1?.durationMinutes === "number" && r1.durationMinutes > 0) durationMinutes = r1.durationMinutes;
-        }
-      }
-    } catch {}
-
-    items = [
-      {
-        id: "assess-1",
-        title: `${jobTitle} — ${roundTitle}`,
-        description: `Timed technical assessment for ${jobTitle}.`,
-        durationMinutes,
-        proctored: true,
-        topics: [jobTitle],
-        questionCount: 20,
-        dueAt: new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString(),
-        status: "INVITED" as const,
-        attempt: null,
-      },
-    ];
-  }
-
-  const isTerminated = (() => {
-    try {
-      if (localStorage.getItem(`bh_assessment_disqualified_${appId}`) === "1") return true;
-      const saved = localStorage.getItem(`bh_proctoring_reports_${appId}`);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length >= 5) return true;
-      }
-      const rawApps = localStorage.getItem("bh_admin_applications");
-      if (rawApps) {
-        const apps = JSON.parse(rawApps);
-        const match = Array.isArray(apps) ? apps.find((a: any) => a.id === appId) : null;
-        if (match?.assessmentTerminated || match?.stage === "REJECTED") return true;
-      }
-    } catch {}
-    return false;
-  })();
+  const items = q.data || [];
+  const isTerminated = appOverview.data?.stage === "ON_HOLD" || appOverview.data?.stage === "REJECTED";
 
   if (q.isPending && items.length === 0) return <PageLoader />;
   return (
