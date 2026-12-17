@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Alert, Check, ChevronLeft, Sparkle } from "@/components/ui/icons";
+import { Alert, Check, Sparkle } from "@/components/ui/icons";
 import { Modal } from "@/components/ui/feedback";
 
 export interface JobDescriptionEditorProps {
@@ -106,14 +106,18 @@ export function JobDescriptionEditor({
       <div className="w-full">
         {/* Top Navigation & Stepper */}
         <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
-          <div className="space-y-1.5">
+          <div className="flex items-center gap-3">
             <button
               type="button"
               onClick={handleAttemptBack}
-              className="inline-flex items-center gap-1 text-xs font-medium text-ink-muted hover:text-ink transition-colors"
+              title="Back to details"
+              aria-label="Back to details"
+              className="inline-flex shrink-0 items-center justify-center p-1 text-ink hover:text-brand transition-colors cursor-pointer"
             >
-              <ChevronLeft size={14} />
-              <span>Back to details</span>
+              <svg className="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M19 12H5" />
+                <path d="m12 19-7-7 7-7" />
+              </svg>
             </button>
             <h1 className="font-display text-2xl font-bold tracking-tight text-ink sm:text-[28px]">
               Review and publish

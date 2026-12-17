@@ -3172,15 +3172,15 @@ export function AdminDashboard() {
           onClick={() => setSidebarOpen((v) => !v)}
           title={sidebarOpen ? "Collapse sidebar" : "Expand sidebar"}
           aria-label={sidebarOpen ? "Collapse sidebar" : "Expand sidebar"}
-          className="absolute top-1/2 -right-3 -translate-y-1/2 z-50 flex h-8 w-8 items-center justify-center bg-transparent border-0 text-ink-2 hover:text-brand hover:scale-110 transition-transform duration-200 cursor-pointer"
+          className="absolute top-1/2 -right-[18px] -translate-y-1/2 z-50 flex h-9 w-9 items-center justify-center rounded-full border border-line bg-white text-ink-2 shadow-sm hover:border-brand/50 hover:text-brand hover:scale-105 transition-[transform,colors,border-color] duration-200 cursor-pointer"
         >
           <svg
-            className={`h-6 w-6 transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${sidebarOpen ? "rotate-0" : "rotate-180"
+            className={`h-5 w-5 transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${sidebarOpen ? "rotate-0" : "rotate-180"
               }`}
             viewBox="0 0 24 24"
             fill="none"
             stroke="currentColor"
-            strokeWidth="2.5"
+            strokeWidth="2.3"
             strokeLinecap="round"
             strokeLinejoin="round"
           >
@@ -3328,9 +3328,12 @@ export function AdminDashboard() {
                           }}
                           aria-label="Back to roles"
                           title="Back to roles"
-                          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-line bg-white text-ink-2 hover:border-brand/40 hover:text-brand cursor-pointer"
+                          className="inline-flex shrink-0 items-center justify-center p-1 text-ink hover:text-brand transition-colors cursor-pointer"
                         >
-                          <ChevronLeft size={18} />
+                          <svg className="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+                            <path d="M19 12H5" />
+                            <path d="m12 19-7-7 7-7" />
+                          </svg>
                         </button>
                         <h1 className="text-2xl font-bold tracking-tight text-ink md:text-[28px]">Create Role</h1>
                       </div>
@@ -3509,7 +3512,7 @@ export function AdminDashboard() {
                                 }}
                                 className="rounded-xl bg-brand hover:opacity-90 text-white font-bold px-5 py-2 text-xs shadow-sm transition-all flex items-center gap-1.5 cursor-pointer"
                               >
-                                <span>Review &amp; publish →</span>
+                                <span>Continue</span>
                               </button>
                             ) : (
                               <Button type="submit" disabled={!newJobTitle.trim()}>
@@ -3530,9 +3533,12 @@ export function AdminDashboard() {
                           onClick={() => setEditingJob(null)}
                           aria-label="Back to roles"
                           title="Back to roles"
-                          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-line bg-white text-ink-2 hover:border-brand/40 hover:text-brand cursor-pointer"
+                          className="inline-flex shrink-0 items-center justify-center p-1 text-ink hover:text-brand transition-colors cursor-pointer"
                         >
-                          <ChevronLeft size={18} />
+                          <svg className="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+                            <path d="M19 12H5" />
+                            <path d="m12 19-7-7 7-7" />
+                          </svg>
                         </button>
                         <h1 className="text-2xl font-bold tracking-tight text-ink md:text-[28px]">
                           Edit — {editingJob.title}
