@@ -123,6 +123,13 @@ interface AdminApplicationRecord {
   id: string;
   stage: string;
   holdReason?: string | null;
+  resumeFileId?: string | null;
+  resumeFile?: { id: string; originalName: string; mimeType: string } | null;
+  answers?: Array<{
+    questionId: string;
+    value: unknown;
+    question?: { id: string; prompt: string; type: string; options?: string[] } | null;
+  }>;
   submittedAt: string | null;
   createdAt: string;
   screeningResult: any;
@@ -224,6 +231,30 @@ function mapAdminApplication(application: AdminApplicationRecord): ApplicationIt
   const round1Submitted = latestInvite?.status === "SUBMITTED" || stagePassedR1;
   const round1Passed = latestInvite?.hrReviewStatus === "APPROVED" || stagePassedR1;
 
+  const mappedAnswers =
+    Array.isArray(sr?.answers) && sr.answers.length > 0
+      ? sr.answers
+      : Array.isArray(application.answers) && application.answers.length > 0
+        ? application.answers.map((a) => ({
+            questionId: a.questionId,
+            prompt: a.question?.prompt || "Screening Question",
+            type: a.question?.type || "TEXT",
+            answer: a.value === null || a.value === undefined ? "" : String(a.value),
+            points: 20,
+            earnedPoints: 20,
+          }))
+        : undefined;
+  const resolvedScreeningScore =
+    typeof sr?.score === "number"
+      ? sr.score
+      : typeof sr?.resumeAnalysis?.resumeScore === "number"
+        ? sr.resumeAnalysis.resumeScore
+        : score > 0
+          ? score
+          : undefined;
+  const resolvedResumeUrl = application.resumeFileId ? `/api/files/${application.resumeFileId}` : undefined;
+  const resolvedResumeName = application.resumeFile?.originalName || undefined;
+
   return {
     id: application.id,
     candidateName: candidateName || application.user.email,
@@ -236,10 +267,20 @@ function mapAdminApplication(application: AdminApplicationRecord): ApplicationIt
     department: application.job.department || undefined,
     stage: application.stage,
     holdReason: application.holdReason || undefined,
-    screeningTestSubmitted: Boolean(sr),
-    screeningScore: typeof sr?.score === "number" ? sr.score : undefined,
-    screeningAiReason: typeof sr?.reason === "string" ? sr.reason : undefined,
-    screeningAnswers: Array.isArray(sr?.answers) ? sr.answers : undefined,
+    resumeName: resolvedResumeName,
+    resumeUrl: resolvedResumeUrl,
+    screeningTestSubmitted: Boolean(
+      typeof resolvedScreeningScore === "number" ||
+      (mappedAnswers && mappedAnswers.length > 0)
+    ),
+    screeningScore: resolvedScreeningScore,
+    screeningAiReason:
+      typeof sr?.reason === "string"
+        ? sr.reason
+        : Array.isArray(sr?.resumeAnalysis?.strengths) && sr.resumeAnalysis.strengths.length > 0
+          ? sr.resumeAnalysis.strengths[0]
+          : undefined,
+    screeningAnswers: mappedAnswers,
     round1InProgress: isInProgress,
     round1Submitted,
     round1Passed,
@@ -308,6 +349,7 @@ interface ApplicationItem {
   assessmentUrl?: string;
   screeningTestSent?: boolean;
   screeningTestSubmitted?: boolean;
+  screeningAiReason?: string;
   screeningSentAt?: string;
   screeningExpiresAt?: string;
   lastScreeningReminderAt?: string;
@@ -2927,6 +2969,7 @@ export function AdminDashboard() {
     setPreviewEmailModal(null);
     setIsJdEditorOpen(false);
     setNewJobOpen(false);
+    setEditingJob(null);
     setActiveReviewApp(null);
   }, []);
 
@@ -4166,23 +4209,19 @@ export function AdminDashboard() {
                                   <path d="m6 9 6 6 6-6" />
                                 </svg>
                               </button>
-                              {activeReviewApp.stage === "IN_REVIEW" && (
-                                <Button
-                                  type="button"
-                                  size="sm"
-                                  variant="ghost"
-                                  onClick={() => void handleSendScreeningTest(activeReviewApp)}
-                                  className="border border-line bg-white text-xs font-semibold"
-                                >
-                                  Send Screening Test
-                                </Button>
-                              )}
                             </div>
 
                             {reviewTalentraScoreOpen && (
                               <div className="border-t border-line px-4 py-4 space-y-4">
 
-                            {activeReviewApp.screeningTestSubmitted && Array.isArray(activeReviewApp.screeningAnswers) && activeReviewApp.screeningAnswers.length > 0 ? (
+                            {activeReviewApp.screeningAiReason && (
+                              <div className="rounded-xl border border-teal-200 bg-teal-50/50 p-3 text-xs text-teal-950">
+                                <span className="font-bold">AI Evaluation: </span>
+                                <span>{activeReviewApp.screeningAiReason}</span>
+                              </div>
+                            )}
+
+                            {Array.isArray(activeReviewApp.screeningAnswers) && activeReviewApp.screeningAnswers.length > 0 ? (
                               <div className="grid gap-2">
                                 {activeReviewApp.screeningAnswers.map((ans, idx) => (
                                   <div key={ans.questionId || idx} className="rounded-xl border border-line bg-white p-3 space-y-1 text-xs">
@@ -4193,33 +4232,8 @@ export function AdminDashboard() {
                                   </div>
                                 ))}
                               </div>
-                            ) : null}
-
-                            {activeReviewApp.screeningTestSubmitted && activeReviewApp.stage === "IN_REVIEW" && (
-                              <div className="flex flex-wrap gap-2">
-                                <Button
-                                  type="button"
-                                  size="sm"
-                                  variant="primary"
-                                  onClick={() => void handleStageAdvance("SHORTLISTED", activeReviewApp)}
-                                  className="text-xs font-semibold"
-                                >
-                                  Approve
-                                </Button>
-                                <Button
-                                  type="button"
-                                  size="sm"
-                                  variant="ghost"
-                                  onClick={() => {
-                                    setRejectActionType("ON_HOLD");
-                                    setRejectCustomNote("");
-                                    setRejectModalOpen(true);
-                                  }}
-                                  className="border border-line text-xs font-semibold"
-                                >
-                                  Hold
-                                </Button>
-                              </div>
+                            ) : (
+                              <p className="text-xs text-ink-muted">No screening question answers recorded.</p>
                             )}
 
                             {((activeReviewApp as any).round1InProgress || (activeReviewApp as any).assessmentStatus === "IN_PROGRESS") &&
@@ -4395,31 +4409,6 @@ export function AdminDashboard() {
                               </div>
                             )}
                           </div>
-
-                          {/* ROUND 1 DIRECT ASSESSMENT DISPATCH (WHEN SHORTLISTED / INTERVIEW SCHEDULED) */}
-                          {(activeReviewApp.stage === "SHORTLISTED" || activeReviewApp.stage === "INTERVIEW_SCHEDULED") && (
-                            <div className="rounded-2xl border border-amber-200 bg-gradient-to-br from-amber-50/40 via-white to-white p-5 space-y-4 shadow-xs">
-                              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-100 pb-3">
-                                <div>
-                                  <h4 className="text-base font-bold text-ink">Round 1 Assessment Dispatch</h4>
-                                  <span className="text-xs text-ink-muted">
-                                    Dispatch the Round 1 proctored assessment link directly to the candidate.
-                                  </span>
-                                </div>
-                              </div>
-
-                              <div className="flex flex-wrap items-center gap-3">
-                                <Button
-                                  type="button"
-                                  variant="primary"
-                                  onClick={() => void handleAssignRoundOne(activeReviewApp)}
-                                  className="bg-teal-700 hover:bg-teal-800 text-white font-bold text-xs"
-                                >
-                                  🚀 Send Round 1 Assessment Link Directly
-                                </Button>
-                              </div>
-                            </div>
-                          )}
 
                           {/* ROUND 1: COMPLETE FIRST ROUND MARKS & ASSESSMENT REPORT (only shown once Round 1 is assigned/active) */}
                           {(["ASSESSMENT", "ON_HOLD", "TEST_SUBMITTED", "ASSESSMENT_SUBMITTED", "INTERVIEW", "OFFER", "HIRED"].includes(activeReviewApp.stage) ||

@@ -149,15 +149,23 @@ export const updateDraft = ah(async (req, res) => {
   }
   if (input.answers) {
     const questions = await prisma.jobQuestion.findMany({ where: { jobId: app.jobId } });
-    for (const [questionId, value] of Object.entries(input.answers)) {
+    for (const [questionId, rawVal] of Object.entries(input.answers)) {
       const q = questions.find((x) => x.id === questionId);
       if (!q) throw new HttpError(422, "unknown_question");
-      if (q.type === "NUMBER" && typeof value !== "number") throw new HttpError(422, "answer_must_be_number");
-      if (q.type === "SINGLE_CHOICE" && (typeof value !== "string" || !q.options.includes(value)))
-        throw new HttpError(422, "answer_not_an_option");
-      if (value === "") {
+      if (rawVal === "" || rawVal === null || rawVal === undefined) {
         await prisma.applicationAnswer.deleteMany({ where: { applicationId: app.id, questionId } });
         continue;
+      }
+      let value: string | number = rawVal;
+      if (q.type === "NUMBER") {
+        const num = typeof rawVal === "number" ? rawVal : Number(String(rawVal).trim());
+        if (String(rawVal).trim() === "" || !Number.isFinite(num)) {
+          throw new HttpError(422, "answer_must_be_number");
+        }
+        value = num;
+      }
+      if (q.type === "SINGLE_CHOICE" && (typeof value !== "string" || !q.options.includes(value))) {
+        throw new HttpError(422, "answer_not_an_option");
       }
       await prisma.applicationAnswer.upsert({
         where: { applicationId_questionId: { applicationId: app.id, questionId } },
@@ -249,8 +257,11 @@ export const submitApplication = ah(async (req, res) => {
   });
   await internalEvent(app.id, "stage_changed", { from: "DRAFT", to: "IN_REVIEW" }, app.userId);
   await publishMilestone({ applicationId: app.id, type: "application_submitted", data: { reference: app.reference } });
-  void onApplicationSubmittedAuto(app.id).catch((err) => logger.error({ err }, "auto screening dispatch failed"));
-  void scoreApplication(app.id).catch((err) => logger.error({ err }, "scoring failed"));
+  try {
+    await onApplicationSubmittedAuto(app.id);
+  } catch (err) {
+    logger.error({ err, applicationId: app.id }, "auto resume+screening evaluation failed");
+  }
   res.json(await buildOverview(app.id));
 });
 

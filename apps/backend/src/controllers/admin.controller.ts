@@ -389,6 +389,13 @@ export const listApplications = ah(async (req, res) => {
     where: { tenantId: tenantOf(req).id, ...(stage ? { stage } : {}), jobId },
     include: {
       job: { select: { id: true, title: true, department: true } },
+      resumeFile: { select: { id: true, originalName: true, mimeType: true } },
+      answers: {
+        include: {
+          question: { select: { id: true, prompt: true, type: true, options: true, order: true } },
+        },
+        orderBy: { question: { order: "asc" } },
+      },
       user: {
         select: {
           email: true,

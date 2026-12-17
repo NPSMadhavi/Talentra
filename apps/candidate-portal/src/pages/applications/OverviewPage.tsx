@@ -128,14 +128,11 @@ export function OverviewPage() {
       nextSub = "Your answers and integrity summary are with the hiring team.";
       bottomLeft = "Nothing else to do here.";
     } else {
-      pillLabel = "Your turn";
-      pillTone = "primary";
-      nextTitle = "Complete Round 1 Assessment";
-      nextSub = "Start when you're ready.";
-      chips = ["Online", "Proctored"];
-      nextHref = `${base}/assessments/invite-${o.id}`;
-      nextCta = "Start assessment";
-      bottomLeft = "";
+      pillLabel = "Preparing";
+      pillTone = "wait";
+      nextTitle = "Preparing your Round 1 Assessment";
+      nextSub = "AI is finalizing your assessment questions. This usually takes a few seconds.";
+      bottomLeft = "Please refresh in a moment if the start button doesn't appear.";
     }
   } else if (action.type === "BOOK_INTERVIEW" || action.type === "ATTEND_INTERVIEW" || currentIdx === 4) {
     pillLabel = action.type === "ATTEND_INTERVIEW" ? "Booked" : "Your turn";

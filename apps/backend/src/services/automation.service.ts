@@ -8,7 +8,8 @@ import { logger } from "../utils/logger.js";
 import { callAiJson, generateCandidateAssessmentQuestions } from "./ai.service.js";
 import { sendTrackedTemplate } from "./email.service.js";
 import { internalEvent, publishMilestone } from "./notification.service.js";
-import { evaluateScreeningAnswersWithAi, readJobScreeningPolicy, type PerQuestionEvaluation } from "./screeningAi.service.js";
+import { evaluateScreeningAnswersWithAi, readJobScreeningPolicy, toUiQuestionType, type PerQuestionEvaluation } from "./screeningAi.service.js";
+import { scoreApplication } from "./scoring.service.js";
 import { drawRandomizedCandidateMcqs, getJobMcqBank } from "./mcqBank.service.js";
 
 function getTenantSlotsFilePath(tenantSlug: string) {
@@ -33,33 +34,44 @@ async function writeTenantSlots(tenantSlug: string, slots: any[]) {
 }
 
 /**
- * Step 1: Automatically moves submitted application to IN_REVIEW and dispatches Screening Test email.
+ * Step 1: Strictly automated pipeline on Application Submit.
+ * Runs AI resume + JD scoring AND AI screening-question evaluation together,
+ * then automatically starts Round 1 Assessment (or places ON_HOLD) without admin consent.
  */
 export async function onApplicationSubmittedAuto(applicationId: string) {
   const app = await prisma.application.findUnique({
     where: { id: applicationId },
-    include: { user: true, job: true, tenant: true },
+    include: {
+      user: true,
+      job: { include: { questions: { orderBy: { order: "asc" } } } },
+      answers: true,
+      tenant: true,
+    },
   });
   if (!app) return;
 
-  await prisma.application.update({
-    where: { id: app.id },
-    data: { stage: "IN_REVIEW" },
+  // 1. Score resume against JD first
+  await scoreApplication(app.id).catch((err) => logger.warn({ err, applicationId: app.id }, "Resume scoring failed"));
+
+  // 2. Map candidate's submitted screening answers from the Apply flow
+  const answerByQId = new Map(app.answers.map((a) => [a.questionId, a.value]));
+  const mappedAnswers: ScreeningAnswerInput[] = app.job.questions.map((q) => {
+    const raw = answerByQId.get(q.id);
+    const ansStr = raw === null || raw === undefined ? "" : String(raw);
+    return {
+      questionId: q.id,
+      prompt: q.prompt,
+      type: toUiQuestionType(q.type, q.options || []),
+      category: q.category || "General",
+      points: q.points || 20,
+      answer: ansStr,
+      correctOptionIndex: q.correctOptionIndex ?? undefined,
+      options: q.options || [],
+    };
   });
 
-  await internalEvent(app.id, "stage_changed", { from: "SUBMITTED", to: "IN_REVIEW" }, app.userId);
-  await internalEvent(app.id, "screening_invited", { jobTitle: app.job.title }, app.userId);
-
-  await sendTrackedTemplate({
-    tenantId: app.tenantId,
-    applicationId: app.id,
-    to: app.user.email,
-    template: "screening_invited",
-    tenant: app.tenant,
-    vars: { jobTitle: app.job.title },
-    path: `/${app.tenant.slug}/applications/${app.id}/screening`,
-    dedupKey: `screening-invite-${app.id}`,
-  });
+  // 3. Evaluate screening + resume fit and automatically start Round 1 Assessment
+  await evaluateScreeningAndAutomate(app.id, mappedAnswers);
 }
 
 export interface ScreeningAnswerInput {
@@ -206,8 +218,8 @@ export async function evaluateScreeningAndAutomate(
     });
   }
 
-  void ensureRound1QuestionsGenerated(invite.id, 30).catch((err) =>
-    logger.warn({ err, inviteId: invite.id }, "Background Round 1 30-question AI generation failed"),
+  await ensureRound1QuestionsGenerated(invite.id, 30).catch((err) =>
+    logger.warn({ err, inviteId: invite.id }, "Round 1 30-question generation failed"),
   );
 
   const assessmentPath = `/applications/${app.id}/assessments/${invite.id}`;

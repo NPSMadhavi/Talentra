@@ -76,6 +76,7 @@ export function QuestionsStep() {
   function setValue(val: string | number) {
     setAnswers((prev) => ({ ...prev, [q.id]: val }));
     setErrorMsg(null);
+    if (update.isError) update.reset();
   }
 
   function validateCurrent(): boolean {
@@ -94,21 +95,36 @@ export function QuestionsStep() {
 
   async function handleNext() {
     if (!validateCurrent()) return;
+    if (update.isError) update.reset();
+
+    // Build clean payload: only send non-empty answers and coerce NUMBER questions to numeric values
+    const payloadAnswers: Record<string, string | number> = {};
+    for (const item of questions) {
+      const val = answers[item.id];
+      if (val === undefined || val === null || String(val).trim() === "") continue;
+      if (item.type === "NUMBER") {
+        const num = Number(val);
+        if (Number.isFinite(num)) payloadAnswers[item.id] = num;
+      } else {
+        payloadAnswers[item.id] = typeof val === "string" ? val : String(val);
+      }
+    }
+
     // Save progress to local storage + backend draft
     try {
       const local = localStorage.getItem(`bh_draft_${draft.id}`);
       if (local) {
         const parsed = JSON.parse(local);
-        parsed.answers = answers;
+        parsed.answers = payloadAnswers;
         localStorage.setItem(`bh_draft_${draft.id}`, JSON.stringify(parsed));
       }
     } catch {}
 
     if (idx < questions.length - 1) {
-      void update.mutateAsync({ answers }).catch(() => {});
+      void update.mutateAsync({ answers: payloadAnswers }).catch(() => {});
       setIdx(idx + 1);
     } else {
-      await update.mutateAsync({ answers }).catch(() => {});
+      await update.mutateAsync({ answers: payloadAnswers }).catch(() => {});
       navigate(nextPath("questions"));
     }
   }
