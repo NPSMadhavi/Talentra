@@ -77,6 +77,9 @@ export const errorHandler: ErrorRequestHandler = (err, req, res, _next) => {
     res.status(413).json({ error: { code: "payload_too_large" } });
     return;
   }
-  logger.error({ errorType: err?.name || "unknown", path: req.path }, "unhandled request error");
+  logger.error(
+    { errorType: err?.name || "unknown", errorMessage: String(err?.message || ""), path: req.path },
+    "unhandled request error",
+  );
   res.status(500).json({ error: { code: "internal_error" } });
 };
