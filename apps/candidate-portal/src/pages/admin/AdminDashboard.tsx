@@ -1429,6 +1429,9 @@ export function AdminDashboard() {
       if (jobRes.status === "rejected" && appRes.status === "rejected") {
         throw appRes.reason || jobRes.reason;
       }
+      if (appRes.status === "rejected" && !silent) {
+        setDatabaseError(appRes.reason);
+      }
 
       if (jobRes.status === "fulfilled") {
         setJobs(jobRes.value.items.map(mapAdminJob));

@@ -389,7 +389,6 @@ export const listApplications = ah(async (req, res) => {
     where: { tenantId: tenantOf(req).id, ...(stage ? { stage } : {}), jobId },
     include: {
       job: { select: { id: true, title: true, department: true } },
-      resumeFile: { select: { id: true, originalName: true, mimeType: true } },
       answers: {
         include: {
           question: { select: { id: true, prompt: true, type: true, options: true, order: true } },
@@ -418,7 +417,19 @@ export const listApplications = ah(async (req, res) => {
     },
     orderBy: { submittedAt: "desc" },
   });
-  res.json({ items });
+  const fileIds = Array.from(new Set(items.map((a) => a.resumeFileId).filter((id): id is string => Boolean(id))));
+  const files = fileIds.length > 0
+    ? await prisma.fileObject.findMany({
+        where: { id: { in: fileIds } },
+        select: { id: true, originalName: true, mimeType: true },
+      })
+    : [];
+  const fileMap = new Map(files.map((f) => [f.id, f]));
+  const enriched = items.map((a) => ({
+    ...a,
+    resumeFile: a.resumeFileId ? fileMap.get(a.resumeFileId) ?? null : null,
+  }));
+  res.json({ items: enriched });
 });
 
 export const createApplication = ah(async (req, res) => {

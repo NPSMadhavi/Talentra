@@ -1,58 +1,36 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { TalentraLogo } from "@/components/layout/BrandMark";
+import {
+  ABOUT_SCREENING_PHOTO,
+  HERO_DECK_PHOTOS,
+  LANDING_AVATARS,
+  LANDING_LOGO,
+} from "./landingAssets";
 import "./LandingPage.css";
 
 const NAV_LINKS = [
   { href: "#top", label: "Home" },
   { href: "#about", label: "About Us" },
   { href: "#features", label: "Features" },
-  { href: "#how", label: "Hiring Journey" },
-  { href: "#why", label: "Why Talentra" },
-  { href: "#faq", label: "FAQ" },
+  { href: "#contact", label: "Contact Us" },
 ];
 
-const HERO_PHOTOS = [
-  {
-    src: "https://images.unsplash.com/photo-1590650516494-0c8e4a4dd67e?auto=format&fit=crop&crop=faces&q=78&w=500",
-    alt: "Hiring team meeting around a table",
-  },
-  {
-    src: "https://images.unsplash.com/photo-1758691737246-95bf8f09a997?auto=format&fit=crop&crop=faces&q=78&w=500",
-    alt: "Two colleagues reviewing candidates on a laptop",
-  },
-  {
-    src: "https://images.unsplash.com/photo-1542744095-fcf48d80b0fd?auto=format&fit=crop&crop=faces&q=78&w=500",
-    alt: "Recruiter taking notes at desk",
-  },
-  {
-    src: "https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?auto=format&fit=crop&crop=faces&q=78&w=500",
-    alt: "Two candidates in a panel interview",
-  },
-  {
-    src: "https://images.unsplash.com/photo-1560250097-0b93528c311a?auto=format&fit=crop&crop=faces&q=78&w=500",
-    alt: "Interviewer greeting a candidate with a handshake",
-  },
-  {
-    src: "https://images.unsplash.com/photo-1573497019940-1c28c88b4f3e?auto=format&fit=crop&crop=faces&q=78&w=500",
-    alt: "Offer agreed with a handshake",
-  },
-  {
-    src: "https://images.unsplash.com/photo-1551836022-d5d88e9218df?auto=format&fit=crop&crop=faces&q=78&w=500",
-    alt: "Candidate smiling at her laptop",
-  },
+const HERO_PHOTO_ALTS = [
+  "Hiring team meeting around a table",
+  "Two colleagues reviewing candidates on a laptop",
+  "Recruiter taking notes at his desk",
+  "Two candidates in a panel interview",
+  "Interviewer greeting a candidate with a handshake",
+  "Offer agreed with a handshake",
+  "Candidate smiling at her laptop",
 ];
 
-const AVATARS = [
-  "https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?auto=format&fit=crop&crop=faces&q=75&w=200",
-  "https://images.unsplash.com/photo-1560250097-0b93528c311a?auto=format&fit=crop&crop=faces&q=75&w=200",
-  "https://images.unsplash.com/photo-1573497019940-1c28c88b4f3e?auto=format&fit=crop&crop=faces&q=75&w=200",
-  "https://images.unsplash.com/photo-1580489944761-15a19d654956?auto=format&fit=crop&crop=faces&q=75&w=200",
-  "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&crop=faces&q=75&w=200",
-  "https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&crop=faces&q=75&w=200",
-  "https://images.unsplash.com/photo-1590650516494-0c8e4a4dd67e?auto=format&fit=crop&crop=faces&q=75&w=200",
-  "https://images.unsplash.com/photo-1542744095-fcf48d80b0fd?auto=format&fit=crop&crop=faces&q=75&w=200",
-];
+const HERO_PHOTOS = HERO_DECK_PHOTOS.map((src, i) => ({
+  src,
+  alt: HERO_PHOTO_ALTS[i] || "Talentra AI recruitment",
+}));
+
+const AVATARS = LANDING_AVATARS;
 
 const FEATURES = [
   {
@@ -759,7 +737,7 @@ export function LandingPage() {
       <header className="sticky top-0 z-40 border-b border-[#E3E7EF]/80 bg-white/90 backdrop-blur-md">
         <div className="mx-auto flex h-[74px] w-full max-w-[1200px] items-center justify-between gap-4 px-5 sm:px-8">
           <a href="#top" className="flex items-center no-underline">
-            <TalentraLogo height={30} />
+            <img src={LANDING_LOGO} alt="Talentra AI" className="h-9 w-auto" />
           </a>
 
           <nav className="hidden items-center gap-7 lg:flex" aria-label="Primary">
@@ -1026,7 +1004,7 @@ export function LandingPage() {
                 >
                   <div className="absolute inset-0 overflow-hidden rounded-[999px]">
                     <img
-                      src={AVATARS[0]}
+                      src={ABOUT_SCREENING_PHOTO}
                       alt="AI match score 92"
                       className="h-full w-full object-cover object-[50%_35%]"
                     />
@@ -1219,61 +1197,6 @@ export function LandingPage() {
           </div>
         </section>
 
-        {/* Why Talentra AI — Scroll-Driven 3D Flying Card Deck */}
-        <ScrollDeck3D
-          cards={whyCards}
-          overlay={
-            <div
-              className="pointer-events-none absolute inset-x-0 top-0 flex flex-col items-center px-5 text-center"
-              style={{
-                height: "25svh",
-                paddingTop: 76,
-                justifyContent: "center",
-                opacity: "clamp(0, (var(--form, 0) - 0.15) * 2.2, 1)",
-                translate: "0 calc(var(--pan, 0) * -1px)",
-              }}
-            >
-              <span className="text-[12px] font-semibold uppercase tracking-[0.14em] text-[#7FC3E3]">
-                Why Talentra AI
-              </span>
-              <p className="mt-2 text-[20px] font-bold leading-tight tracking-[-0.02em] text-white sm:text-[26px]">
-                Making Recruitment More Intelligent and Efficient
-              </p>
-            </div>
-          }
-        >
-          <div className="absolute inset-0 bg-[#0B1233]" />
-          <div
-            className="absolute inset-x-[-20%] bottom-0 h-[110svh]"
-            style={{
-              opacity: "calc(0.08 + var(--form, 0) * 0.92)",
-              translate: "0 calc((1 - var(--form, 0)) * 18svh)",
-            }}
-          >
-            <div className="absolute inset-0 bg-[radial-gradient(55%_62%_at_50%_100%,#E3F3FB_0%,#8FD0EA_16%,#16A9CF_32%,#1477A8_46%,#10628B_64%,#0D1540_82%,transparent_96%)]" />
-          </div>
-          <div
-            className="absolute inset-x-0 bottom-0 h-[32svh] bg-[linear-gradient(180deg,rgba(255,255,255,0)_0%,rgba(255,255,255,0.18)_30%,rgba(255,255,255,0.6)_55%,rgba(255,255,255,0.93)_74%,#fff_84%,#fff_100%)]"
-            style={{ opacity: "clamp(0, (var(--form, 0) - 0.6) * 2.5, 1)" }}
-          />
-          <div className="pointer-events-none absolute inset-0 flex items-center justify-center px-5 pb-[6svh] text-center">
-            <div
-              style={{
-                opacity: "clamp(0, 1 - (var(--p, 0) - 0.01) * 11, 1)",
-                translate: "0 calc(clamp(0, var(--p, 0) - 0.01, 0.1) * -60svh)",
-                filter: "blur(calc(clamp(0, var(--p, 0) - 0.01, 0.1) * 60px))",
-              }}
-            >
-              <SectionPill dark>Why Talentra AI</SectionPill>
-              <h2 className="tl2-sec-title text-white">
-                Making Recruitment More
-                <br />
-                Intelligent and Efficient
-              </h2>
-            </div>
-          </div>
-        </ScrollDeck3D>
-
         {/* FAQ */}
         <section id="faq" className="bg-white py-20 sm:py-28">
           <div className="mx-auto w-full max-w-[840px] px-5 sm:px-8">
@@ -1362,7 +1285,7 @@ export function LandingPage() {
         <div className="mx-auto w-full max-w-[1200px] px-5 sm:px-8">
           <div className="grid gap-12 pb-14 pt-16 sm:pt-20 md:grid-cols-[minmax(0,1.4fr)_repeat(3,minmax(0,1fr))]">
             <div>
-              <TalentraLogo height={30} />
+              <img src={LANDING_LOGO} alt="Talentra AI" className="h-9 w-auto" />
               <p className="mt-5 max-w-[360px] text-[14.5px] leading-relaxed text-[#5B6478]">
                 Smarter recruitment begins with better connections. Bringing recruiters and talented professionals
                 together through an intelligent hiring experience.
