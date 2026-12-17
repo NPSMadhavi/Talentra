@@ -78,8 +78,9 @@ export interface CommandNotificationItem {
 }
 
 export function AdminCommandHeader({
-  applications,
-  jobs,
+  showSearch = false,
+  applications = [],
+  jobs = [],
   notifications,
   unreadCount,
   readIds,
@@ -89,16 +90,17 @@ export function AdminCommandHeader({
   onSelectCandidate,
   onSelectJob,
 }: {
-  applications: Array<{ id: string; candidateName?: string; email: string; jobTitle: string; stage: string }>;
-  jobs: Array<{ id: string; title: string; department?: string; status: string }>;
+  showSearch?: boolean;
+  applications?: Array<{ id: string; candidateName?: string; email: string; jobTitle: string; stage: string }>;
+  jobs?: Array<{ id: string; title: string; department?: string; status: string }>;
   notifications: CommandNotificationItem[];
   unreadCount: number;
   readIds: string[];
   onMarkAllRead: () => void;
   onClearAll?: () => void;
   onSelectNotification: (item: CommandNotificationItem) => void;
-  onSelectCandidate: (appId: string) => void;
-  onSelectJob: () => void;
+  onSelectCandidate?: (appId: string) => void;
+  onSelectJob?: () => void;
 }) {
   const [query, setQuery] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
@@ -106,6 +108,7 @@ export function AdminCommandHeader({
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
+    if (!showSearch) return;
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
@@ -114,9 +117,10 @@ export function AdminCommandHeader({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [showSearch]);
 
   const matches = useMemo(() => {
+    if (!showSearch) return [];
     const q = query.trim().toLowerCase();
     if (!q) return [];
     const candMatches = applications
@@ -139,7 +143,7 @@ export function AdminCommandHeader({
         kind: "job" as const,
       }));
     return [...candMatches, ...jobMatches];
-  }, [query, applications, jobs]);
+  }, [showSearch, query, applications, jobs]);
 
   const [now, setNow] = useState(() => new Date());
 
@@ -161,56 +165,58 @@ export function AdminCommandHeader({
 
   return (
     <div className="relative z-50 -mx-4 sm:-mx-6 lg:-mx-7 -mt-1 flex shrink-0 items-center gap-2 sm:gap-3 border-b border-line bg-[#F5F7F6] px-4 sm:px-6 lg:px-7 py-2">
-      <div className="relative flex-1 min-w-0 max-w-[440px]">
-        <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-muted" />
-        <input
-          ref={inputRef}
-          value={query}
-          onChange={(e) => {
-            setQuery(e.target.value);
-            setSearchOpen(true);
-          }}
-          onFocus={() => setSearchOpen(true)}
-          onBlur={() => window.setTimeout(() => setSearchOpen(false), 160)}
-          placeholder="Search candidates, emails or jobs..."
-          className="min-h-[38px] w-full rounded-xl border border-line bg-white pl-9 pr-14 text-xs font-medium text-ink shadow-card transition-shadow focus:border-brand/40 focus:outline-none"
-        />
-        <kbd className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md border border-line bg-canvas px-1.5 py-0.5 text-[10px] font-semibold text-ink-muted">
-          Ctrl K
-        </kbd>
+      {showSearch && (
+        <div className="relative flex-1 min-w-0 max-w-[440px]">
+          <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-muted" />
+          <input
+            ref={inputRef}
+            value={query}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setSearchOpen(true);
+            }}
+            onFocus={() => setSearchOpen(true)}
+            onBlur={() => window.setTimeout(() => setSearchOpen(false), 160)}
+            placeholder="Search candidates, emails or jobs..."
+            className="min-h-[38px] w-full rounded-xl border border-line bg-white pl-9 pr-14 text-xs font-medium text-ink shadow-card transition-shadow focus:border-brand/40 focus:outline-none"
+          />
+          <kbd className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md border border-line bg-canvas px-1.5 py-0.5 text-[10px] font-semibold text-ink-muted">
+            Ctrl K
+          </kbd>
 
-        {searchOpen && query.trim() && (
-          <div className="rise absolute left-0 right-0 top-[calc(100%+6px)] overflow-hidden rounded-xl border border-line bg-white shadow-xl z-40">
-            {matches.length === 0 ? (
-              <p className="px-4 py-3 text-xs text-ink-muted">No matching candidates or jobs</p>
-            ) : (
-              matches.map((m) => (
-                <button
-                  key={m.key}
-                  type="button"
-                  onMouseDown={() => {
-                    if (m.kind === "candidate") {
-                      onSelectCandidate(m.appId);
-                    } else {
-                      onSelectJob();
-                    }
-                    setQuery("");
-                  }}
-                  className="flex w-full items-center gap-3 px-4 py-2.5 text-left hover:bg-[#F3F7F5] transition-colors cursor-pointer"
-                >
-                  <span className="text-ink-muted">
-                    {m.kind === "candidate" ? <Users size={15} /> : <Briefcase size={15} />}
-                  </span>
-                  <span className="flex-1 min-w-0">
-                    <strong className="block text-xs font-bold text-ink truncate">{m.title}</strong>
-                    <span className="block text-[11px] text-ink-muted truncate">{m.sub}</span>
-                  </span>
-                </button>
-              ))
-            )}
-          </div>
-        )}
-      </div>
+          {searchOpen && query.trim() && (
+            <div className="rise absolute left-0 right-0 top-[calc(100%+6px)] overflow-hidden rounded-xl border border-line bg-white shadow-xl z-40">
+              {matches.length === 0 ? (
+                <p className="px-4 py-3 text-xs text-ink-muted">No matching candidates or jobs</p>
+              ) : (
+                matches.map((m) => (
+                  <button
+                    key={m.key}
+                    type="button"
+                    onMouseDown={() => {
+                      if (m.kind === "candidate") {
+                        onSelectCandidate?.(m.appId);
+                      } else {
+                        onSelectJob?.();
+                      }
+                      setQuery("");
+                    }}
+                    className="flex w-full items-center gap-3 px-4 py-2.5 text-left hover:bg-[#F3F7F5] transition-colors cursor-pointer"
+                  >
+                    <span className="text-ink-muted">
+                      {m.kind === "candidate" ? <Users size={15} /> : <Briefcase size={15} />}
+                    </span>
+                    <span className="flex-1 min-w-0">
+                      <strong className="block text-xs font-bold text-ink truncate">{m.title}</strong>
+                      <span className="block text-[11px] text-ink-muted truncate">{m.sub}</span>
+                    </span>
+                  </button>
+                ))
+              )}
+            </div>
+          )}
+        </div>
+      )}
 
       <div className="ml-auto flex items-center gap-2">
         <span className="hidden items-center gap-1.5 rounded-full border border-line bg-white px-3 py-1.5 text-xs font-semibold text-ink-2 md:flex">

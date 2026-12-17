@@ -1,6 +1,11 @@
 import { runWithTenantDb } from "@verity/db";
 import type { NextFunction, Request, Response } from "express";
-import { getTenantDb, resolveDefaultActiveCompany } from "../services/tenantDbManager.service.js";
+import { ADMIN_COMPANY_COOKIE, readAdminCompanyCookie, resolvePortalFromRequest } from "../services/session.service.js";
+import {
+  getTenantDb,
+  isPlatformDefaultSlug,
+  resolveDefaultActiveCompany,
+} from "../services/tenantDbManager.service.js";
 
 /**
  * Resolves the active company database from the Master DB (`DATABASE_URL`)
@@ -34,7 +39,16 @@ export async function attachTenantDbContext(req: Request, res: Response, next: N
         : "";
 
     const directSlug = explicitSlug || headerSlug || querySlug || bodySlug;
-    let targetSlug = directSlug || cookieSlug;
+
+    // Generic /admin password login resolves the exact company DB by admin email inside loginWithPassword.
+    if (reqPath === "/auth/password/login" && (!directSlug || isPlatformDefaultSlug(directSlug))) {
+      return next();
+    }
+
+    const portal = resolvePortalFromRequest(req);
+    const adminCompany = !directSlug && portal === "admin" ? readAdminCompanyCookie(req) : null;
+
+    let targetSlug = directSlug || adminCompany?.companyId || cookieSlug;
 
     if (!targetSlug) {
       const def = await resolveDefaultActiveCompany();
@@ -46,6 +60,10 @@ export async function attachTenantDbContext(req: Request, res: Response, next: N
       const { db } = await getTenantDb(targetSlug);
       return runWithTenantDb(db, () => next());
     } catch (err) {
+      if (!directSlug && adminCompany) {
+        res.clearCookie(ADMIN_COMPANY_COOKIE, { path: "/" });
+        if (isAuthRoute) return next();
+      }
       // Never let a stale verity_tenant cookie break /auth/* or other routes when a default company is available.
       if (!directSlug && cookieSlug) {
         res.clearCookie("verity_tenant", { path: "/" });

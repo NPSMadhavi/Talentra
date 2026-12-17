@@ -72,6 +72,13 @@ export async function api<T>(path: string, opts: Options = {}): Promise<T> {
     accept: "application/json",
     "x-talentra-portal": portal,
   };
+  if (typeof window !== "undefined" && path.startsWith("/auth")) {
+    const slugMatch = window.location.pathname.match(/^\/([^/]+)\/(admin|dashboard)(\/|$)/);
+    const urlSlug = slugMatch?.[1];
+    if (urlSlug && urlSlug !== "admin" && urlSlug !== "super-admin" && urlSlug !== "auth") {
+      headers["x-tenant-slug"] = decodeURIComponent(urlSlug);
+    }
+  }
   if (method !== "GET") headers["x-verity-csrf"] = "1";
   let body: BodyInit | undefined;
   if (opts.json !== undefined) {

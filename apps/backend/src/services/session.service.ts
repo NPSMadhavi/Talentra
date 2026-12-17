@@ -2,12 +2,13 @@ import { prisma, type User } from "@verity/db";
 import { parse as parseCookie } from "cookie";
 import type { Request, Response } from "express";
 import { env, isProd } from "../config/env.js";
-import { randomToken, sha256Hex } from "../utils/crypto.js";
+import { hmacHex, randomToken, safeEqualHex, sha256Hex } from "../utils/crypto.js";
 import { addMs, days } from "../utils/time.js";
 
 export type PortalKind = "admin" | "candidate";
 
 export const ADMIN_SESSION_COOKIE = isProd ? "__Host-talentra_admin_session" : "talentra_admin_session";
+export const ADMIN_COMPANY_COOKIE = isProd ? "__Host-talentra_admin_company" : "talentra_admin_company";
 export const CANDIDATE_SESSION_COOKIE = isProd ? "__Host-talentra_candidate_session" : "talentra_candidate_session";
 export const LEGACY_SESSION_COOKIE = isProd ? "__Host-verity_sid" : "verity_sid";
 export const SESSION_COOKIE = CANDIDATE_SESSION_COOKIE;
@@ -62,10 +63,47 @@ export async function startSession(req: Request, res: Response, userId: string, 
   res.cookie(cookieName, token, { httpOnly: true, secure: isProd, sameSite: "lax", path: "/", expires: expiresAt });
 }
 
+export function setAdminCompanyCookie(res: Response, companyId: string, slug: string) {
+  const payload = Buffer.from(JSON.stringify({ companyId, slug }), "utf8").toString("base64url");
+  const sig = hmacHex(`admin-company:${payload}`);
+  const expiresAt = addMs(new Date(), days(env.SESSION_TTL_DAYS));
+  res.cookie(ADMIN_COMPANY_COOKIE, `${payload}.${sig}`, {
+    httpOnly: true,
+    secure: isProd,
+    sameSite: "lax",
+    path: "/",
+    expires: expiresAt,
+  });
+}
+
+export function readAdminCompanyCookie(req: Request): { companyId: string; slug: string } | null {
+  const raw = req.cookies?.[ADMIN_COMPANY_COOKIE];
+  if (!raw || typeof raw !== "string") return null;
+  const dotIdx = raw.indexOf(".");
+  if (dotIdx <= 0) return null;
+  const payload = raw.slice(0, dotIdx);
+  const sig = raw.slice(dotIdx + 1);
+  if (!payload || !sig) return null;
+  const expected = hmacHex(`admin-company:${payload}`);
+  if (!safeEqualHex(sig, expected)) return null;
+  try {
+    const parsed = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as { companyId?: string; slug?: string };
+    if (parsed?.companyId && parsed?.slug) {
+      return { companyId: parsed.companyId, slug: parsed.slug };
+    }
+  } catch {
+    // ignore malformed payload
+  }
+  return null;
+}
+
 export async function endSession(req: Request, res: Response, portal?: PortalKind) {
   if (req.sessionId) await prisma.session.delete({ where: { id: req.sessionId } }).catch(() => undefined);
   const targetPortal = portal ?? resolvePortalFromRequest(req);
   res.clearCookie(cookieNameForPortal(targetPortal), { path: "/" });
+  if (targetPortal === "admin") {
+    res.clearCookie(ADMIN_COMPANY_COOKIE, { path: "/" });
+  }
   res.clearCookie(LEGACY_SESSION_COOKIE, { path: "/" });
 }
 

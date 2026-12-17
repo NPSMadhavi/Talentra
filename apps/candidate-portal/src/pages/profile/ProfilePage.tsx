@@ -699,7 +699,7 @@ export function ProfilePage() {
                   Cancel
                 </Button>
                 <Button type="submit">
-                  {isAddingEdu ? "Add Qualification" : "Save Changes"}
+                  {isAddingEdu ? "Add Qualification" : "Save"}
                 </Button>
               </div>
             </div>

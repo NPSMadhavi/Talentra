@@ -63,7 +63,16 @@ export function AdminLoginPage() {
     event.preventDefault();
     login.mutate(
       { email, password, tenantSlug: tenant.slug },
-      { onSuccess: () => navigate(returnTo, { replace: true }) },
+      {
+        onSuccess: (res) => {
+          const resolvedSlug = res?.tenantSlug;
+          const targetPath =
+            resolvedSlug && resolvedSlug !== "talentra" && resolvedSlug !== "brutallyhired"
+              ? `/${resolvedSlug}/admin`
+              : returnTo;
+          navigate(targetPath, { replace: true });
+        },
+      },
     );
   };
 
@@ -335,7 +344,7 @@ export function AdminLoginPage() {
                 loading={login.isPending}
                 className="mt-1 h-[48px] min-h-[48px] rounded-[10px] bg-[#0B1B48] text-[15px] font-semibold text-white shadow-sm hover:bg-[#132968]"
               >
-                Sign In as Admin
+                Sign in
               </Button>
             </form>
           )}

@@ -87,6 +87,52 @@ const tenantClientPool = new Map<string, PrismaClient>();
 const RECORD_TTL_MS = 15_000;
 const PLATFORM_DEFAULT_SLUGS = new Set(["talentra", "talentraai", "brutallyhired"]);
 
+export function isPlatformDefaultSlug(slug: string): boolean {
+  return PLATFORM_DEFAULT_SLUGS.has(slug.trim().toLowerCase());
+}
+
+/**
+ * Finds the active company in Master DB whose tenant database contains an active Admin
+ * matching the given email (used for generic `/admin` login without a slug in the URL).
+ */
+export async function resolveAdminCompanyByEmail(
+  rawEmail: string,
+): Promise<{ company: Company; db: PrismaClient } | null> {
+  const email = rawEmail.trim().toLowerCase();
+  if (!email) return null;
+
+  const companies = await masterPrisma.company.findMany({
+    where: { status: { in: ["ACTIVE", "TRIAL"] } },
+    orderBy: { createdAt: "asc" },
+  });
+  if (companies.length === 0) return null;
+
+  // Check primaryAdminEmail matches first for instant O(1) resolution
+  const prioritized = [
+    ...companies.filter((c) => c.primaryAdminEmail?.toLowerCase() === email),
+    ...companies.filter((c) => c.primaryAdminEmail?.toLowerCase() !== email),
+  ];
+
+  for (const company of prioritized) {
+    try {
+      const { db } = await getTenantDb(company.id);
+      const match = await db.admin.findFirst({
+        where: {
+          isActive: true,
+          OR: [{ email }, { user: { email } }],
+        },
+        select: { id: true },
+      });
+      if (match) {
+        return { company, db };
+      }
+    } catch {
+      // Skip unreachable/uninitialized tenant DBs while searching
+    }
+  }
+  return null;
+}
+
 export function invalidateCompanyCache(slugOrId?: string) {
   if (!slugOrId) {
     companyRecordCache.clear();

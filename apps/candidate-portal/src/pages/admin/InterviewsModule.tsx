@@ -920,11 +920,11 @@ export function InterviewsModule({
               <button
                 type="button"
                 onClick={() => setScheduleModalOpen(false)}
-                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-line bg-white text-ink-2 hover:border-brand/40 hover:text-ink transition-colors cursor-pointer"
+                className="inline-flex items-center justify-center p-1 text-ink-2 hover:text-brand transition-colors cursor-pointer"
                 title="Go back"
                 aria-label="Go back"
               >
-                <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                <svg className="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
                   <path d="M19 12H5" />
                   <path d="m12 19-7-7 7-7" />
                 </svg>
@@ -1028,11 +1028,11 @@ export function InterviewsModule({
               <button
                 type="button"
                 onClick={() => setHoldInterview(null)}
-                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-line bg-white text-ink-2 hover:border-brand/40 hover:text-ink transition-colors cursor-pointer"
+                className="inline-flex items-center justify-center p-1 text-ink-2 hover:text-brand transition-colors cursor-pointer"
                 title="Go back"
                 aria-label="Go back"
               >
-                <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                <svg className="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
                   <path d="M19 12H5" />
                   <path d="m12 19-7-7 7-7" />
                 </svg>
@@ -1116,11 +1116,11 @@ export function InterviewsModule({
                 <button
                   type="button"
                   onClick={() => setCtcModalInterview(null)}
-                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-line bg-white text-ink-2 hover:border-brand/40 hover:text-ink transition-colors cursor-pointer"
+                  className="inline-flex items-center justify-center p-1 text-ink-2 hover:text-brand transition-colors cursor-pointer"
                   title="Go back"
                   aria-label="Go back"
                 >
-                  <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                  <svg className="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
                     <path d="M19 12H5" />
                     <path d="m12 19-7-7 7-7" />
                   </svg>

@@ -1,4 +1,4 @@
-import { prisma } from "@verity/db";
+import { prisma, runWithTenantDb } from "@verity/db";
 import {
   adminPasswordLoginSchema,
   adminPasswordResetRequestSchema,
@@ -17,8 +17,18 @@ import { resolveEmailLogin, resolveOidcLogin } from "../services/account.service
 import { sendTemplate } from "../services/email.service.js";
 import { hashPassword, verifyPassword } from "../services/password.service.js";
 import { authorizationUrl, enabledOidcProviders, exchangeCode, providerDef } from "../services/oidc.service.js";
-import { endSession, resolvePortalFromRequest, startSession } from "../services/session.service.js";
+import {
+  endSession,
+  resolvePortalFromRequest,
+  setAdminCompanyCookie,
+  startSession,
+} from "../services/session.service.js";
 import { findTenantBySlug } from "../services/tenant.service.js";
+import {
+  isPlatformDefaultSlug,
+  resolveAdminCompanyByEmail,
+  resolveCompanyRecord,
+} from "../services/tenantDbManager.service.js";
 import { hmacHex, randomToken, safeEqualHex, sha256Hex, sixDigitCode } from "../utils/crypto.js";
 import { ah, HttpError, notFound, parse } from "../utils/errors.js";
 import { logger } from "../utils/logger.js";
@@ -228,45 +238,69 @@ export const verifyEmailCode = ah(async (req, res) => {
 
 export const loginWithPassword = ah(async (req, res) => {
   const { email, password, tenantSlug } = parse(adminPasswordLoginSchema, req.body);
-  const tenant = await findTenantBySlug(tenantSlug);
-  const admin = await prisma.admin.findFirst({
-    where: {
-      isActive: true,
-      ...(tenant ? { tenantId: tenant.id } : { tenant: { slug: tenantSlug } }),
-      OR: [{ email }, { user: { email } }],
-    },
-    include: { user: { include: { passwordCredential: true } } },
-  });
-  const user = admin?.user;
-  if (!admin || !user) throw new HttpError(401, "invalid_credentials");
 
-  if (admin.email !== user.email) {
-    const emailTaken = await prisma.user.findUnique({ where: { email: admin.email }, select: { id: true } });
-    if (!emailTaken) {
-      await prisma.user.update({ where: { id: user.id }, data: { email: admin.email } });
+  const authenticateInCurrentTenant = async (resolvedCompany?: { id: string; slug: string; name: string } | null) => {
+    const effectiveSlug = resolvedCompany?.slug || tenantSlug;
+    const tenant = await findTenantBySlug(effectiveSlug);
+    const admin = await prisma.admin.findFirst({
+      where: {
+        isActive: true,
+        ...(tenant ? { tenantId: tenant.id } : {}),
+        OR: [{ email }, { user: { email } }],
+      },
+      include: { user: { include: { passwordCredential: true } }, tenant: true },
+    });
+    const user = admin?.user;
+    if (!admin || !user) throw new HttpError(401, "invalid_credentials");
+
+    if (admin.email !== user.email) {
+      const emailTaken = await prisma.user.findUnique({ where: { email: admin.email }, select: { id: true } });
+      if (!emailTaken) {
+        await prisma.user.update({ where: { id: user.id }, data: { email: admin.email } });
+      }
     }
+
+    if (user.passwordCredential?.passwordHash) {
+      const valid = await verifyPassword(password, user.passwordCredential.passwordHash);
+      if (!valid) throw new HttpError(401, "invalid_credentials");
+    } else {
+      // First password login for a team member without a stored password: save it on first sign-in.
+      const passwordHash = await hashPassword(password);
+      await prisma.$transaction([
+        prisma.passwordCredential.upsert({
+          where: { userId: user.id },
+          create: { userId: user.id, passwordHash },
+          update: { passwordHash },
+        }),
+        ...(user.emailVerifiedAt
+          ? []
+          : [prisma.user.update({ where: { id: user.id }, data: { emailVerifiedAt: new Date() } })]),
+      ]);
+    }
+
+    await startSession(req, res, user.id, "admin");
+    const companyRecord = resolvedCompany ?? (await resolveCompanyRecord(effectiveSlug));
+    const finalSlug = companyRecord?.slug || (admin.tenant.slug === "brutallyhired" ? "talentra" : admin.tenant.slug);
+    if (companyRecord) {
+      setAdminCompanyCookie(res, companyRecord.id, companyRecord.slug);
+    }
+    return {
+      ok: true as const,
+      tenantSlug: finalSlug,
+      companyName: companyRecord?.name || admin.tenant.name,
+    };
+  };
+
+  if (isPlatformDefaultSlug(tenantSlug)) {
+    const resolved = await resolveAdminCompanyByEmail(email);
+    if (!resolved) throw new HttpError(401, "invalid_credentials");
+    const payload = await runWithTenantDb(resolved.db, () => authenticateInCurrentTenant(resolved.company));
+    res.json(payload);
+    return;
   }
 
-  if (user.passwordCredential?.passwordHash) {
-    const valid = await verifyPassword(password, user.passwordCredential.passwordHash);
-    if (!valid) throw new HttpError(401, "invalid_credentials");
-  } else {
-    // First password login for a team member without a stored password: save it on first sign-in.
-    const passwordHash = await hashPassword(password);
-    await prisma.$transaction([
-      prisma.passwordCredential.upsert({
-        where: { userId: user.id },
-        create: { userId: user.id, passwordHash },
-        update: { passwordHash },
-      }),
-      ...(user.emailVerifiedAt
-        ? []
-        : [prisma.user.update({ where: { id: user.id }, data: { emailVerifiedAt: new Date() } })]),
-    ]);
-  }
-
-  await startSession(req, res, user.id, "admin");
-  res.json({ ok: true });
+  const payload = await authenticateInCurrentTenant();
+  res.json(payload);
 });
 
 export const requestPasswordReset = ah(async (req, res) => {
