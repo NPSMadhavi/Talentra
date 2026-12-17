@@ -16,7 +16,7 @@ import {
   X,
 } from "@/components/ui/icons";
 
-export type ScreeningQuestionType = "NUMBER" | "MCQ" | "SHORT_ANSWER" | "YES_NO";
+export type ScreeningQuestionType = "NUMBER" | "MCQ" | "YES_NO";
 
 export interface ScreeningQuestion {
   id: string;
@@ -353,7 +353,7 @@ export function BrutallyScoreModule({ jobs, tenant, applications = [] }: Brutall
     localStorage.setItem("bh_round_pass_cutoff", String(roundPassThreshold));
     localStorage.setItem("bh_screening_expiry_days", String(screeningDeadlineDays));
     window.dispatchEvent(new Event("storage"));
-    const msg = `Scoring policy saved for ${selectedJob.title} (${screeningThreshold}/100 cutoff).`;
+    const msg = `Scoring policy saved for ${selectedJob.title}.`;
     setRoleNotice(msg);
     dispatchToast(msg, "success");
     setTimeout(() => setRoleNotice(""), 3000);
@@ -451,11 +451,10 @@ export function BrutallyScoreModule({ jobs, tenant, applications = [] }: Brutall
       dispatchToast("Every screening question must have a prompt.", "error");
       return;
     }
-    const invalidPoints = screeningQuestions.find((q) => Number(q.points) < 1);
-    if (invalidPoints) {
-      dispatchToast("Question points must be at least 1.", "error");
-      return;
-    }
+    const normalizedQuestions = screeningQuestions.map((q) => ({
+      ...q,
+      points: Number(q.points) >= 1 ? Number(q.points) : 20,
+    }));
 
     if (selectedJob.id && selectedJob.id !== "default") {
       try {
@@ -464,7 +463,7 @@ export function BrutallyScoreModule({ jobs, tenant, applications = [] }: Brutall
           {
             method: "PUT",
             json: {
-              questions: screeningQuestions,
+              questions: normalizedQuestions,
               policy: buildCurrentPolicyPayload(),
             },
           },
@@ -853,27 +852,11 @@ export function BrutallyScoreModule({ jobs, tenant, applications = [] }: Brutall
                   >
                     <option value="NUMBER">Number / Currency (S$ SGD)</option>
                     <option value="MCQ">Multiple Choice (Dropdown / Radio)</option>
-                    <option value="SHORT_ANSWER">Short Text Answer</option>
                     <option value="YES_NO">Yes / No Radio</option>
                   </select>
                 </div>
 
                 <div className="flex items-center gap-3 text-xs">
-                  <div className="flex items-center gap-1">
-                    <span className="text-ink-muted text-[11px]">Points</span>
-                    <input
-                      type="number"
-                      min="5"
-                      max="100"
-                      step="5"
-                      value={q.points}
-                      onChange={(e) =>
-                        handleUpdateScreeningQuestion(q.id, { points: Number(e.target.value) })
-                      }
-                      className="w-14 rounded-lg border border-line bg-canvas px-2 py-1 text-xs font-bold text-teal-800 text-center"
-                    />
-                  </div>
-
                   <label className="flex items-center gap-1 text-[11px] font-semibold text-ink-muted cursor-pointer">
                     <input
                       type="checkbox"
@@ -978,36 +961,6 @@ export function BrutallyScoreModule({ jobs, tenant, applications = [] }: Brutall
                 </div>
                 );
               })()}
-
-              {/* Short Answer & Ideal Answer Editor */}
-              {q.type === "SHORT_ANSWER" && (
-                <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                  <div className="space-y-1.5">
-                    <label className="text-xs font-semibold text-ink-muted block">Placeholder</label>
-                    <textarea
-                      rows={3}
-                      value={q.placeholder || ""}
-                      onChange={(e) =>
-                        handleUpdateScreeningQuestion(q.id, { placeholder: e.target.value })
-                      }
-                      placeholder="e.g. 3 years 6 months in relevant software development"
-                      className="w-full rounded-xl border border-line bg-canvas/60 px-3.5 py-2.5 text-xs sm:text-sm leading-relaxed text-ink focus:border-brand focus:outline-none resize-y"
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <label className="text-xs font-semibold text-ink-muted block">Expected answer</label>
-                    <textarea
-                      rows={3}
-                      value={q.expectedAnswer || ""}
-                      onChange={(e) =>
-                        handleUpdateScreeningQuestion(q.id, { expectedAnswer: e.target.value })
-                      }
-                      placeholder="Enter expected answer criteria..."
-                      className="w-full rounded-xl border border-line bg-white px-3.5 py-2.5 text-xs sm:text-sm leading-relaxed text-ink focus:border-brand focus:outline-none resize-y"
-                    />
-                  </div>
-                </div>
-              )}
 
               {/* Yes / No Preferred Answer Editor */}
               {q.type === "YES_NO" && (

@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from "react";
+import { createPortal } from "react-dom";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import {
@@ -156,6 +157,25 @@ function formatSelectedDateHeading(dateStr: string): string {
   } catch {
     return dateStr;
   }
+}
+
+function parseTimeMinutes(timeStr: string): number {
+  const [h = 0, m = 0] = (timeStr || "00:00").split(":").map(Number);
+  return h * 60 + m;
+}
+
+function toTimeString(totalMinutes: number): string {
+  const clamped = Math.max(0, Math.min(23 * 60 + 59, Math.round(totalMinutes)));
+  const h = Math.floor(clamped / 60);
+  const m = clamped % 60;
+  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+}
+
+function isSlotTimeInPast(dateStr: string, startTime: string): boolean {
+  if (!dateStr || !startTime) return false;
+  const dt = new Date(`${dateStr}T${startTime}:00`);
+  if (Number.isNaN(dt.getTime())) return false;
+  return dt.getTime() <= Date.now();
 }
 
 export function getMeetingModeLabel(mode: MeetingMode): string {
@@ -473,7 +493,9 @@ export function InterviewSlotsModule({ jobs, applications, tenant, currentAdmin 
   const [genStartTime, setGenStartTime] = useState<string>("10:00");
   const [genEndTime, setGenEndTime] = useState<string>("17:00");
   const [genIntervalMinutes, setGenIntervalMinutes] = useState<number>(60);
-  const [genBreakMinutes, setGenBreakMinutes] = useState<number>(10);
+  const [genBreakMinutes, setGenBreakMinutes] = useState<number>(0);
+  const [durationText, setDurationText] = useState<string>("60");
+  const [breakText, setBreakText] = useState<string>("0");
 
   // Filter State for Configured Slots
   const [slotFilter, setSlotFilter] = useState<SlotFilter>("ALL");
@@ -497,6 +519,32 @@ export function InterviewSlotsModule({ jobs, applications, tenant, currentAdmin 
   const [cancellingSlot, setCancellingSlot] = useState<InterviewSlotItem | null>(null);
   const [completingSlot, setCompletingSlot] = useState<InterviewSlotItem | null>(null);
   const [joiningSlot, setJoiningSlot] = useState<InterviewSlotItem | null>(null);
+
+  // Dynamic Custom Slot Modal State
+  const [customSlotOpen, setCustomSlotOpen] = useState(false);
+  const [customSlotDate, setCustomSlotDate] = useState<string>(() => formatLocalDateInput(new Date()));
+  const [customSlotStart, setCustomSlotStart] = useState<string>("10:00");
+  const [customSlotDuration, setCustomSlotDuration] = useState<number>(60);
+  const [customSlotDurationText, setCustomSlotDurationText] = useState<string>("60");
+  const [customSlotEnd, setCustomSlotEnd] = useState<string>("11:00");
+
+  const openCustomSlotModal = (dateStr?: string, startStr?: string) => {
+    const d = dateStr || selectedDate || formatLocalDateInput(new Date());
+    const todayIso = formatLocalDateInput(new Date());
+    let s = startStr || genStartTime || "10:00";
+    if (d === todayIso && isSlotTimeInPast(d, s)) {
+      const now = new Date();
+      const nextMins = Math.ceil((now.getHours() * 60 + now.getMinutes() + 15) / 15) * 15;
+      s = toTimeString(Math.min(23 * 60 + 30, nextMins));
+    }
+    const dur = Math.max(1, Number(genIntervalMinutes) || 60);
+    setCustomSlotDate(d);
+    setCustomSlotStart(s);
+    setCustomSlotDuration(dur);
+    setCustomSlotDurationText(String(dur));
+    setCustomSlotEnd(toTimeString(parseTimeMinutes(s) + dur));
+    setCustomSlotOpen(true);
+  };
 
   const openInterviewRoomInNewTab = (slot: InterviewSlotItem) => {
     if (slot.date && slot.startTime) {
@@ -611,6 +659,24 @@ export function InterviewSlotsModule({ jobs, applications, tenant, currentAdmin 
   const dateSlots = useMemo(() => {
     return currentSlots.filter((s) => s.date === selectedDate);
   }, [currentSlots, selectedDate]);
+
+  const handleSelectCalendarDate = (dateIso: string) => {
+    setSelectedDate(dateIso);
+    setFromDate(dateIso);
+    setToDate(dateIso);
+    const dayExisting = currentSlots
+      .filter((s) => s.date === dateIso)
+      .sort((a, b) => a.startTime.localeCompare(b.startTime));
+    if (dayExisting.length > 0) {
+      const first = dayExisting[0]!;
+      const last = dayExisting[dayExisting.length - 1]!;
+      setGenStartTime(first.startTime);
+      setGenEndTime(last.endTime);
+      const dur = Math.max(1, first.durationMinutes || 60);
+      setGenIntervalMinutes(dur);
+      setDurationText(String(dur));
+    }
+  };
 
   // Filtered slots for bottom section
   const filteredSlots = useMemo(() => {
@@ -733,8 +799,11 @@ export function InterviewSlotsModule({ jobs, applications, tenant, currentAdmin 
     const endTotal = endH * 60 + endM;
     if (endTotal <= startTotal) return [];
 
-    const interval = Number(genIntervalMinutes) || 60;
-    const breakBuffer = Number(genBreakMinutes) || 0;
+    const todayIso = formatLocalDateInput(new Date());
+    if (targetDate < todayIso) return [];
+
+    const interval = Math.max(1, Number(genIntervalMinutes) || 60);
+    const breakBuffer = Math.max(0, Number(genBreakMinutes) || 0);
     const toTime = (m: number) => `${pad(Math.floor(m / 60))}:${pad(m % 60)}`;
 
     const generated: InterviewSlotItem[] = [];
@@ -742,10 +811,11 @@ export function InterviewSlotsModule({ jobs, applications, tenant, currentAdmin 
     while (cur + interval <= endTotal) {
       const sTime = toTime(cur);
       const eTime = toTime(cur + interval);
+      const inPast = isSlotTimeInPast(targetDate, sTime);
       const clashesBooked = existingForKeep.some(
         (ex) => ex.date === targetDate && !(eTime <= ex.startTime || sTime >= ex.endTime)
       );
-      if (!clashesBooked) {
+      if (!inPast && !clashesBooked) {
         generated.push({
           id: `slot-${targetDate}-${sTime.replace(":", "")}-${Math.random().toString(36).slice(2, 6)}`,
           jobId: selectedRoundNum === 0 ? "all" : selectedJob.id,
@@ -767,6 +837,142 @@ export function InterviewSlotsModule({ jobs, applications, tenant, currentAdmin 
       cur += interval + breakBuffer;
     }
     return generated;
+  };
+
+  /**
+   * Reflows all open (AVAILABLE) slots on `targetDate` around fixed slots
+   * (BOOKED, COMPLETED, and `anchorSlot`), respecting slot duration & break gap.
+   */
+  const reflowDaySlots = (
+    targetDate: string,
+    anchorSlot: InterviewSlotItem | null,
+    sourceSlots: InterviewSlotItem[],
+  ): InterviewSlotItem[] => {
+    const dayStart = parseTimeMinutes(genStartTime || "10:00");
+    const dayEnd = parseTimeMinutes(genEndTime || "17:00");
+    const interval = Math.max(1, Number(genIntervalMinutes) || 60);
+    const gap = Math.max(0, Number(genBreakMinutes) || 0);
+    const todayIso = formatLocalDateInput(new Date());
+
+    const otherDateSlots = sourceSlots.filter((s) => s.date !== targetDate);
+    const lockedOnDate = sourceSlots.filter(
+      (s) =>
+        s.date === targetDate &&
+        (s.status === "BOOKED" || s.status === "COMPLETED") &&
+        (!anchorSlot || s.id !== anchorSlot.id),
+    );
+    const fixedSlots: InterviewSlotItem[] = anchorSlot
+      ? [...lockedOnDate, anchorSlot]
+      : [...lockedOnDate];
+
+    const fixedIntervals = fixedSlots
+      .map((s) => ({
+        start: parseTimeMinutes(s.startTime),
+        end: parseTimeMinutes(s.endTime),
+      }))
+      .sort((a, b) => a.start - b.start);
+
+    const reflowedOpen: InterviewSlotItem[] = [];
+    if (dayEnd > dayStart && targetDate >= todayIso) {
+      let cur = dayStart;
+      while (cur + interval <= dayEnd) {
+        const candidateEnd = cur + interval;
+        const sTime = toTimeString(cur);
+        if (isSlotTimeInPast(targetDate, sTime)) {
+          cur += interval + gap;
+          continue;
+        }
+        const clash = fixedIntervals.find((f) => !(candidateEnd <= f.start || cur >= f.end));
+        if (clash) {
+          cur = Math.max(cur + 1, clash.end + gap);
+          continue;
+        }
+        const eTime = toTimeString(candidateEnd);
+        reflowedOpen.push({
+          id: `slot-${targetDate}-${sTime.replace(":", "")}-${Math.random().toString(36).slice(2, 6)}`,
+          jobId: selectedRoundNum === 0 ? "all" : selectedJob.id,
+          jobTitle: selectedRoundNum === 0 ? "All Roles" : selectedJob.title,
+          roundNumber: selectedRoundNum,
+          roundName: selectedRound.name,
+          date: targetDate,
+          startTime: sTime,
+          endTime: eTime,
+          durationMinutes: interval,
+          interviewerName: activeInterviewer.name,
+          interviewerEmail: activeInterviewer.email,
+          mode: genMode,
+          status: "AVAILABLE",
+          meetingLink: generateMeetingLink(genMode, selectedJob.id, selectedRoundNum),
+          createdAt: new Date().toISOString(),
+        });
+        cur += interval + gap;
+      }
+    }
+
+    const mergedDay = [...fixedSlots, ...reflowedOpen].sort((a, b) =>
+      a.startTime.localeCompare(b.startTime),
+    );
+    return [...otherDateSlots, ...mergedDay];
+  };
+
+  const handleCreateCustomSlot = async () => {
+    const startMin = parseTimeMinutes(customSlotStart);
+    const endMin = parseTimeMinutes(customSlotEnd);
+    if (!customSlotDate) {
+      setNotice("Please choose a date for the custom slot.");
+      return;
+    }
+    if (isSlotTimeInPast(customSlotDate, toTimeString(startMin))) {
+      setNotice("Cannot create a slot in the past. Please choose a future date or time.");
+      return;
+    }
+    if (endMin <= startMin) {
+      setNotice("End time must be later than start time.");
+      return;
+    }
+    const duration = endMin - startMin;
+
+    // Only block if overlapping an already BOOKED or COMPLETED slot
+    const bookedClash = slots.find(
+      (s) =>
+        s.date === customSlotDate &&
+        (s.status === "BOOKED" || s.status === "COMPLETED") &&
+        !(endMin <= parseTimeMinutes(s.startTime) || startMin >= parseTimeMinutes(s.endTime)),
+    );
+    if (bookedClash) {
+      setNotice(
+        `Clashes with booked interview (${formatTime12h(bookedClash.startTime)} – ${formatTime12h(bookedClash.endTime)}).`,
+      );
+      return;
+    }
+
+    const newSlot: InterviewSlotItem = {
+      id: `slot-${customSlotDate}-${customSlotStart.replace(":", "")}-${Math.random().toString(36).slice(2, 6)}`,
+      jobId: selectedRoundNum === 0 ? "all" : selectedJob.id,
+      jobTitle: selectedRoundNum === 0 ? "All Roles" : selectedJob.title,
+      roundNumber: selectedRoundNum,
+      roundName: selectedRound.name,
+      date: customSlotDate,
+      startTime: toTimeString(startMin),
+      endTime: toTimeString(endMin),
+      durationMinutes: duration,
+      interviewerName: activeInterviewer.name,
+      interviewerEmail: activeInterviewer.email,
+      mode: genMode,
+      status: "AVAILABLE",
+      meetingLink: generateMeetingLink(genMode, selectedJob.id, selectedRoundNum),
+      createdAt: new Date().toISOString(),
+    };
+
+    const nextSlots = reflowDaySlots(customSlotDate, newSlot, slots);
+
+    await syncSlots(nextSlots);
+    setSelectedDate(customSlotDate);
+    setCustomSlotOpen(false);
+    setNotice(
+      `Created ${formatTime12h(newSlot.startTime)} – ${formatTime12h(newSlot.endTime)} and adjusted ${formatShortDate(customSlotDate)}'s slots.`,
+    );
+    setTimeout(() => setNotice(""), 4000);
   };
 
   // Generate / Replace unbooked slots for the Selected Date using center timing, duration, and break gap
@@ -831,18 +1037,15 @@ export function InterviewSlotsModule({ jobs, applications, tenant, currentAdmin 
     const slot = slots.find((s) => s.id === slotId);
     if (!slot) return;
 
-    const updated = slots.map((s) => {
-      if (s.id === slotId) {
-        return {
-          ...s,
-          status: "BOOKED" as const,
-          bookedCandidateId: candidate.id,
-          bookedCandidateName: candidate.candidateName || "Candidate",
-          bookedCandidateEmail: candidate.email,
-        };
-      }
-      return s;
-    });
+    const bookedSlot: InterviewSlotItem = {
+      ...slot,
+      status: "BOOKED",
+      bookedCandidateId: candidate.id,
+      bookedCandidateName: candidate.candidateName || "Candidate",
+      bookedCandidateEmail: candidate.email,
+    };
+    const withoutSlot = slots.filter((s) => s.id !== slotId);
+    const updated = reflowDaySlots(slot.date, bookedSlot, withoutSlot);
 
     await syncSlots(updated);
     setBookingSlot(null);
@@ -939,7 +1142,15 @@ export function InterviewSlotsModule({ jobs, applications, tenant, currentAdmin 
   const handleConfirmReschedule = async () => {
     if (!reschedulingSlot || !rescheduleDate || !rescheduleStartTime || !rescheduleEndTime) return;
 
-    // Check overlap for new time
+    const rStart = parseTimeMinutes(rescheduleStartTime);
+    const rEnd = parseTimeMinutes(rescheduleEndTime);
+    if (rEnd <= rStart) {
+      setNotice("End time must be later than start time.");
+      return;
+    }
+
+    // Check overlap only against other BOOKED/COMPLETED slots; AVAILABLE slots will reflow automatically
+    const nonOpenSlots = slots.filter((s) => s.status === "BOOKED" || s.status === "COMPLETED");
     const overlapCheck = checkInterviewerOverlap(
       {
         id: reschedulingSlot.id,
@@ -949,7 +1160,7 @@ export function InterviewSlotsModule({ jobs, applications, tenant, currentAdmin 
         interviewerName: reschedulingSlot.interviewerName,
         interviewerEmail: reschedulingSlot.interviewerEmail,
       },
-      slots,
+      nonOpenSlots,
     );
 
     if (overlapCheck.hasOverlap) {
@@ -958,18 +1169,17 @@ export function InterviewSlotsModule({ jobs, applications, tenant, currentAdmin 
       return;
     }
 
-    const updated = slots.map((s) => {
-      if (s.id === reschedulingSlot.id) {
-        return {
-          ...s,
-          date: rescheduleDate,
-          startTime: rescheduleStartTime,
-          endTime: rescheduleEndTime,
-          status: "BOOKED" as const,
-        };
-      }
-      return s;
-    });
+    const updatedSlot: InterviewSlotItem = {
+      ...reschedulingSlot,
+      date: rescheduleDate,
+      startTime: rescheduleStartTime,
+      endTime: rescheduleEndTime,
+      durationMinutes: rEnd - rStart,
+      status: "BOOKED",
+    };
+
+    const withoutOld = slots.filter((s) => s.id !== reschedulingSlot.id);
+    const updated = reflowDaySlots(rescheduleDate, updatedSlot, withoutOld);
 
     await syncSlots(updated);
 
@@ -1218,7 +1428,15 @@ export function InterviewSlotsModule({ jobs, applications, tenant, currentAdmin 
         const weekEnd = new Date(weekStart.getFullYear(), weekStart.getMonth(), weekStart.getDate() + 6);
         const fmtMonth = (dt: Date) =>
           dt.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
-        const hours = [10, 11, 12, 13, 14, 15, 16, 17];
+        const weekIsoSet = new Set(weekDays.map((w) => w.iso));
+        const weekSlotHours = currentSlots
+          .filter((s) => weekIsoSet.has(s.date))
+          .flatMap((s) => [Math.floor(parseTimeMinutes(s.startTime) / 60), Math.floor(Math.max(0, parseTimeMinutes(s.endTime) - 1) / 60)]);
+        const startHourCfg = Math.floor(parseTimeMinutes(genStartTime || "10:00") / 60);
+        const endHourCfg = Math.floor(Math.max(startHourCfg * 60, parseTimeMinutes(genEndTime || "17:00") - 1) / 60);
+        const minHour = Math.max(0, Math.min(startHourCfg, ...(weekSlotHours.length ? weekSlotHours : [startHourCfg])));
+        const maxHour = Math.min(23, Math.max(endHourCfg, ...(weekSlotHours.length ? weekSlotHours : [endHourCfg])));
+        const hours = Array.from({ length: Math.max(1, maxHour - minHour + 1) }, (_, idx) => minHour + idx);
 
         const bookedCandidateIds = new Set(
           currentSlots
@@ -1238,9 +1456,6 @@ export function InterviewSlotsModule({ jobs, applications, tenant, currentAdmin 
               <div className="space-y-4">
                 <div className="flex items-center justify-between">
                   <h2 className="text-base font-semibold text-[#14211D]">Set interview timings</h2>
-                  <span className="rounded-full bg-[#E6F4F9] px-3 py-1 text-[11px] font-semibold text-[#007EA7]">
-                    Global pool
-                  </span>
                 </div>
 
                 <div className="grid grid-cols-2 gap-3">
@@ -1248,6 +1463,7 @@ export function InterviewSlotsModule({ jobs, applications, tenant, currentAdmin 
                     <label className="block text-xs font-semibold text-[#48564F]">From date</label>
                     <input
                       type="date"
+                      min={formatLocalDateInput(new Date())}
                       value={fromDate}
                       onChange={(e) => {
                         setFromDate(e.target.value);
@@ -1260,6 +1476,7 @@ export function InterviewSlotsModule({ jobs, applications, tenant, currentAdmin 
                     <label className="block text-xs font-semibold text-[#48564F]">To date</label>
                     <input
                       type="date"
+                      min={fromDate || formatLocalDateInput(new Date())}
                       value={toDate}
                       onChange={(e) => setToDate(e.target.value)}
                       className="h-[42px] w-full rounded-xl border border-[#D8E3DE] bg-white px-3 text-sm font-medium text-[#14211D] focus:border-[#007EA7] focus:outline-none"
@@ -1274,6 +1491,12 @@ export function InterviewSlotsModule({ jobs, applications, tenant, currentAdmin 
                       type="time"
                       value={genStartTime}
                       onChange={(e) => setGenStartTime(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          void handleGenerateSlotsByInterval();
+                        }
+                      }}
                       className="h-[42px] w-full rounded-xl border border-[#D8E3DE] bg-white px-3 text-sm font-medium text-[#14211D] focus:border-[#007EA7] focus:outline-none"
                     />
                   </div>
@@ -1283,6 +1506,12 @@ export function InterviewSlotsModule({ jobs, applications, tenant, currentAdmin 
                       type="time"
                       value={genEndTime}
                       onChange={(e) => setGenEndTime(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          void handleGenerateSlotsByInterval();
+                        }
+                      }}
                       className="h-[42px] w-full rounded-xl border border-[#D8E3DE] bg-white px-3 text-sm font-medium text-[#14211D] focus:border-[#007EA7] focus:outline-none"
                     />
                   </div>
@@ -1290,29 +1519,62 @@ export function InterviewSlotsModule({ jobs, applications, tenant, currentAdmin 
 
                 <div className="grid grid-cols-2 gap-3">
                   <div className="space-y-1.5">
-                    <label className="block text-xs font-semibold text-[#48564F]">Slot duration</label>
-                    <select
-                      value={genIntervalMinutes}
-                      onChange={(e) => setGenIntervalMinutes(Number(e.target.value))}
-                      className="h-[42px] w-full cursor-pointer rounded-xl border border-[#D8E3DE] bg-white px-3 text-sm font-medium text-[#14211D] focus:border-[#007EA7] focus:outline-none"
-                    >
-                      <option value={30}>30 mins</option>
-                      <option value={45}>45 mins</option>
-                      <option value={60}>60 mins</option>
-                    </select>
+                    <label className="block text-xs font-semibold text-[#48564F]">Slot duration (min)</label>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      value={durationText}
+                      onChange={(e) => {
+                        const clean = e.target.value.replace(/\D/g, "").replace(/^0+(?=\d)/, "");
+                        setDurationText(clean);
+                        const num = Number(clean);
+                        if (clean && num >= 1) setGenIntervalMinutes(Math.min(480, num));
+                      }}
+                      onBlur={() => {
+                        const val = Math.max(1, Math.min(480, Number(durationText) || 60));
+                        setGenIntervalMinutes(val);
+                        setDurationText(String(val));
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          const val = Math.max(1, Math.min(480, Number(durationText) || 60));
+                          setGenIntervalMinutes(val);
+                          setDurationText(String(val));
+                          void handleGenerateSlotsByInterval();
+                        }
+                      }}
+                      className="h-[42px] w-full rounded-xl border border-[#D8E3DE] bg-white px-3 text-sm font-medium text-[#14211D] focus:border-[#007EA7] focus:outline-none"
+                    />
                   </div>
                   <div className="space-y-1.5">
-                    <label className="block text-xs font-semibold text-[#48564F]">Break gap</label>
-                    <select
-                      value={genBreakMinutes}
-                      onChange={(e) => setGenBreakMinutes(Number(e.target.value))}
-                      className="h-[42px] w-full cursor-pointer rounded-xl border border-[#D8E3DE] bg-white px-3 text-sm font-medium text-[#14211D] focus:border-[#007EA7] focus:outline-none"
-                    >
-                      <option value={0}>No gap</option>
-                      <option value={10}>10 mins</option>
-                      <option value={15}>15 mins</option>
-                      <option value={30}>30 mins</option>
-                    </select>
+                    <label className="block text-xs font-semibold text-[#48564F]">Break gap (min)</label>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      value={breakText}
+                      onChange={(e) => {
+                        const clean = e.target.value.replace(/\D/g, "").replace(/^0+(?=\d)/, "");
+                        setBreakText(clean);
+                        const num = Number(clean);
+                        setGenBreakMinutes(clean === "" ? 0 : Math.min(240, num));
+                      }}
+                      onBlur={() => {
+                        const val = Math.max(0, Math.min(240, Number(breakText) || 0));
+                        setGenBreakMinutes(val);
+                        setBreakText(String(val));
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          const val = Math.max(0, Math.min(240, Number(breakText) || 0));
+                          setGenBreakMinutes(val);
+                          setBreakText(String(val));
+                          void handleGenerateSlotsByInterval();
+                        }
+                      }}
+                      className="h-[42px] w-full rounded-xl border border-[#D8E3DE] bg-white px-3 text-sm font-medium text-[#14211D] focus:border-[#007EA7] focus:outline-none"
+                    />
                   </div>
                 </div>
 
@@ -1353,14 +1615,17 @@ export function InterviewSlotsModule({ jobs, applications, tenant, currentAdmin 
                     }}
                     className="w-full rounded-xl bg-[#007EA7] px-3 py-3 text-sm font-semibold text-white shadow-[0_5px_12px_rgba(15,98,77,0.18)] transition-all hover:bg-[#0B1B48] cursor-pointer"
                   >
-                    Apply availability ({formatShortDate(fromDate)} → {formatShortDate(toDate)})
+                    {fromDate && toDate && fromDate === toDate
+                      ? `Apply for ${formatShortDate(fromDate)}`
+                      : "Apply availability"}
                   </button>
                   <button
                     type="button"
-                    onClick={() => void handleGenerateSlotsByInterval()}
-                    className="w-full rounded-xl border border-[#D8E3DE] bg-white px-3 py-2.5 text-sm font-semibold text-[#14211D] transition-colors hover:border-[#007EA7] hover:text-[#007EA7] cursor-pointer"
+                    onClick={() => openCustomSlotModal(selectedDate, genStartTime)}
+                    className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-[#D8E3DE] bg-white px-3 py-2.5 text-sm font-semibold text-[#14211D] transition-colors hover:border-[#007EA7] hover:text-[#007EA7] cursor-pointer"
                   >
-                    Update selected date ({formatShortDate(selectedDate)})
+                    <Plus size={14} />
+                    <span>Add custom slot</span>
                   </button>
                 </div>
               </div>
@@ -1418,26 +1683,33 @@ export function InterviewSlotsModule({ jobs, applications, tenant, currentAdmin 
                   {/* Day Header */}
                   <div className="grid grid-cols-8 border-b border-[#E2EAE6] bg-[#FBFCFB] lg:sticky lg:top-[52px] lg:z-20">
                     <div className="p-2 text-[10px] font-semibold text-ink-muted" />
-                    {weekDays.map((wd) => (
+                    {weekDays.map((wd) => {
+                      const isSelected = wd.iso === selectedDate;
+                      return (
                       <div
                         key={wd.iso}
-                        onClick={() => setSelectedDate(wd.iso)}
+                        onClick={() => handleSelectCalendarDate(wd.iso)}
                         className={`border-l border-[#E8EEEB] p-2.5 text-center transition-colors cursor-pointer ${
-                          wd.isToday ? "bg-[#EAF4F0]" : "hover:bg-[#F4F8F6]"
+                          isSelected ? "bg-[#EAF4F0]" : "hover:bg-[#F4F8F6]"
                         }`}
                       >
-                        <span className={`block text-[11px] font-semibold uppercase tracking-wide ${wd.isToday ? "text-[#007EA7]" : "text-[#75827D]"}`}>
+                        <span className={`block text-[11px] font-semibold uppercase tracking-wide ${isSelected || wd.isToday ? "text-[#007EA7]" : "text-[#75827D]"}`}>
                           {wd.dayName}
                         </span>
                         <span
                           className={`mt-1 inline-flex h-8 w-8 items-center justify-center rounded-full text-sm font-semibold tabular-nums ${
-                            wd.isToday ? "bg-[#007EA7] text-white" : "text-[#14211D]"
+                            isSelected
+                              ? "bg-[#007EA7] text-white"
+                              : wd.isToday
+                                ? "ring-1 ring-[#007EA7]/40 text-[#007EA7]"
+                                : "text-[#14211D]"
                           }`}
                         >
                           {wd.dateNum}
                         </span>
                       </div>
-                    ))}
+                      );
+                    })}
                   </div>
 
                   {/* Hourly Grid */}
@@ -1464,17 +1736,24 @@ export function InterviewSlotsModule({ jobs, applications, tenant, currentAdmin 
                             const cellSlots = Array.from(dedupMap.values()).sort((a, b) =>
                               a.startTime.localeCompare(b.startTime)
                             );
+                            const isPastHour = wd.isPast || (wd.isToday && hr < today.getHours());
                             return (
                               <div
                                 key={`${wd.iso}-${hr}`}
-                                className={`space-y-1 border-l border-[#EDF1EF] p-1 ${
-                                  wd.isToday ? "bg-[#F4FAF7]" : wd.isPast ? "" : "bg-white"
+                                onClick={(e) => {
+                                  if (e.target === e.currentTarget && !isPastHour) {
+                                    openCustomSlotModal(wd.iso, `${pad(hr)}:00`);
+                                  }
+                                }}
+                                title={isPastHour ? undefined : `Click to create a dynamic slot at ${hrLabel}`}
+                                className={`group/cell relative space-y-1 border-l border-[#EDF1EF] p-1 ${
+                                  wd.isToday ? "bg-[#F4FAF7]" : isPastHour ? "" : "bg-white hover:bg-[#F7FBFC] cursor-pointer"
                                 }`}
-                                style={wd.isPast ? {
+                                style={isPastHour ? {
                                   backgroundImage: "repeating-linear-gradient(135deg, #F3F6F5 0px, #F3F6F5 5px, #FFFFFF 5px, #FFFFFF 10px)",
                                 } : undefined}
                               >
-                                {cellSlots.slice(0, 2).map((slot) => {
+                                {cellSlots.map((slot) => {
                                   const isBooked = slot.status === "BOOKED";
                                   return (
                                     <button
@@ -2129,6 +2408,111 @@ export function InterviewSlotsModule({ jobs, applications, tenant, currentAdmin 
           }}
         />
       )}
+      {/* ── MODAL: CREATE DYNAMIC CUSTOM SLOT (PORTALED VIEWPORT-FIXED, NO GREY BACKDROP) ── */}
+      {customSlotOpen &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[9999] flex items-center justify-center p-4 pointer-events-none"
+          >
+            <div
+              className="pointer-events-auto w-full max-w-md rounded-2xl border border-[#D8E3DE] bg-white p-6 shadow-[0_20px_50px_rgba(15,27,61,0.16)] space-y-4"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between border-b border-line pb-3">
+                <h3 className="text-base font-bold text-[#14211D]">Create Dynamic Interview Slot</h3>
+                <button
+                  type="button"
+                  onClick={() => setCustomSlotOpen(false)}
+                  className="rounded-lg p-1 text-ink-muted hover:bg-canvas hover:text-ink transition-colors cursor-pointer"
+                  aria-label="Close"
+                >
+                  <X size={16} />
+                </button>
+              </div>
+
+              <div className="space-y-3">
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-ink-2">Date</label>
+                  <input
+                    type="date"
+                    min={formatLocalDateInput(new Date())}
+                    value={customSlotDate}
+                    onChange={(e) => setCustomSlotDate(e.target.value)}
+                    className="h-[40px] w-full rounded-xl border border-line bg-white px-3 text-sm font-medium text-ink focus:border-brand focus:outline-none"
+                  />
+                </div>
+
+                <div className="grid grid-cols-3 gap-2.5">
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-ink-2">Start time</label>
+                    <input
+                      type="time"
+                      value={customSlotStart}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setCustomSlotStart(val);
+                        setCustomSlotEnd(toTimeString(parseTimeMinutes(val) + customSlotDuration));
+                      }}
+                      className="h-[40px] w-full rounded-xl border border-line bg-white px-2.5 text-sm font-medium text-ink focus:border-brand focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-ink-2">Duration (min)</label>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      value={customSlotDurationText}
+                      onChange={(e) => {
+                        const clean = e.target.value.replace(/\D/g, "").replace(/^0+(?=\d)/, "");
+                        setCustomSlotDurationText(clean);
+                        const dur = Number(clean);
+                        if (clean && dur >= 1) {
+                          const clamped = Math.min(480, dur);
+                          setCustomSlotDuration(clamped);
+                          setCustomSlotEnd(toTimeString(parseTimeMinutes(customSlotStart) + clamped));
+                        }
+                      }}
+                      onBlur={() => {
+                        const dur = Math.max(1, Math.min(480, Number(customSlotDurationText) || 60));
+                        setCustomSlotDuration(dur);
+                        setCustomSlotDurationText(String(dur));
+                        setCustomSlotEnd(toTimeString(parseTimeMinutes(customSlotStart) + dur));
+                      }}
+                      className="h-[40px] w-full rounded-xl border border-line bg-white px-2.5 text-sm font-medium text-ink focus:border-brand focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-ink-2">End time</label>
+                    <input
+                      type="time"
+                      value={customSlotEnd}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setCustomSlotEnd(val);
+                        const diff = parseTimeMinutes(val) - parseTimeMinutes(customSlotStart);
+                        if (diff >= 1) {
+                          setCustomSlotDuration(diff);
+                          setCustomSlotDurationText(String(diff));
+                        }
+                      }}
+                      className="h-[40px] w-full rounded-xl border border-line bg-white px-2.5 text-sm font-medium text-ink focus:border-brand focus:outline-none"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 border-t border-line pt-3">
+                <Button variant="ghost" onClick={() => setCustomSlotOpen(false)} className="text-xs font-semibold">
+                  Cancel
+                </Button>
+                <Button variant="primary" onClick={() => void handleCreateCustomSlot()} className="text-xs font-bold">
+                  Create Slot
+                </Button>
+              </div>
+            </div>
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }

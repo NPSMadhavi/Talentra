@@ -1743,8 +1743,7 @@ SESSION DETAILS:
 
   return (
     <div className="assessment-rounds-studio space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-lg font-semibold text-ink">Hiring rounds</h2>
+      <div className="flex flex-wrap items-center justify-end gap-3">
         <div className="flex items-center gap-2">
           {statusNotice && (
             <span className="hidden items-center gap-1 text-sm font-semibold text-emerald-700 sm:flex">
@@ -1770,7 +1769,8 @@ SESSION DETAILS:
       </div>
 
       <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[225px_minmax(0,1fr)] 2xl:grid-cols-[310px_minmax(0,1fr)] 2xl:gap-5">
-        <aside className="space-y-2">
+        <aside className="space-y-3 lg:sticky lg:top-2 lg:self-start">
+          <h2 className="text-lg font-semibold text-ink">Hiring rounds</h2>
           <div className="relative space-y-2">
             {rounds.length > 1 && (
               <span aria-hidden="true" className="absolute bottom-8 left-[27px] top-8 z-0 w-px bg-[#D9E3DE]" />
@@ -1870,7 +1870,7 @@ SESSION DETAILS:
               onClick={() => setIsAddRoundMenuOpen((open) => !open)}
               aria-expanded={isAddRoundMenuOpen}
               aria-controls="assessment-round-type-menu"
-              className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-[#CEDBD5] text-sm font-semibold text-ink-muted hover:border-brand hover:text-brand"
+              className="flex min-h-[70px] w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-[#CEDBD5] px-3 py-3 text-sm font-semibold text-ink-muted hover:border-brand hover:text-brand transition-colors"
             >
               <Plus size={14} />
               Add round
@@ -1880,39 +1880,39 @@ SESSION DETAILS:
                 id="assessment-round-type-menu"
                 role="menu"
                 aria-label="Choose round type"
-                className="absolute left-0 top-full z-30 mt-1 w-[230px] max-w-full rounded-xl border border-line bg-white p-1.5 shadow-lg"
+                className="absolute left-0 top-full z-30 mt-2 w-full space-y-1.5 rounded-2xl border border-line bg-white p-2 shadow-lg"
               >
                 <button
                   type="button"
                   role="menuitem"
                   onClick={() => handleAddRound("TECHNICAL_MCQ")}
-                  className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-sm font-semibold text-ink hover:bg-canvas"
+                  className="flex min-h-[52px] w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm font-semibold text-ink hover:bg-canvas transition-colors"
                 >
-                  <span className="flex h-6 w-6 items-center justify-center rounded-md bg-indigo-50 text-indigo-600"><Clipboard size={13} /></span>
+                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600"><Clipboard size={14} /></span>
                   AI-generated MCQ
                 </button>
                 <button
                   type="button"
                   role="menuitem"
                   onClick={() => handleAddRound("LIVE_CODING")}
-                  className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-sm font-semibold text-ink hover:bg-canvas"
+                  className="flex min-h-[52px] w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm font-semibold text-ink hover:bg-canvas transition-colors"
                 >
-                  <span className="flex h-6 w-6 items-center justify-center rounded-md bg-orange-50 font-mono text-xs font-bold text-orange-600">&lt;&gt;</span>
+                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-orange-50 font-mono text-xs font-bold text-orange-600">&lt;&gt;</span>
                   Live task
                 </button>
                 <button
                   type="button"
                   role="menuitem"
                   onClick={() => handleAddRound("MANAGERIAL")}
-                  className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-sm font-semibold text-ink hover:bg-canvas"
+                  className="flex min-h-[52px] w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm font-semibold text-ink hover:bg-canvas transition-colors"
                 >
-                  <span className="flex h-6 w-6 items-center justify-center rounded-md bg-emerald-50 text-emerald-700"><Video size={13} /></span>
+                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-emerald-50 text-emerald-700"><Video size={14} /></span>
                   Video interview
                 </button>
                 <button
                   type="button"
                   onClick={() => setIsAddRoundMenuOpen(false)}
-                  className="mt-1 w-full rounded-lg bg-canvas px-2 py-2 text-center text-xs font-medium text-ink-muted hover:text-ink"
+                  className="w-full rounded-xl bg-canvas px-3 py-2.5 text-center text-xs font-semibold text-ink-muted hover:text-ink transition-colors"
                 >
                   Cancel
                 </button>
@@ -1921,7 +1921,7 @@ SESSION DETAILS:
           </div>
         </aside>
 
-        <section className="overflow-hidden rounded-xl border border-line bg-white shadow-sm">
+        <section className="overflow-hidden rounded-xl border border-line bg-white shadow-sm lg:max-h-[calc(100vh-185px)] lg:overflow-y-auto">
           <header className="assessment-divider border-b border-line px-6 pb-8 pt-6">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <span className="text-[11px] font-bold uppercase tracking-[0.12em] text-brand">
@@ -2038,67 +2038,19 @@ SESSION DETAILS:
                     </div>
                   </div>
 
-                  <div className="assessment-divider border-t border-line pt-4">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-1.5 text-sm font-medium text-ink">
-                        Proctored
-                        <button
-                          type="button"
-                          onClick={() => setProctoringInfoOpen((open) => !open)}
-                          aria-expanded={proctoringInfoOpen}
-                          className="text-xs font-semibold text-brand hover:underline"
-                        >
-                          Settings
-                        </button>
-                      </div>
-                      <button
-                        type="button"
-                        role="switch"
-                        aria-label="Proctored assessment"
-                        aria-checked={currentRound.proctored ?? true}
-                        onClick={() => handleUpdateRound(currentRound.id, { proctored: !(currentRound.proctored ?? true) })}
-                        className={`relative h-5 w-9 rounded-full transition-colors ${currentRound.proctored ?? true ? "bg-brand" : "bg-slate-300"}`}
-                      >
-                        <span className={`absolute left-0.5 top-0.5 h-4 w-4 rounded-full bg-white transition-transform ${currentRound.proctored ?? true ? "translate-x-4" : ""}`} />
-                      </button>
-                    </div>
-                    {proctoringInfoOpen && (
-                      <p className="mt-2 text-xs leading-relaxed text-ink-muted">
-                        Proctored rounds check camera and screen readiness before candidates begin.
-                      </p>
-                    )}
-                  </div>
-                </div>
-
-                {/* Compact Summary Bar + "See all selected questions" Modal Trigger */}
-                <div className="rounded-2xl border border-line bg-white px-5 py-4 flex flex-wrap items-center justify-between gap-3">
-                  <div className="space-y-0.5">
-                    <div className="text-sm font-bold text-ink">
-                      {selectionMode
-                        ? `${allBankQuestions.length || currentRound.mcqQuestions?.length || 0} JD-Relevant Questions Generated`
-                        : `${currentRound.mcqQuestions?.length || 0} Selected Questions Active`}
-                    </div>
-                    <p className="text-xs text-ink-muted">
-                      {selectionMode
-                        ? `Selected ${selectedBankIds.length} of ${allBankQuestions.length || currentRound.mcqQuestions?.length || 0}. Open to select 70 and confirm.`
-                        : `Candidates receive ${currentRound.mcqQuestionCount || 30} randomized questions from this ${currentRound.mcqQuestions?.length || 70}-question bank.`}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-2.5">
-                    <Button
+                  <div className="assessment-divider border-t border-line pt-4 flex items-center justify-end">
+                    <button
                       type="button"
-                      variant={selectionMode ? "primary" : "ghost"}
-                      size="sm"
                       onClick={() => {
                         setModalQuestionSearch("");
                         setQuestionsModalOpen(true);
                       }}
-                      className="text-xs font-semibold"
+                      className="text-sm font-semibold text-brand hover:text-brand/80 transition-colors cursor-pointer"
                     >
                       {selectionMode
                         ? `Select & Confirm (${selectedBankIds.length}/${allBankQuestions.length || 100})`
-                        : `See all selected questions (${currentRound.mcqQuestions?.length || 0})`}
-                    </Button>
+                        : "See all selected questions"}
+                    </button>
                   </div>
                 </div>
 

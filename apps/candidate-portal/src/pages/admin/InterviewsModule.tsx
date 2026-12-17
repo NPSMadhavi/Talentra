@@ -169,55 +169,19 @@ export function InterviewsModule({
     if (saved) {
       try {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        if (Array.isArray(parsed)) {
+          return parsed.filter(
+            (item: any) =>
+              !(
+                (item?.id === "int-1" && item?.candidateName === "Priya Nair") ||
+                (item?.id === "int-2" && item?.candidateName === "Rahul Sharma") ||
+                (item?.id === "int-3" && item?.candidateName === "Aditya Kumar")
+              )
+          );
+        }
       } catch {}
     }
-    // Initialize based on existing candidates and assessment rounds
-    return [
-      {
-        id: "int-1",
-        roundName: assessmentRounds[0]?.name
-          ? `Round 1: ${assessmentRounds[0].name}`
-          : "Round 1: Technical Assessment",
-        candidateName: "Priya Nair",
-        candidateEmail: "priya.nair@example.com",
-        jobTitle: "Software Developer",
-        scheduledAt: "Today at 3:00 PM",
-        interviewerName: "Arun K. (Principal Arch)",
-        roundNumber: 1,
-        status: "COMPLETED",
-        updatedOn: "20 mins ago",
-      },
-      {
-        id: "int-2",
-        roundName: assessmentRounds[1]?.name
-          ? `Round 2: ${assessmentRounds[1].name}`
-          : "Round 2: Practical Assessment Task",
-        candidateName: "Rahul Sharma",
-        candidateEmail: "rahul.sharma@example.com",
-        jobTitle: "Software Developer",
-        scheduledAt: "Tomorrow at 11:30 AM",
-        interviewerName: "Chandra S. (Lead Eng)",
-        roundNumber: 2,
-        status: "IN_PROGRESS",
-        updatedOn: "1 hour ago",
-      },
-      {
-        id: "int-3",
-        roundName: assessmentRounds[2]?.name
-          ? `Round 3: ${assessmentRounds[2].name}`
-          : "Round 3: Manager Round",
-        candidateName: "Aditya Kumar",
-        candidateEmail: "aditya.k@example.com",
-        jobTitle: "Software Developer",
-        scheduledAt: "Friday at 4:00 PM",
-        interviewerName: "Tanuja M. (Head of Product)",
-        roundNumber: 3,
-        status: "SCHEDULED",
-        meetingUrl: "https://meet.livekit.io/bh-manager-fullstack-r3",
-        updatedOn: "Just now",
-      },
-    ];
+    return [];
   });
 
   // Save changes to localStorage whenever interviews change

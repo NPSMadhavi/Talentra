@@ -834,11 +834,11 @@ export function OfferModule({
                                 </span>
                               ) : isPending ? (
                                 <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 text-amber-800 px-2.5 py-0.5 text-[10px] font-bold border border-amber-300">
-                                  <Clock size={11} /> Sent Ã¢â‚¬Â¢ Awaiting Sign
+                                  <Clock size={11} /> Sent • Awaiting Sign
                                 </span>
                               ) : isDraft ? (
                                 <span className="inline-flex items-center gap-1 rounded-full bg-blue-100 text-blue-800 px-2.5 py-0.5 text-[10px] font-bold border border-blue-300">
-                                  Drafted Ã¢â‚¬Â¢ Ready for Approval
+                                  Drafted • Ready for Approval
                                 </span>
                               ) : (
                                 <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 text-slate-700 px-2.5 py-0.5 text-[10px] font-semibold">
@@ -898,7 +898,7 @@ export function OfferModule({
                                     onClick={() => onNavigateToOnboarding(existingOffer.candidateId)}
                                     className="text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white"
                                   >
-                                    Onboarding Ã¢â€ â€™
+                                    Onboarding →
                                   </Button>
                                 )}
                               </div>
@@ -933,7 +933,7 @@ export function OfferModule({
                 Formal Offer Letter Ã¢â‚¬â€ {activeOffer.candidateName}
               </h1>
               <p className="text-xs text-ink-muted">
-                {activeOffer.jobTitle} Ã¢â‚¬Â¢ Ref: {activeOffer.referenceNo}
+                {activeOffer.jobTitle} • Ref: {activeOffer.referenceNo}
               </p>
             </div>
             {notice && (
@@ -950,7 +950,7 @@ export function OfferModule({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <span className="text-xs font-bold text-indigo-950">
-                      Uploaded Offer Letter Preview ({uploadedTemplate?.name || "Uploaded Document"} Ã¢â‚¬Â¢{" "}
+                      Uploaded Offer Letter Preview ({uploadedTemplate?.name || "Uploaded Document"} •{" "}
                       {activeOffer.filledPages?.length || uploadedTemplate?.pageCount || 1} Page
                       {(activeOffer.filledPages?.length || uploadedTemplate?.pageCount || 1) > 1 ? "s" : ""})
                     </span>
@@ -1296,7 +1296,7 @@ export function OfferModule({
                   <div className="w-full rounded-xl border border-line bg-white shadow-sm p-8 sm:p-10 text-slate-800 space-y-4 font-sans text-xs">
                     {/* Page Header */}
                     <div className="flex items-center justify-between text-[10px] text-slate-400 border-b border-slate-100 pb-2">
-                      <span className="font-semibold uppercase tracking-wider">{activeOffer.companyName} Ã¢â‚¬Â¢ OFFICIAL EMPLOYMENT OFFER</span>
+                      <span className="font-semibold uppercase tracking-wider">{activeOffer.companyName} • OFFICIAL EMPLOYMENT OFFER</span>
                     </div>
 
                     <div className="space-y-1">
@@ -1385,7 +1385,7 @@ export function OfferModule({
                     </div>
 
                     <div className="pt-1 flex items-center gap-1.5 flex-wrap">
-                      <span className="font-bold text-slate-900 text-xs">Subject: Offer of Employment Ã¢â‚¬â€œ</span>
+                      <span className="font-bold text-slate-900 text-xs">Subject: Offer of Employment –</span>
                       <DocInput
                         value={activeOffer.jobTitle}
                         onChange={(val) => setActiveOffer({ ...activeOffer, jobTitle: val })}
@@ -1551,7 +1551,7 @@ export function OfferModule({
                   <div className="w-full rounded-xl border border-line bg-white shadow-sm p-8 sm:p-10 text-slate-800 space-y-4 font-sans text-xs">
                     {/* Page Header */}
                     <div className="flex items-center justify-between text-[10px] text-slate-400 border-b border-slate-100 pb-2">
-                      <span className="font-semibold uppercase tracking-wider">{activeOffer.companyName} Ã¢â‚¬Â¢ TERMS & CONDITIONS</span>
+                      <span className="font-semibold uppercase tracking-wider">{activeOffer.companyName} • TERMS & CONDITIONS</span>
                     </div>
 
                     <div className="text-center py-1">
@@ -1658,7 +1658,7 @@ export function OfferModule({
                   <div className="w-full rounded-xl border border-line bg-white shadow-sm p-8 sm:p-10 text-slate-800 space-y-4 font-sans text-xs">
                     {/* Page Header */}
                     <div className="flex items-center justify-between text-[10px] text-slate-400 border-b border-slate-100 pb-2">
-                      <span className="font-semibold uppercase tracking-wider">{activeOffer.companyName} Ã¢â‚¬Â¢ OFFER CONFIRMATION</span>
+                      <span className="font-semibold uppercase tracking-wider">{activeOffer.companyName} • OFFER CONFIRMATION</span>
                     </div>
 
                     <div className="text-center py-1">
@@ -1778,7 +1778,7 @@ export function OfferModule({
 
                     {/* Footer */}
                     <div className="text-center text-[10px] text-slate-500 space-y-0.5">
-                      <p className="font-bold text-slate-700">{activeOffer.companyName} Ã¢â‚¬Â¢ {activeOffer.companyAddress}</p>
+                      <p className="font-bold text-slate-700">{activeOffer.companyName} • {activeOffer.companyAddress}</p>
                       <p>{activeOffer.companyEmail} | {activeOffer.companyWebsite}</p>
                       <p className="italic text-slate-400 pt-1">
                         *This offer letter is confidential and intended solely for the candidate named above.*

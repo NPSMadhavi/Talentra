@@ -61,7 +61,6 @@ import { OfferModule } from "./OfferModule";
 import { OnboardingModule } from "./OnboardingModule";
 import { DocumentChecklistModule } from "./DocumentChecklistModule";
 import { PayrollModule } from "./PayrollModule";
-import { CareerApiIntegrationPanel } from "./CareerApiIntegrationPanel";
 import { CandidateCtcApprovalBox } from "./CandidateCtcApprovalBox";
 import {
   sendEmailNotification,
@@ -3110,7 +3109,6 @@ export function AdminDashboard() {
                 { id: "documents", label: "Document Checklist", icon: <Shield size={17} />, badge: 0 },
                 { id: "onboarding", label: "Onboarding Tracker", icon: <Check size={17} />, badge: 0 },
                 { id: "payroll", label: "HR Payroll", icon: <Briefcase size={17} />, badge: 0 },
-                { id: "integrations", label: "API & Careers", icon: <Globe size={17} />, badge: 0 },
                 { id: "staff", label: "Team", icon: <Users size={17} />, badge: staff.length },
                 { id: "settings", label: "My Profile", icon: <User size={17} />, badge: 0 },
               ].map((tab) => {
@@ -3264,7 +3262,6 @@ export function AdminDashboard() {
                 { id: "documents", label: "Document Checklist" },
                 { id: "onboarding", label: "Onboarding Tracker" },
                 { id: "payroll", label: "HR Payroll" },
-                { id: "integrations", label: "API & Careers" },
                 { id: "staff", label: `Team (${staff.length})` },
                 { id: "settings", label: "My Profile" },
               ].map((tab) => (
@@ -3312,7 +3309,7 @@ export function AdminDashboard() {
             }}
             onSelectJob={() => switchTab("jobs")}
           />
-          <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden pb-6">
+          <div className="min-h-0 flex-1 overflow-y-auto overflow-x-clip pb-6">
             {!hasActiveSubPage && (
               <div
                 key="admin-tab-shell"
@@ -4191,9 +4188,6 @@ export function AdminDashboard() {
                                   <div key={ans.questionId || idx} className="rounded-xl border border-line bg-white p-3 space-y-1 text-xs">
                                     <div className="flex items-start justify-between gap-2">
                                       <span className="font-semibold text-ink-muted">{idx + 1}. {ans.prompt}</span>
-                                      <span className="shrink-0 text-[10px] font-bold text-teal-700">
-                                        {ans.earnedPoints}/{ans.points} pts
-                                      </span>
                                     </div>
                                     <p className="font-bold text-ink text-sm">{ans.answer}</p>
                                   </div>
@@ -5125,7 +5119,7 @@ export function AdminDashboard() {
                                               {j.title}
                                             </span>
                                             <span className="text-[11px] text-ink-muted block mt-0.5">
-                                              {[j.id, j.department || "Engineering", j.location || "Remote"].filter(Boolean).join(" • ")}
+                                              {[j.department || "Engineering", j.location || "Remote"].filter(Boolean).join(" • ")}
                                             </span>
                                           </td>
                                           <td className="py-4 px-4">
@@ -5444,13 +5438,6 @@ export function AdminDashboard() {
                     {(activeTab === "payroll" || visitedTabs.has("payroll")) && (
                       <div className={activeTab === "payroll" ? "block" : "hidden"}>
                         <PayrollModule tenant={tenant} />
-                      </div>
-                    )}
-
-                    {/* TAB: API & CAREER INTEGRATION */}
-                    {(activeTab === "integrations" || visitedTabs.has("integrations")) && (
-                      <div className={activeTab === "integrations" ? "block" : "hidden"}>
-                        <CareerApiIntegrationPanel tenant={tenant} />
                       </div>
                     )}
 
