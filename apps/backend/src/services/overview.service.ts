@@ -77,7 +77,8 @@ export async function buildOverview(applicationId: string, now = new Date()): Pr
   let nextAction: NextAction;
   if (app.stage === "DRAFT") nextAction = { type: "COMPLETE_APPLICATION" };
   else if (app.stage === "WITHDRAWN") nextAction = { type: "CLOSED", reason: "WITHDRAWN" };
-  else if (app.stage === "NOT_SELECTED") nextAction = { type: "CLOSED", reason: "NOT_SELECTED" };
+  else if (app.stage === "NOT_SELECTED" || app.stage === "REJECTED") nextAction = { type: "CLOSED", reason: "NOT_SELECTED" };
+  else if (app.stage === "ON_HOLD") nextAction = { type: "AWAIT_DECISION" };
   else if (app.offer?.status === "DECLINED") nextAction = { type: "CLOSED", reason: "OFFER_DECLINED" };
   else if (app.stage === "HIRED") nextAction = { type: "READY_TO_START", startDate };
   else if (app.stage === "ONBOARDING")

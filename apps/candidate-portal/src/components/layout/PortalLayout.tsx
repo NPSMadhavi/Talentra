@@ -6,6 +6,7 @@ import { Bell, LogOut } from "@/components/ui/icons";
 import { Avatar } from "@/components/ui/misc";
 import { useRealtime } from "@/hooks/useRealtime";
 import { pullSharedAdminState } from "@/lib/sharedStateSync";
+import "@/styles/v19-portal.css";
 import { TalentraLogo } from "./BrandMark";
 import { Footer } from "./Footer";
 import { useTenantCtx } from "./TenantContext";
@@ -76,13 +77,7 @@ export function PortalLayout() {
     me.data?.email;
 
   return (
-    <div
-      className="flex min-h-screen flex-col text-[#1d2a4a]"
-      style={{
-        background:
-          "radial-gradient(60% 420px at 0 0, rgba(211,232,242,0.67), transparent), radial-gradient(50% 380px at 100% 0, rgba(213,240,241,0.67), transparent), #f5f7f9",
-      }}
-    >
+    <div className="v19-portal flex min-h-screen flex-col">
       <header className="sticky top-0 z-20 border-b border-[#e3e8ef] bg-white/85 backdrop-blur-md">
         <div className="mx-auto flex h-[68px] max-w-[1160px] items-center justify-between gap-4 px-6">
           <Link to={myAppTo} className="flex items-center gap-2.5 no-underline">

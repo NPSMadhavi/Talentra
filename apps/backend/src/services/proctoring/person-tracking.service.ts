@@ -22,9 +22,13 @@ interface PersonTrackerState {
 
 const attemptStates = new Map<string, PersonTrackerState>();
 
-const CONFIRMATION_MS = 700; // Fast confirmation (~2 frames at 3 FPS)
+const CONFIRMATION_MS = 2000; // Require ~2s sustained presence to prevent single-frame false positives
+const FACE_CONFIRMATION_MS = 800; // Faster confirmation only when >1 distinct face is detected
 const RESOLUTION_GRACE_MS = 2200; // Hysteresis before resolving
 const TRACK_STALE_MS = 1800;
+const MIN_PERSON_CONFIDENCE = 0.55;
+const MIN_PERSON_AREA = 0.02; // Ignore tiny background artifacts (< 2% of frame)
+const MIN_SECONDARY_CONFIDENCE_NO_FACE = 0.65;
 
 export function clearPersonTracking(attemptId: string): void {
   attemptStates.delete(attemptId);
@@ -54,6 +58,19 @@ function pointInsideBox(pt: [number, number], box: [number, number, number, numb
   return pt[0] >= box[0] && pt[0] <= box[0] + box[2] && pt[1] >= box[1] && pt[1] <= box[1] + box[3];
 }
 
+function computeContainment(
+  a: [number, number, number, number],
+  b: [number, number, number, number],
+): number {
+  const x1 = Math.max(a[0], b[0]);
+  const y1 = Math.max(a[1], b[1]);
+  const x2 = Math.min(a[0] + a[2], b[0] + b[2]);
+  const y2 = Math.min(a[1] + a[3], b[1] + b[3]);
+  const interArea = Math.max(0, x2 - x1) * Math.max(0, y2 - y1);
+  const minArea = Math.min(a[2] * a[3], b[2] * b[3]);
+  return minArea > 0 ? interArea / minArea : 0;
+}
+
 export function evaluateSecondaryPerson(params: {
   attemptId: string;
   personBoxes: Array<{ bbox: [number, number, number, number]; confidence: number }>;
@@ -71,10 +88,15 @@ export function evaluateSecondaryPerson(params: {
     }
   }
 
-  // Deduplicate only nearly-identical overlapping personBoxes (>0.68 IoU), preserving people behind candidate
+  // Filter tiny/low-confidence boxes and deduplicate overlapping/nested boxes of the candidate
+  // (e.g., RF-DETR emitting both upper-body and head/shoulder boxes for the same person).
   const dedupedBoxes: Array<{ bbox: [number, number, number, number]; confidence: number }> = [];
   for (const pb of [...params.personBoxes].sort((a, b) => b.confidence - a.confidence)) {
-    const overlapsExisting = dedupedBoxes.some((ex) => computeIoU(pb.bbox, ex.bbox) > 0.68);
+    const area = pb.bbox[2] * pb.bbox[3];
+    if (pb.confidence < MIN_PERSON_CONFIDENCE || area < MIN_PERSON_AREA) continue;
+    const overlapsExisting = dedupedBoxes.some(
+      (ex) => computeIoU(pb.bbox, ex.bbox) > 0.35 || computeContainment(pb.bbox, ex.bbox) > 0.60,
+    );
     if (!overlapsExisting) dedupedBoxes.push(pb);
   }
 
@@ -148,8 +170,21 @@ export function evaluateSecondaryPerson(params: {
     state.primaryTrackId = primary.trackId;
   }
 
-  const effectivePersonCount = Math.max(activeTracks.length, params.faceCount);
-  const rawAdditional = activeTracks.length > 1 || params.faceCount > 1;
+  const confirmedSecondaryTracks = activeTracks.filter(
+    (t) =>
+      !t.isPrimaryCandidate &&
+      t.consecutiveFrames >= 3 &&
+      (t.faceMatched || t.confidence >= MIN_SECONDARY_CONFIDENCE_NO_FACE),
+  );
+  const effectivePersonCount = Math.max(
+    params.faceCount,
+    activeTracks.length > 0 ? 1 + confirmedSecondaryTracks.length : 0,
+  );
+  const rawAdditional =
+    params.faceCount > 1 ||
+    activeTracks.some(
+      (t) => !t.isPrimaryCandidate && (t.faceMatched || t.confidence >= MIN_SECONDARY_CONFIDENCE_NO_FACE),
+    );
 
   if (rawAdditional) {
     state.secondaryClearedStartMs = null;
@@ -157,10 +192,10 @@ export function evaluateSecondaryPerson(params: {
       state.secondaryDetectedStartMs = now;
     }
     const elapsed = now - state.secondaryDetectedStartMs;
-    const highConfSecondPerson =
-      params.faceCount > 1 ||
-      (activeTracks.length > 1 && activeTracks.filter((t) => t.confidence >= 0.42).length > 1);
-    if (elapsed >= CONFIRMATION_MS || highConfSecondPerson) {
+    if (
+      (params.faceCount > 1 && elapsed >= FACE_CONFIRMATION_MS) ||
+      (confirmedSecondaryTracks.length > 0 && elapsed >= CONFIRMATION_MS)
+    ) {
       state.confirmed = true;
     }
   } else {

@@ -64,7 +64,7 @@ export function AssessmentPage() {
           const parsed = JSON.parse(raw);
           if (Array.isArray(parsed) && parsed[0]?.id) return parsed[0].id;
         }
-      } catch {}
+      } catch { }
       return "cmwssnj7e0003vnvsanhlfhqg";
     })();
 
@@ -77,7 +77,7 @@ export function AssessmentPage() {
           return parsed.find((a: any) => a.id === appId) || null;
         }
       }
-    } catch {}
+    } catch { }
     return null;
   }, [appId]);
 
@@ -135,7 +135,7 @@ export function AssessmentPage() {
             }
           }
         }
-      } catch {}
+      } catch { }
       setAdminAdmitted(false);
     };
     checkAdmitted();
@@ -160,7 +160,7 @@ export function AssessmentPage() {
         if (Array.isArray(parsed) && parsed.length >= 5) terminated = true;
       }
       if (candidateApp?.assessmentTerminated || candidateApp?.stage === "REJECTED") terminated = true;
-    } catch {}
+    } catch { }
     if (adminAdmitted || terminated) return;
     const roundLabel = isRound2 ? "Round 2: Live Coding" : "Round 1: Technical MCQ";
     try {
@@ -187,7 +187,7 @@ export function AssessmentPage() {
         window.dispatchEvent(new Event("storage"));
         window.dispatchEvent(new Event("bh_interview_notifications_updated"));
       }
-    } catch {}
+    } catch { }
   }, [adminAdmitted, appId, candidateApp, isRound2]);
   const [portMonitorStatus, setPortMonitorStatus] = useState<{
     connected: boolean;
@@ -273,10 +273,10 @@ export function AssessmentPage() {
           const externalPorts: Array<{ category: string; label: string }> = Array.isArray(data.externalDataPorts)
             ? data.externalDataPorts
             : [
-                ...((data.usb?.devices || []).map((d: any) => ({ category: "USB", label: d.label || "USB Device" }))),
-                ...((data.displays?.externalDisplays || []).map((d: any) => ({ category: "DISPLAY", label: `External Display (${d.type || "Monitor"})` }))),
-                ...(data.power?.dataCapable ? [{ category: "POWER_USBC", label: "USB Type-C Power Cable (Data-Capable)" }] : []),
-              ];
+              ...((data.usb?.devices || []).map((d: any) => ({ category: "USB", label: d.label || "USB Device" }))),
+              ...((data.displays?.externalDisplays || []).map((d: any) => ({ category: "DISPLAY", label: `External Display (${d.type || "Monitor"})` }))),
+              ...(data.power?.dataCapable ? [{ category: "POWER_USBC", label: "USB Type-C Power Cable (Data-Capable)" }] : []),
+            ];
           const portsClear = typeof data.portsClear === "boolean" ? data.portsClear : externalPorts.length === 0;
           setPortMonitorStatus({
             connected: true,
@@ -348,8 +348,8 @@ export function AssessmentPage() {
         ? round2Project.status === "IN_PROGRESS"
           ? "IN_PROGRESS"
           : round2Project.submittedAt
-          ? "SUBMITTED"
-          : "INVITED"
+            ? "SUBMITTED"
+            : "INVITED"
         : "INVITED",
     attempt: null,
   };
@@ -357,6 +357,34 @@ export function AssessmentPage() {
   const inv = (isRound2 && round2Project) ? fallbackInv : (q.data || fallbackInv);
 
   if (!isRound2 && q.isPending) return <PageLoader />;
+  const isHeldError =
+    (q.error as any)?.code === "assessment_on_hold" ||
+    String((q.error as any)?.message || "").includes("assessment_on_hold") ||
+    candidateApp?.stage === "ON_HOLD" ||
+    candidateApp?.stage === "REJECTED";
+  if (isHeldError) {
+    return (
+      <div className="mx-auto max-w-xl py-10">
+        <div className="card flex flex-col items-center gap-4 p-10 text-center bg-white border border-amber-200 rounded-2xl shadow-xs">
+          <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-amber-50 text-amber-700">
+            <Alert size={22} />
+          </span>
+          <div className="space-y-1.5">
+            <h1 className="text-xl font-bold text-ink">Assessment Placed On Hold</h1>
+            <p className="text-sm text-ink-muted max-w-sm mx-auto leading-relaxed">
+              This assessment has been placed on hold for hiring team review and cannot be retaken unless HR resumes your session.
+            </p>
+          </div>
+          <Link
+            to={`/${tenant.slug}/applications/${appId}`}
+            className="mt-1 rounded-xl bg-[#007EA7] hover:opacity-95 text-white text-xs font-bold px-5 py-2.5 transition-opacity no-underline"
+          >
+            Back to my application
+          </Link>
+        </div>
+      </div>
+    );
+  }
   if (!isRound2 && (!q.data || q.error)) {
     return (
       <div className="card mx-auto max-w-xl p-6">
@@ -539,10 +567,10 @@ export function AssessmentPage() {
 
   const round2UnlockedByAdmin = Boolean(
     isRound2 &&
-      (candidateApp?.round2Unlocked ||
-        candidateApp?.round2SlotsSent ||
-        candidateApp?.round1Passed ||
-        candidateApp?.stage === "INTERVIEW")
+    (candidateApp?.round2Unlocked ||
+      candidateApp?.round2SlotsSent ||
+      candidateApp?.round1Passed ||
+      candidateApp?.stage === "INTERVIEW")
   );
 
   if (isRound2 && round2Started && round2Project) {
@@ -590,7 +618,7 @@ export function AssessmentPage() {
       if (res) {
         setSystemVerified(true);
       }
-    } catch {}
+    } catch { }
   };
 
   const begin = async () => {
@@ -610,7 +638,7 @@ export function AssessmentPage() {
           const data = await res.json();
           if (data?.project) setRound2Project(data.project);
         }
-      } catch {}
+      } catch { }
       if (inv.proctored) proctor.start(round2Project.id);
       setRound2Started(true);
       return;
@@ -635,10 +663,10 @@ export function AssessmentPage() {
   const activeWizardStep = !cameraOn
     ? 1
     : !screenShared
-    ? 2
-    : !lookDone
-    ? 3
-    : 4;
+      ? 2
+      : !lookDone
+        ? 3
+        : 4;
 
   const handleTurnOnCamera = async () => {
     const cam = await proctor.acquireCamera();
@@ -688,7 +716,7 @@ export function AssessmentPage() {
           {[
             { num: 1, label: "Camera", done: cameraOn },
             { num: 2, label: "Screen", done: screenShared },
-            { num: 3, label: "Gaze test", done: lookDone },
+            { num: 3, label: "Look check", done: lookDone },
             { num: 4, label: "Start", done: false },
           ].map((s, idx, arr) => {
             const isCurrent = activeWizardStep === s.num;
@@ -701,8 +729,8 @@ export function AssessmentPage() {
                       s.done
                         ? "bg-[#007EA7] border-[#007EA7] text-white"
                         : isCurrent
-                        ? "bg-white border-2 border-[#007EA7] text-[#007EA7]"
-                        : "bg-white border-line text-ink-muted"
+                          ? "bg-white border-2 border-[#007EA7] text-[#007EA7]"
+                          : "bg-white border-line text-ink-muted"
                     )}
                   >
                     {s.done ? <Check size={14} /> : s.num}
@@ -809,14 +837,44 @@ export function AssessmentPage() {
             )}
 
             {activeWizardStep === 3 && inv.proctored && (
-              <div className="space-y-3">
+              <div className="space-y-4">
                 <div>
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-ink-muted block">
-                    STEP 3 OF 4
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-[#146592] block">
+                    STEP 3 OF 4 · LOOK CHECK
                   </span>
-                  <p className="text-sm text-ink mt-0.5">
-                    Five dots appear one at a time. Look at each, then click it.
+                  <h2 className="font-display text-lg font-bold text-[#0f1b3d] mt-0.5">
+                    Follow the dot with your eyes
+                  </h2>
+                  <p className="text-sm text-[#5d6985] mt-0.5">
+                    This confirms it&apos;s really you taking the test. About 15 seconds.
                   </p>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center rounded-2xl border border-[#e3e8ef] bg-[#f5f7f9] p-4">
+                  <svg viewBox="0 0 280 170" className="w-full h-auto rounded-xl bg-white border border-[#e3e8ef]" role="img" aria-label="Dots appear in the centre, then top left, top right, bottom right and bottom left">
+                    <path d="M140 85 L30 28 L250 28 L250 142 L30 142" fill="none" stroke="#8b95ad" strokeWidth="2" strokeDasharray="6 6" />
+                    {([[140, 85], [30, 28], [250, 28], [250, 142], [30, 142]] as const).map(([cx, cy], idx) => (
+                      <g key={idx}>
+                        <circle cx={cx} cy={cy} r="12" fill="#1a77a7" />
+                        <text x={cx} y={cy + 4.5} textAnchor="middle" fontSize="12" fontWeight="700" fill="#fff">
+                          {idx + 1}
+                        </text>
+                      </g>
+                    ))}
+                  </svg>
+                  <ol className="space-y-2.5 text-[13.5px] text-[#1d2a4a]">
+                    <li className="flex items-start gap-2.5">
+                      <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-[#eaf4f9] text-[#146592] text-xs font-bold">1</span>
+                      <span>Keep your head still and move only your eyes.</span>
+                    </li>
+                    <li className="flex items-start gap-2.5">
+                      <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-[#eaf4f9] text-[#146592] text-xs font-bold">2</span>
+                      <span>Look at each dot, then click it or press Space.</span>
+                    </li>
+                    <li className="flex items-start gap-2.5">
+                      <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-[#eaf4f9] text-[#146592] text-xs font-bold">3</span>
+                      <span>Press Esc at any time to cancel.</span>
+                    </li>
+                  </ol>
                 </div>
                 {precheckLab.calibrationError && (
                   <p className="text-xs font-medium text-rose-600">{precheckLab.calibrationError}</p>
@@ -824,9 +882,9 @@ export function AssessmentPage() {
                 <button
                   type="button"
                   onClick={() => void precheckLab.startCalibration()}
-                  className="w-full rounded-xl bg-[#007EA7] hover:opacity-95 text-white font-bold py-3 text-xs flex items-center justify-center gap-2 transition-opacity cursor-pointer"
+                  className="w-full rounded-full bg-gradient-to-r from-[#1a77a7] to-[#146592] hover:opacity-95 text-white font-bold py-3 text-xs flex items-center justify-center gap-2 shadow-[0_6px_16px_rgba(26,119,167,0.28)] transition-opacity cursor-pointer"
                 >
-                  <span>👁 Start gaze test</span>
+                  <span>Start look check</span>
                 </button>
               </div>
             )}
@@ -919,7 +977,7 @@ export function AssessmentPage() {
                   { label: "Face in frame", ok: faceOk, icon: <Check size={14} /> },
                   { label: "Entire screen shared", ok: screenShared, icon: <Monitor size={14} /> },
                   { label: "One display", ok: singleDisplay, icon: <Monitor size={14} /> },
-                  { label: "Gaze test", ok: lookDone, icon: <Check size={14} /> },
+                  { label: "Look check", ok: lookDone, icon: <Check size={14} /> },
                 ].map((row) => (
                   <div key={row.label} className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2.5 text-ink">

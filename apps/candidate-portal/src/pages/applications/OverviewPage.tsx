@@ -1,44 +1,177 @@
-import { useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, useParams } from "react-router-dom";
-import { useMe, useOnboarding, useOverview, useProfile, useWithdraw } from "@/api/hooks";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import {
+  useBookSlot,
+  useInterview,
+  useMe,
+  useOffer,
+  useOnboarding,
+  useOverview,
+  useProfile,
+  useUploadOnboardingFile,
+  useWithdraw,
+} from "@/api/hooks";
 import { useTenantCtx } from "@/components/layout/TenantContext";
 import { Button } from "@/components/ui/Button";
 import { ErrorState, InlineError, PageLoader } from "@/components/ui/feedback";
-import { Calendar, Check, File, Pin, Shield, User } from "@/components/ui/icons";
+import { Calendar, Check, Clock, File, Pin, Shield, User, Video } from "@/components/ui/icons";
 import { useFormat } from "@/lib/format";
+import { v19AnimateContainer } from "@/lib/v19Motion";
 
 const STAGE_STEPS = [
-  { key: "applied", label: "Applied", sub: "Submitted" },
-  { key: "review", label: "In review", sub: "Recruiter" },
+  { key: "applied", label: "Applied", sub: "" },
+  { key: "review", label: "In review", sub: "" },
   { key: "assessment", label: "Assessment", sub: "Round 1" },
   { key: "livetask", label: "Live task", sub: "Round 2" },
   { key: "interview", label: "Interview", sub: "Round 3" },
-  { key: "offer", label: "Offer", sub: "Letter" },
-  { key: "onboarding", label: "Onboarding", sub: "Documents" },
-  { key: "firstday", label: "First day", sub: "Joining" },
+  { key: "offer", label: "Offer", sub: "" },
+  { key: "onboarding", label: "Onboarding", sub: "" },
+  { key: "firstday", label: "First day", sub: "" },
 ] as const;
 
+const V19_STAGE_ICON_PATHS: Record<number, string> = {
+  1: "M11 4a7 7 0 1 0 0 14a7 7 0 1 0 0-14M16 16l4 4",
+  2: "M5 3h14v18H5zM8 9l2 2 5-5M8 16h8",
+  3: "M8 8l-4 4 4 4M16 8l4 4-4 4",
+  4: "M4 5h16v11H9l-5 4z",
+  5: "M4 10h16v10H4zM3 7h18v3H3zM12 7v13M12 7C8 1 3 6 12 7c9-1 4-6 0 0",
+  6: "M12 16V4M7 9l5-5 5 5M5 20h14",
+  7: "M5 21V4h13l-3 4 3 4H5",
+};
+
 const V19_DEFAULT_DOCS = [
-  { key: "GOVT_ID", title: "Government photo ID", desc: "Passport or driver's licence", optional: false },
-  { key: "SIGNED_NDA", title: "Signed NDA", desc: "Confidentiality agreement", optional: false },
-  { key: "BANK_DETAILS", title: "Bank details form", desc: "For payroll setup", optional: false },
-  { key: "EDUCATION", title: "Education certificates", desc: "Degree or diploma", optional: true },
+  { key: "GOVT_ID", title: "Government photo ID", desc: "Passport, Aadhaar or driving licence (front and back).", optional: false },
+  { key: "SIGNED_NDA", title: "Signed NDA", desc: "Download, sign and upload the NDA from your offer email.", optional: false },
+  { key: "BANK_DETAILS", title: "Bank details form", desc: "For payroll. Upload the completed form as PDF.", optional: false },
+  { key: "EDUCATION", title: "Education certificates", desc: "Highest degree certificate.", optional: true },
 ] as const;
+
+function WordText({ text }: { text: string }) {
+  return (
+    <>
+      {text.split(/(\s+)/).map((part, idx) =>
+        part.trim() ? (
+          <span key={idx} className="wd">
+            {part}
+          </span>
+        ) : (
+          part
+        ),
+      )}
+    </>
+  );
+}
+
+function downloadIcs(title: string, startsAtIso?: string, endsAtIso?: string, location?: string) {
+  const start = startsAtIso ? new Date(startsAtIso) : new Date(Date.now() + 2 * 86400000);
+  const end = endsAtIso ? new Date(endsAtIso) : new Date(start.getTime() + 60 * 60000);
+  const fmt = (d: Date) => d.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}Z$/, "Z");
+  const ics = [
+    "BEGIN:VCALENDAR",
+    "VERSION:2.0",
+    "PRODID:-//Talentra AI//Candidate Portal//EN",
+    "BEGIN:VEVENT",
+    `DTSTART:${fmt(start)}`,
+    `DTEND:${fmt(end)}`,
+    `SUMMARY:${title}`,
+    location ? `LOCATION:${location}` : "",
+    "END:VEVENT",
+    "END:VCALENDAR",
+  ]
+    .filter(Boolean)
+    .join("\r\n");
+  const blob = new Blob([ics], { type: "text/calendar;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `${title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}.ics`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
 
 export function OverviewPage() {
   const tenant = useTenantCtx();
   const { t } = useTranslation();
   const f = useFormat();
+  const navigate = useNavigate();
   const { appId = "" } = useParams();
   const me = useMe("candidate");
   const profile = useProfile(tenant.slug);
   const q = useOverview(tenant.slug, appId);
+  const offer = useOffer(tenant.slug, appId);
   const onboarding = useOnboarding(tenant.slug, appId);
   const withdraw = useWithdraw(tenant.slug, appId);
+  const uploadDoc = useUploadOnboardingFile(tenant.slug, appId);
+
   const [confirming, setConfirming] = useState(false);
   const [railOpen, setRailOpen] = useState(false);
+  const [toastMsg, setToastMsg] = useState("");
+  const [selectedDayIdx, setSelectedDayIdx] = useState<number | null>(null);
+  const [selectedSlotId, setSelectedSlotId] = useState<string | null>(null);
+  const [changingSlot, setChangingSlot] = useState(false);
+  const [localBookedSlot, setLocalBookedSlot] = useState<{
+    id: string;
+    startsAt: string;
+    endsAt: string;
+  } | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const pendingUploadTaskIdRef = useRef<string | null>(null);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+
   const o = q.data;
+  const action = o?.nextAction;
+  const activeRoundId =
+    action?.type === "BOOK_INTERVIEW" || action?.type === "ATTEND_INTERVIEW"
+      ? action.roundId
+      : o?.stage?.toUpperCase().includes("ROUND_2") || o?.stage?.toUpperCase().includes("LIVE_TASK")
+        ? "round-2"
+        : "round-3";
+  const interviewQuery = useInterview(tenant.slug, activeRoundId);
+  const bookSlot = useBookSlot(tenant.slug, activeRoundId, appId);
+
+  const showToast = (msg: string) => {
+    setToastMsg(msg);
+    window.setTimeout(() => setToastMsg((cur) => (cur === msg ? "" : cur)), 3500);
+  };
+
+  useEffect(() => {
+    v19AnimateContainer(rootRef.current);
+  }, [o?.id, o?.stage]);
+
+  const slotDays = useMemo(() => {
+    const rawSlots = interviewQuery.data?.slots || [];
+    const byDay = new Map<
+      string,
+      {
+        dayName: string;
+        dayNum: string;
+        monthName: string;
+        slots: Array<{ id: string; startsAt: string; endsAt: string; startLabel: string; endLabel: string }>;
+      }
+    >();
+    for (const sl of rawSlots) {
+      const d = new Date(sl.startsAt);
+      const key = d.toISOString().slice(0, 10);
+      if (!byDay.has(key)) {
+        byDay.set(key, {
+          dayName: d.toLocaleDateString("en-GB", { weekday: "short" }),
+          dayNum: d.toLocaleDateString("en-GB", { day: "2-digit" }),
+          monthName: d.toLocaleDateString("en-GB", { month: "short" }),
+          slots: [],
+        });
+      }
+      const end = new Date(sl.endsAt);
+      byDay.get(key)!.slots.push({
+        id: sl.id,
+        startsAt: sl.startsAt,
+        endsAt: sl.endsAt,
+        startLabel: d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }).toLowerCase(),
+        endLabel: end.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }).toLowerCase(),
+      });
+    }
+    return Array.from(byDay.values()).slice(0, 4);
+  }, [interviewQuery.data?.slots]);
 
   if (q.isPending && !o) return <PageLoader />;
   if (q.isError) return <ErrorState error={q.error} onRetry={() => void q.refetch()} />;
@@ -67,61 +200,99 @@ export function OverviewPage() {
   const canWithdraw = !o.closed && !["DRAFT", "HIRED"].includes(o.stage);
 
   const st = o.stage.toUpperCase().replace(/[\s-]+/g, "_");
-  const action = o.nextAction;
   const currentIdx = (() => {
     if (st === "HIRED") return 7;
     if (st === "ONBOARDING") return 6;
     if (st === "OFFER" || st === "SELECTED") return 5;
     if (st.includes("FINAL") || st.includes("ROUND_3") || st === "INTERVIEW") return 4;
     if (st.includes("ROUND_2") || st.includes("LIVE_TASK") || st === "ROUND_1_PASSED") return 3;
-    if (st === "ASSESSMENT" || st === "SCREENING_TEST" || st === "SHORTLISTED" || st === "TEST_SUBMITTED" || st === "ASSESSMENT_SUBMITTED") return 2;
+    if (
+      st === "ASSESSMENT" ||
+      st === "SCREENING_TEST" ||
+      st === "SHORTLISTED" ||
+      st === "TEST_SUBMITTED" ||
+      st === "ASSESSMENT_SUBMITTED"
+    ) {
+      return 2;
+    }
     if (st === "IN_REVIEW" || st === "UNDER_REVIEW" || st === "ON_HOLD" || st === "REJECTED") return 1;
     return 1;
   })();
 
   const now = new Date();
+  const todayWeekday = now.toLocaleDateString("en-GB", { weekday: "long" });
   const todayDate = now.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+  const appliedDateShort = o.submittedAt
+    ? new Date(o.submittedAt).toLocaleDateString("en-GB", { day: "numeric", month: "short" })
+    : "";
+
+  const bookedStartIso =
+    (action?.type === "ATTEND_INTERVIEW" ? action.startsAt : null) ||
+    interviewQuery.data?.scheduledStart ||
+    localBookedSlot?.startsAt ||
+    null;
+  const bookedEndIso =
+    (action?.type === "ATTEND_INTERVIEW" ? action.endsAt : null) ||
+    interviewQuery.data?.scheduledEnd ||
+    localBookedSlot?.endsAt ||
+    null;
+  const isSlotBooked = Boolean(bookedStartIso) && !changingSlot;
 
   let pillLabel = "Waiting on Talentra";
   let pillTone: "primary" | "wait" | "ok" = "wait";
   let nextTitle = "A recruiter is reviewing your application";
-  let nextSub = "We'll email you when there's an update.";
+  let nextSub = "We'll email you and update this page as soon as there's news. Nothing is rejected automatically.";
   let chips: string[] = [];
-  let bottomLeft = "Nothing to do right now. You can close this page.";
+  let bottomLeft: React.ReactNode = "Nothing to do right now. You can close this page.";
   let nextHref: string | null = null;
   let nextCta = "";
   let afterText = "";
 
-  if (o.closed || action.type === "CLOSED") {
-    pillLabel = action.type === "CLOSED" && action.reason === "WITHDRAWN" ? "Withdrawn" : "Closed";
+  if (o.closed || action?.type === "CLOSED") {
+    pillLabel = action?.type === "CLOSED" && action.reason === "WITHDRAWN" ? "Withdrawn" : "Closed";
     pillTone = "wait";
-    nextTitle = action.type === "CLOSED" && action.reason === "WITHDRAWN" ? "Application withdrawn" : "Application closed";
+    nextTitle = action?.type === "CLOSED" && action.reason === "WITHDRAWN" ? "Application withdrawn" : "Application closed";
     nextSub =
-      action.type === "CLOSED" && action.reason === "WITHDRAWN"
+      action?.type === "CLOSED" && action.reason === "WITHDRAWN"
         ? "You withdrew this application."
         : "This application is closed. Thank you for your interest.";
     bottomLeft = "";
-  } else if (action.type === "TAKE_ASSESSMENT") {
+  } else if (o.stage === "ON_HOLD") {
+    pillLabel = "On hold";
+    pillTone = "wait";
+    nextTitle = "Assessment placed on hold";
+    nextSub =
+      "Your assessment is currently on hold for hiring team review. You cannot retake it unless HR resumes your session.";
+    bottomLeft = "Nothing to do right now. We will notify you once reviewed.";
+    nextHref = null;
+    nextCta = "";
+  } else if (action?.type === "TAKE_ASSESSMENT") {
     pillLabel = `Your turn · Closes ${f.dateTime(action.dueAt)}`;
     pillTone = "primary";
-    nextTitle = action.title || "Complete Round 1 Assessment";
-    nextSub = "Start when you're ready.";
-    chips = ["Online", `Closes ${f.dateTime(action.dueAt)}`];
+    nextTitle = action.title ? `Complete “${action.title}”` : "Complete Round 1 Assessment";
+    nextSub = "Round 1 is an online assessment. Start when you have an uninterrupted block of time.";
+    chips = [`${action.durationMinutes || 45} min once you start`, "Online", `Closes ${f.dateTime(action.dueAt)}`];
     nextHref = `${base}/assessments/${action.inviteId}`;
     nextCta = "Start assessment";
     bottomLeft = "";
   } else if (currentIdx === 3) {
-    pillLabel = "Your turn";
-    pillTone = "primary";
-    nextTitle = "Complete Round 2 Live Task";
-    nextSub = "Round 2. Solve a real problem in the proctored coding workspace.";
+    if (isSlotBooked) {
+      pillLabel = "Booked";
+      pillTone = "ok";
+      nextTitle = "Your live task is booked";
+    } else {
+      pillLabel = "";
+      pillTone = "primary";
+      nextTitle = "Choose a time for your live task";
+    }
+    nextSub = "Round 2. Solve a real engineering problem in the proctored coding workspace.";
     chips = ["60 min", "Proctored", "Live coding"];
     nextHref = `${base}/assessments/round-2?round=2`;
     nextCta = "Open live task";
     bottomLeft = "";
-    afterText = "Next, we'll invite you to a final conversation with the hiring team.";
-  } else if (o.stage === "ASSESSMENT" || action.type === "AWAIT_ASSESSMENT_REVIEW") {
-    if (action.type === "AWAIT_ASSESSMENT_REVIEW") {
+    afterText = "";
+  } else if (o.stage === "ASSESSMENT" || action?.type === "AWAIT_ASSESSMENT_REVIEW") {
+    if (action?.type === "AWAIT_ASSESSMENT_REVIEW") {
       pillLabel = "Under review";
       pillTone = "wait";
       nextTitle = "Assessment submitted";
@@ -134,22 +305,32 @@ export function OverviewPage() {
       nextSub = "AI is finalizing your assessment questions. This usually takes a few seconds.";
       bottomLeft = "Please refresh in a moment if the start button doesn't appear.";
     }
-  } else if (action.type === "BOOK_INTERVIEW" || action.type === "ATTEND_INTERVIEW" || currentIdx === 4) {
-    pillLabel = action.type === "ATTEND_INTERVIEW" ? "Booked" : "Your turn";
-    pillTone = action.type === "ATTEND_INTERVIEW" ? "ok" : "primary";
-    nextTitle = action.type === "ATTEND_INTERVIEW" ? "Your interview is booked" : "Choose a time for your interview";
-    nextSub =
-      action.type === "ATTEND_INTERVIEW"
-        ? `Scheduled for ${f.dateTime(action.startsAt)}. Join 5 minutes early and check your camera and mic.`
-        : "Round 3. A conversation with the hiring team about your experience, the role and your questions.";
-    chips = ["60 min", "Video call"];
-    nextHref = `${base}/interviews`;
-    nextCta = action.type === "ATTEND_INTERVIEW" ? "Join interview" : "Book interview slot";
+  } else if (action?.type === "BOOK_INTERVIEW" || action?.type === "ATTEND_INTERVIEW" || currentIdx === 4) {
+    if (isSlotBooked) {
+      pillLabel = "Booked";
+      pillTone = "ok";
+      nextTitle = "Your interview is booked";
+    } else {
+      pillLabel = "";
+      pillTone = "primary";
+      nextTitle = "Choose a time for your interview";
+    }
+    nextSub = "Round 3. A conversation with the hiring team about your experience, the role and your questions.";
+    chips = ["60 min", "Video call", `with ${tenant.name || "Hiring Team"}`];
+    const rId = action?.type === "BOOK_INTERVIEW" || action?.type === "ATTEND_INTERVIEW" ? action.roundId : "round-3";
+    nextHref = `${base}/interviews/${rId}`;
+    nextCta = "Join interview";
     bottomLeft = "";
-    afterText = "If you pass, we'll send your formal offer letter.";
-  } else if (action.type === "RESPOND_TO_OFFER" || currentIdx === 5) {
-    const isAccepted = st === "SELECTED";
-    if (isAccepted) {
+  } else if (action?.type === "RESPOND_TO_OFFER" || currentIdx === 5) {
+    const offerDeclined = offer.data?.status === "DECLINED";
+    const offerAccepted = offer.data?.status === "ACCEPTED";
+    if (offerDeclined) {
+      pillLabel = "Closed";
+      pillTone = "wait";
+      nextTitle = "You declined the offer";
+      nextSub = "Thank you for your time. We've let the hiring team know.";
+      bottomLeft = "";
+    } else if (offerAccepted) {
       pillLabel = "Accepted";
       pillTone = "ok";
       nextTitle = "Welcome aboard";
@@ -158,75 +339,148 @@ export function OverviewPage() {
       nextHref = `${base}/onboarding`;
       nextCta = "Go to onboarding";
     } else {
-      pillLabel = "Your turn";
+      pillLabel = "";
       pillTone = "primary";
       nextTitle = "Your offer letter has been sent to your email";
-      nextSub = "Open the email or review your offer here. Once you accept, you'll move on to onboarding.";
-      nextHref = `${base}/offer`;
-      nextCta = "Review offer letter";
+      nextSub = "Open the email and accept your offer there. Once you accept, you'll move on to onboarding.";
       bottomLeft = "";
-      afterText = "Once you accept, you'll upload a few documents for onboarding.";
+      if (action?.type === "RESPOND_TO_OFFER") {
+        nextHref = `${base}/offer`;
+        nextCta = "Review offer letter";
+      }
     }
-  } else if (action.type === "COMPLETE_ONBOARDING" || currentIdx === 6) {
-    const pendingCount = action.type === "COMPLETE_ONBOARDING" ? action.pending : 0;
+  } else if (action?.type === "COMPLETE_ONBOARDING" || currentIdx === 6) {
+    const pendingCount = action?.type === "COMPLETE_ONBOARDING" ? action.pending : 0;
     pillLabel = pendingCount === 0 ? "All required documents verified" : "Your turn · Upload what's missing";
     pillTone = pendingCount === 0 ? "ok" : "primary";
     nextTitle = "Upload your documents";
     nextSub = "We check each one and show the result here. Education certificates are optional.";
     nextHref = `${base}/onboarding`;
-    nextCta = pendingCount === 0 ? "See first-day details" : "Open onboarding";
+    nextCta = "See first-day details";
     bottomLeft = "";
-  } else if (action.type === "READY_TO_START" || currentIdx === 7) {
+  } else if (action?.type === "READY_TO_START" || currentIdx === 7) {
     pillLabel = "You're all set";
     pillTone = "ok";
     nextTitle = "Everything is ready for your first day";
-    nextSub = "Your onboarding documents and joining details are confirmed.";
+    nextSub = "Everything is ready for your first day.";
     nextHref = `${base}/onboarding`;
-    nextCta = "View onboarding details";
+    nextCta = "";
     bottomLeft = "";
   } else {
-    afterText = "We'll contact you if there is an update.";
+    afterText = "";
   }
 
   const onboardingDocs = onboarding.data?.tasks || [];
   const docRows =
     onboardingDocs.length > 0
       ? onboardingDocs.map((d) => ({
-          id: d.id,
-          title: d.title,
-          desc: d.description || "Required verification document",
-          optional: !d.required,
-          status: String(d.status),
-        }))
+        id: d.id,
+        title: d.title,
+        desc: d.description || "Required verification document",
+        optional: !d.required,
+        status: String(d.status),
+        canUpload: true,
+      }))
       : V19_DEFAULT_DOCS.map((d) => ({
-          id: d.key,
-          title: d.title,
-          desc: d.desc,
-          optional: d.optional,
-          status: "PENDING",
-        }));
+        id: d.key,
+        title: d.title,
+        desc: d.desc,
+        optional: d.optional,
+        status: "PENDING",
+        canUpload: false,
+      }));
   const reqDocs = docRows.filter((d) => !d.optional);
   const verifiedDocsCount = reqDocs.filter((d) => d.status === "VERIFIED" || d.status === "APPROVED").length;
 
+  const selectedDayObj = selectedDayIdx !== null ? slotDays[selectedDayIdx] ?? null : null;
+  const selectedSlotObj =
+    selectedDayObj && selectedSlotId ? selectedDayObj.slots.find((s) => s.id === selectedSlotId) ?? null : null;
+
+  const handleConfirmSlot = async () => {
+    if (!selectedSlotObj) return;
+    try {
+      await bookSlot.mutateAsync(selectedSlotObj.id);
+      setLocalBookedSlot({
+        id: selectedSlotObj.id,
+        startsAt: selectedSlotObj.startsAt,
+        endsAt: selectedSlotObj.endsAt,
+      });
+      setChangingSlot(false);
+      showToast("Slot booked.");
+    } catch {
+      showToast("Could not confirm slot. Please try again.");
+    }
+  };
+
+  const handleFileChosen = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    const taskId = pendingUploadTaskIdRef.current;
+    pendingUploadTaskIdRef.current = null;
+    if (!file || !taskId) return;
+    if (!/\.(pdf|jpe?g|png)$/i.test(file.name)) {
+      showToast("Choose a PDF, JPG or PNG file.");
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      showToast("That file is over 5 MB. Choose a smaller one.");
+      return;
+    }
+    try {
+      await uploadDoc.mutateAsync({ taskId, file });
+      showToast(`Uploaded ${file.name}`);
+    } catch {
+      showToast("Upload failed. Please try again.");
+    }
+  };
+
+  const bookedStartDate = bookedStartIso ? new Date(bookedStartIso) : null;
+  const bookedEndDate = bookedEndIso ? new Date(bookedEndIso) : null;
+
   return (
-    <div className="space-y-5">
-      {/* Role */}
-      <section
-        className="flex flex-wrap items-center justify-between gap-5 rounded-2xl border border-line bg-white px-6 py-5 shadow-xs"
-      >
+    <div ref={rootRef} className="space-y-5 pb-10">
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept=".pdf,.jpg,.jpeg,.png"
+        className="hidden"
+        onChange={(e) => void handleFileChosen(e)}
+      />
+
+      {toastMsg && (
+        <div
+          role="status"
+          className="fixed left-1/2 top-[84px] z-40 w-max max-w-[92%] -translate-x-1/2 rounded-full bg-[#0f1b3d] px-5 py-3 text-[14px] font-semibold text-white shadow-[0_12px_30px_rgba(15,27,61,0.25)]"
+        >
+          {toastMsg}
+        </div>
+      )}
+
+      {/* v19 Role Hero */}
+      <section className="v19-role" data-v19-rise="0">
         <div className="min-w-0">
-          <p className="mb-1 text-[13.5px] font-bold text-[#146592]">
-            {firstName ? `Hi ${firstName}` : "Application"}
+          <p className="hi" data-v19-words>
+            <WordText text={firstName ? `Hi ${firstName}, here’s where you stand` : "Here’s where you stand"} />
           </p>
-          <h1 className="font-display text-[24px] font-extrabold leading-tight tracking-tight text-[#0f1b3d] sm:text-[28px]">
-            {o.job.title}
+          <h1 data-v19-words>
+            <WordText text={o.job.title} />
           </h1>
-          <p className="mt-1 text-[14px] text-[#5d6985]">
-            {tenant.name || "Talentra AI"}
-            {o.job.location ? ` · ${o.job.location}` : ""}
+          <p className="sub">
+            {[
+              o.job.location || tenant.name || "Talentra AI",
+              o.submittedAt ? `Applied ${f.date(o.submittedAt)}` : "",
+              o.reference ? `Reference ${o.reference}` : "",
+            ]
+              .filter(Boolean)
+              .join(" · ")}
           </p>
         </div>
 
+        <div className="v19-today">
+          <small>{todayWeekday}</small>
+          <strong>{todayDate}</strong>
+          <span>● Today</span>
+        </div>
       </section>
 
       {/* Mobile Step Toggle + Full-Width 8-Step Application Rail */}
@@ -235,7 +489,8 @@ export function OverviewPage() {
           <button
             type="button"
             onClick={() => setRailOpen((v) => !v)}
-            className="flex w-full items-center justify-between rounded-[14px] border border-[#e3e8ef] bg-white px-4 py-3 text-[14px] font-semibold text-[#0f1b3d] md:hidden"
+            data-v19-rise="80"
+            className="flex w-full items-center justify-between rounded-[14px] border border-[#e3e8ef] bg-white px-4 py-3.5 text-[14px] font-semibold text-[#0f1b3d] md:hidden"
           >
             <span>
               Step {currentIdx + 1} of {STAGE_STEPS.length}:{" "}
@@ -244,45 +499,30 @@ export function OverviewPage() {
             <span className="text-xs text-[#1a77a7]">{railOpen ? "Hide" : "Show"}</span>
           </button>
 
-          <nav
-            aria-label="Application progress"
-            className={`rounded-[24px] border border-[#e3e8ef] bg-white px-4 py-5 shadow-xs ${railOpen ? "mt-2 block" : "hidden md:block"}`}
-          >
-            <ol className="grid grid-cols-1 gap-3 md:grid-cols-8 md:gap-0">
+          <nav aria-label="Your steps" className={`v19-rail ${railOpen ? "mt-2 block" : "hidden md:block"}`}>
+            <ol>
               {STAGE_STEPS.map((step, idx) => {
                 const isDone = idx < currentIdx;
                 const isHere = idx === currentIdx;
                 return (
-                  <li key={step.key} className="relative flex items-center gap-3 md:block md:px-1 md:text-center">
-                    {idx < STAGE_STEPS.length - 1 && (
-                      <span
-                        aria-hidden
-                        className={`hidden md:block absolute left-1/2 top-[19px] h-[3px] w-full ${
-                          isDone ? "bg-[#bfe8d8]" : "bg-[#e3e8ef]"
-                        }`}
-                      />
-                    )}
-                    <span
-                      className={`relative z-10 grid h-[38px] w-[38px] shrink-0 place-items-center rounded-full border-2 text-[12px] font-bold md:mx-auto md:mb-2 ${
-                        isDone
-                          ? "border-[#bfe8d8] bg-[#e6f7f1] text-[#0f7a55]"
-                          : isHere
-                            ? "border-[#1a77a7] bg-[#1a77a7] text-white shadow-[0_0_0_4px_#d3e8f2]"
-                            : "border-[#d3dae5] bg-white text-[#8b95ad]"
-                      }`}
-                    >
-                      {isDone ? <Check size={15} /> : idx + 1}
+                  <li
+                    key={step.key}
+                    className={`v19-stp ${isDone ? "done" : isHere ? "here" : ""}`}
+                    aria-current={isHere ? "step" : undefined}
+                  >
+                    <span className="v19-dot" data-v19-step-dot>
+                      {isDone ? "✓" : idx + 1}
                     </span>
-                    <div className="min-w-0">
-                      <b className={`block text-[13px] leading-tight ${isDone || isHere ? "text-[#0f1b3d]" : "text-[#5d6985]"}`}>
-                        {step.label}
-                      </b>
-                      <small
-                        className={`block text-[11.5px] ${
-                          isDone ? "text-[#0f7a55]" : isHere ? "font-semibold text-[#146592]" : "text-[#8b95ad]"
-                        }`}
-                      >
-                        {isDone ? "Done" : isHere ? "You are here" : step.sub}
+                    <div>
+                      <b>{step.label}</b>
+                      <small>
+                        {isHere
+                          ? "You are here"
+                          : isDone
+                            ? idx === 0 && appliedDateShort
+                              ? `Done · ${appliedDateShort}`
+                              : "Done"
+                            : step.sub}
                       </small>
                     </div>
                   </li>
@@ -294,43 +534,38 @@ export function OverviewPage() {
       )}
 
       {/* Single Full-Width Workspace Card (v19) */}
-      <section className="overflow-hidden rounded-[26px] border border-[#e3e8ef] bg-white shadow-[0_24px_60px_rgba(15,27,61,0.08)]">
-        <div className="border-b border-line px-6 py-6 sm:px-8">
+      <section className="v19-card" data-v19-rise="160">
+        <div className="v19-hd">
           {pillLabel && (
-            <span
-              className={`inline-flex items-center gap-2 rounded-full px-3 py-1 text-[13px] font-semibold ${
-                pillTone === "ok"
-                  ? "bg-[#e6f7f1] text-[#0f7a55]"
-                  : pillTone === "wait"
-                    ? "bg-[#f1f4f8] text-[#5d6985]"
-                    : "bg-[#eaf4f9] text-[#146592]"
-              }`}
-            >
-              <i className="h-2 w-2 rounded-full bg-current" />
+            <span className={`v19-pill ${pillTone === "ok" ? "ok" : pillTone === "wait" ? "wait" : ""}`}>
+              <i />
               {pillLabel}
             </span>
           )}
-          <h2 className="mt-3.5 max-w-[24ch] font-display text-[24px] font-extrabold leading-tight text-[#0f1b3d] sm:text-[28px]">
-            {nextTitle}
-          </h2>
-          <p className="mt-1.5 max-w-[60ch] text-[15px] text-[#5d6985]">{nextSub}</p>
+          <h2>{nextTitle}</h2>
+          <p className="v19-lead">{nextSub}</p>
           {chips.length > 0 && (
-            <div className="mt-3.5 flex flex-wrap gap-2">
+            <div className="v19-chips">
               {chips.map((c) => (
-                <span
-                  key={c}
-                  className="rounded-full border border-[#e3e8ef] bg-white px-3 py-1 text-[13.5px] font-medium text-[#1d2a4a]"
-                >
+                <span key={c} className="v19-chip">
                   {c}
                 </span>
               ))}
             </div>
           )}
+          {V19_STAGE_ICON_PATHS[currentIdx] && (
+            <span className="v19-ico" aria-hidden="true">
+              <svg viewBox="0 0 24 24">
+                <path d={V19_STAGE_ICON_PATHS[currentIdx]} />
+              </svg>
+            </span>
+          )}
         </div>
 
         {/* Stage-specific Body */}
-        <div className="px-6 py-6 sm:px-8">
-          {currentIdx === 1 && !o.closed && (
+        <div className="v19-bd">
+          {/* Stage 1: In Review */}
+          {currentIdx === 1 && !o.closed && o.stage !== "ON_HOLD" && (
             <div className="grid grid-cols-1 overflow-hidden rounded-[20px] border border-[#e3e8ef] bg-gradient-to-r from-white to-[#eaf4f9] sm:grid-cols-2">
               <div className="flex items-center gap-3.5 px-5 py-5">
                 <span className="grid h-[42px] w-[42px] shrink-0 place-items-center rounded-[14px] bg-[#eaf4f9] text-[#1a77a7]">
@@ -355,15 +590,100 @@ export function OverviewPage() {
             </div>
           )}
 
-          {currentIdx === 2 && action.type !== "AWAIT_ASSESSMENT_REVIEW" && !o.closed && (
+          {/* Stage 2: Assessment */}
+          {currentIdx === 2 && action?.type !== "AWAIT_ASSESSMENT_REVIEW" && !o.closed && o.stage !== "ON_HOLD" && (
             <div>
               <h3 className="font-display text-[15px] font-bold text-[#0f1b3d]">Before you start</h3>
               <p className="mt-1.5 text-[14px] text-[#5d6985]">
-                The timer starts when you begin and cannot be paused.
+                Use a laptop with a steady connection. The timer starts when you press Start and can&apos;t be paused.
               </p>
             </div>
           )}
 
+          {/* Stage 3 & 4: Slot Picker / Booked Summary */}
+          {(currentIdx === 3 || currentIdx === 4) && !o.closed && (
+            <div>
+              {isSlotBooked && bookedStartDate ? (
+                <div>
+                  <div className="v19-big">
+                    <div className="dt">
+                      <small>{bookedStartDate.toLocaleDateString("en-GB", { weekday: "short" })}</small>
+                      <strong>{bookedStartDate.toLocaleDateString("en-GB", { day: "2-digit" })}</strong>
+                      <small>{bookedStartDate.toLocaleDateString("en-GB", { month: "short" })}</small>
+                    </div>
+                    <div>
+                      <b>
+                        {bookedStartDate.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }).toLowerCase()}
+                        {bookedEndDate
+                          ? ` to ${bookedEndDate.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }).toLowerCase()}`
+                          : ""}{" "}
+                        IST
+                      </b>
+                      <span>With {tenant.name || "Hiring Team"}, on video</span>
+                    </div>
+                  </div>
+                  <p className="mt-4 text-[14px] text-[#5d6985]">
+                    <b className="text-[#0f1b3d]">Join 5 minutes early.</b> Check your camera and mic in the lobby.
+                    {currentIdx === 4 ? " Bring questions about the team and the work." : ""}
+                  </p>
+                </div>
+              ) : slotDays.length > 0 ? (
+                <div className="space-y-4">
+                  <div>
+                    <h3 className="mb-2.5 text-[15px] font-bold text-[#0f1b3d]">Pick a day</h3>
+                    <div className="v19-days">
+                      {slotDays.map((d, idx) => (
+                        <button
+                          key={`${d.dayName}-${d.dayNum}`}
+                          type="button"
+                          className="v19-day"
+                          aria-pressed={selectedDayIdx === idx}
+                          onClick={() => {
+                            setSelectedDayIdx(idx);
+                            setSelectedSlotId(null);
+                          }}
+                        >
+                          <small>{d.dayName}</small>
+                          <strong>{d.dayNum}</strong>
+                          <small>{d.monthName}</small>
+                          <em>{d.slots.length} times</em>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  {selectedDayObj && (
+                    <div>
+                      <h3 className="mb-2.5 text-[15px] font-bold text-[#0f1b3d]">
+                        Pick a time <span className="font-medium text-[#5d6985]">· IST</span>
+                      </h3>
+                      <div className="v19-times">
+                        {selectedDayObj.slots.map((sl) => (
+                          <button
+                            key={sl.id}
+                            type="button"
+                            className="v19-time"
+                            aria-pressed={selectedSlotId === sl.id}
+                            onClick={() => setSelectedSlotId(sl.id)}
+                          >
+                            {sl.startLabel}
+                            <small>to {sl.endLabel}</small>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <p className="text-[14px] text-[#5d6985]">
+                  {currentIdx === 3
+                    ? "Open your Round 2 workspace when you are ready to begin."
+                    : "Available interview slots will appear here as soon as the hiring team publishes them."}
+                </p>
+              )}
+            </div>
+          )}
+
+          {/* Stage 6: Onboarding Documents */}
           {currentIdx === 6 && !o.closed && (
             <div>
               <div className="mb-3.5 h-1.5 overflow-hidden rounded-full bg-[#e3e8ef]">
@@ -388,17 +708,30 @@ export function OverviewPage() {
                         </b>
                         <span className="block text-[13.5px] text-[#5d6985]">{d.desc}</span>
                       </div>
-                      <span
-                        className={`shrink-0 rounded-full px-2.5 py-1 text-[12.5px] font-semibold ${
-                          isOk
+                      {!isOk && !isChecking && d.canUpload ? (
+                        <button
+                          type="button"
+                          className="v19-btn g s"
+                          disabled={uploadDoc.isPending}
+                          onClick={() => {
+                            pendingUploadTaskIdRef.current = d.id;
+                            fileInputRef.current?.click();
+                          }}
+                        >
+                          Upload
+                        </button>
+                      ) : (
+                        <span
+                          className={`shrink-0 rounded-full px-2.5 py-1 text-[12.5px] font-semibold ${isOk
                             ? "bg-[#e6f7f1] text-[#0f7a55]"
                             : isChecking
                               ? "bg-[#eaf4f9] text-[#146592]"
                               : "bg-[#f1f4f8] text-[#5d6985]"
-                        }`}
-                      >
-                        {isOk ? "Verified" : isChecking ? "Checking" : "Pending"}
-                      </span>
+                            }`}
+                        >
+                          {isOk ? "Verified" : isChecking ? "Checking" : "Pending"}
+                        </span>
+                      )}
                     </li>
                   );
                 })}
@@ -406,18 +739,21 @@ export function OverviewPage() {
             </div>
           )}
 
+          {/* Stage 7: First Day */}
           {currentIdx === 7 && !o.closed && (
             <div className="grid grid-cols-1 overflow-hidden rounded-[20px] border border-[#e3e8ef] bg-gradient-to-r from-white to-[#eaf4f9] md:grid-cols-4">
-              <div className="flex items-center gap-3 px-4 py-5">
+              <div className="flex items-center gap-3 px-5 py-5">
                 <span className="grid h-[42px] w-[42px] shrink-0 place-items-center rounded-[14px] bg-[#eaf4f9] text-[#1a77a7]">
                   <Calendar size={19} />
                 </span>
                 <div>
                   <span className="block text-[13px] text-[#5d6985]">Start</span>
-                  <b className="block text-[14px] font-semibold text-[#0f1b3d]">Confirmed</b>
+                  <b className="block text-[14px] font-semibold text-[#0f1b3d]">
+                    {action?.type === "READY_TO_START" && action.startDate ? f.dateTime(action.startDate) : "Confirmed"}
+                  </b>
                 </div>
               </div>
-              <div className="flex items-center gap-3 border-t border-[#e3e8ef] px-4 py-5 md:border-l md:border-t-0">
+              <div className="flex items-center gap-3 border-t border-[#e3e8ef] px-5 py-5 md:border-l md:border-t-0">
                 <span className="grid h-[42px] w-[42px] shrink-0 place-items-center rounded-[14px] bg-[#eaf4f9] text-[#1a77a7]">
                   <Pin size={19} />
                 </span>
@@ -428,7 +764,7 @@ export function OverviewPage() {
                   </b>
                 </div>
               </div>
-              <div className="flex items-center gap-3 border-t border-[#e3e8ef] px-4 py-5 md:border-l md:border-t-0">
+              <div className="flex items-center gap-3 border-t border-[#e3e8ef] px-5 py-5 md:border-l md:border-t-0">
                 <span className="grid h-[42px] w-[42px] shrink-0 place-items-center rounded-[14px] bg-[#eaf4f9] text-[#1a77a7]">
                   <User size={19} />
                 </span>
@@ -437,7 +773,7 @@ export function OverviewPage() {
                   <b className="block text-[14px] font-semibold text-[#0f1b3d]">Reception &amp; HR Team</b>
                 </div>
               </div>
-              <div className="flex items-center gap-3 border-t border-[#e3e8ef] px-4 py-5 md:border-l md:border-t-0">
+              <div className="flex items-center gap-3 border-t border-[#e3e8ef] px-5 py-5 md:border-l md:border-t-0">
                 <span className="grid h-[42px] w-[42px] shrink-0 place-items-center rounded-[14px] bg-[#eaf4f9] text-[#1a77a7]">
                   <Shield size={19} />
                 </span>
@@ -457,21 +793,126 @@ export function OverviewPage() {
         </div>
 
         {/* Bottom Action Bar */}
-        {(bottomLeft || nextHref) && (
-          <div className="flex flex-wrap items-center justify-between gap-4 border-t border-[#e3e8ef] bg-[#fbfcfd] px-6 py-4 sm:px-8">
-            <div className="text-[14.5px] text-[#5d6985]">{bottomLeft}</div>
-            <div className="ml-auto flex items-center gap-2.5">
-              {nextHref && (
-                <Link
-                  to={nextHref}
-                  className="inline-flex min-h-[46px] items-center justify-center rounded-full bg-gradient-to-r from-[#1a77a7] to-[#146592] px-6 py-2.5 text-[14.5px] font-semibold text-white no-underline shadow-[0_6px_16px_rgba(26,119,167,0.28)] transition hover:-translate-y-0.5"
+        <div className="v19-ab">
+          {(currentIdx === 3 || currentIdx === 4) && !isSlotBooked && slotDays.length > 0 ? (
+            <>
+              <div className="l">
+                {selectedDayObj && selectedSlotObj ? (
+                  <b>
+                    {selectedDayObj.dayName} {selectedDayObj.dayNum} {selectedDayObj.monthName} ·{" "}
+                    {selectedSlotObj.startLabel} to {selectedSlotObj.endLabel}
+                  </b>
+                ) : (
+                  ""
+                )}
+              </div>
+              <div className="r">
+                {changingSlot && (
+                  <button type="button" className="v19-lnk q" onClick={() => setChangingSlot(false)}>
+                    Keep current time
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="v19-btn p"
+                  disabled={!selectedSlotObj || bookSlot.isPending}
+                  onClick={() => void handleConfirmSlot()}
                 >
-                  {nextCta}
-                </Link>
-              )}
-            </div>
-          </div>
-        )}
+                  {bookSlot.isPending ? "Confirming..." : "Confirm booking"}
+                </button>
+              </div>
+            </>
+          ) : (currentIdx === 3 || currentIdx === 4) && isSlotBooked ? (
+            <>
+              <div className="l" />
+              <div className="r">
+                <button
+                  type="button"
+                  className={currentIdx === 4 ? "v19-lnk q" : "v19-lnk q"}
+                  onClick={() => setChangingSlot(true)}
+                >
+                  <Clock size={16} />
+                  Change time
+                </button>
+                <button
+                  type="button"
+                  className="v19-btn g"
+                  onClick={() => {
+                    downloadIcs(
+                      currentIdx === 3 ? "Talentra AI — Live Task" : "Talentra AI — Interview",
+                      bookedStartIso || undefined,
+                      bookedEndIso || undefined,
+                      "Video call",
+                    );
+                    showToast("Added to your calendar.");
+                  }}
+                >
+                  <Calendar size={16} />
+                  Add to calendar
+                </button>
+                {nextHref && (
+                  <button type="button" className="v19-btn p" onClick={() => navigate(nextHref!)}>
+                    <Video size={16} />
+                    {nextCta}
+                  </button>
+                )}
+              </div>
+            </>
+          ) : currentIdx === 7 ? (
+            <>
+              <div className="l" />
+              <div className="r">
+                <button
+                  type="button"
+                  className="v19-btn g"
+                  onClick={() => {
+                    const qLoc = encodeURIComponent(o.job.location || tenant.name || "Office");
+                    window.open(`https://maps.google.com/?q=${qLoc}`, "_blank", "noopener");
+                  }}
+                >
+                  Get directions
+                </button>
+                <button
+                  type="button"
+                  className="v19-btn p"
+                  onClick={() => {
+                    downloadIcs(
+                      `First Day — ${o.job.title}`,
+                      action?.type === "READY_TO_START" && action.startDate ? action.startDate : undefined,
+                      undefined,
+                      o.job.location || tenant.name || "Office",
+                    );
+                    showToast("Added to your calendar.");
+                  }}
+                >
+                  Add to calendar
+                </button>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="l">{bottomLeft}</div>
+              <div className="r">
+                {currentIdx === 6 && (
+                  <div className="text-[14px] text-[#5d6985] mr-2">
+                    <b className="text-[#0f1b3d]">
+                      {verifiedDocsCount} of {reqDocs.length}
+                    </b>{" "}
+                    required documents verified
+                  </div>
+                )}
+                {nextHref && (
+                  <Link
+                    to={nextHref}
+                    className={`v19-btn p ${currentIdx === 6 && verifiedDocsCount < reqDocs.length ? "opacity-90" : ""}`}
+                  >
+                    {nextCta}
+                  </Link>
+                )}
+              </div>
+            </>
+          )}
+        </div>
       </section>
 
       {canWithdraw && (
@@ -488,7 +929,11 @@ export function OverviewPage() {
             <div className="flex flex-col gap-3 rounded-2xl border border-danger-line bg-danger-soft p-4">
               <p className="text-sm text-danger">{t("overview.withdrawConfirm")}</p>
               <div className="flex flex-wrap gap-2">
-                <Button className="bg-danger text-white hover:brightness-95" loading={withdraw.isPending} onClick={() => withdraw.mutate()}>
+                <Button
+                  className="bg-danger text-white hover:brightness-95"
+                  loading={withdraw.isPending}
+                  onClick={() => withdraw.mutate()}
+                >
                   {t("overview.withdrawYes")}
                 </Button>
                 <Button variant="ghost" onClick={() => setConfirming(false)}>

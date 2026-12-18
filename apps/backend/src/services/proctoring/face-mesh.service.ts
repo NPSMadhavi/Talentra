@@ -265,7 +265,7 @@ export function computeFacialMetrics(
   let st: SmoothingState | undefined;
   if (attemptId !== "default") {
     st = smoothingStates.get(attemptId);
-    const alpha = 0.72;
+    const alpha = 0.55;
     if (!st || now - st.lastUpdatedAt > 4000) {
       st = {
         yaw: rawYaw,

@@ -109,29 +109,27 @@ export function GazeCalibrationModal({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[9999] h-screen w-screen bg-[#091210] text-white select-none overflow-hidden"
+      className="fixed inset-0 z-[9999] h-screen w-screen text-[#1d2a4a] select-none overflow-hidden"
       style={{
+        background: "radial-gradient(circle at 50% 50%, #ffffff, #eaf4f9)",
         backgroundImage:
-          "linear-gradient(to right, rgba(255,255,255,0.03) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.03) 1px, transparent 1px)",
-        backgroundSize: "48px 48px",
+          "linear-gradient(#e3e8ef 1px, transparent 1px), linear-gradient(90deg, #e3e8ef 1px, transparent 1px), radial-gradient(circle at 50% 50%, #ffffff, #eaf4f9)",
+        backgroundSize: "48px 48px, 48px 48px, 100% 100%",
       }}
     >
-      {/* Top Pill */}
-      <div className="absolute top-5 left-1/2 z-20 -translate-x-1/2 flex items-center gap-3 rounded-full border border-white/15 bg-[#101c19]/95 px-4 py-1.5 shadow-2xl">
-        <span className="flex items-center gap-1.5 text-xs font-semibold text-emerald-300">
-          <span className="h-2 w-2 rounded-full bg-emerald-400" />
-          Gaze test
-        </span>
-        <div className="flex items-center gap-1">
+      {/* Top Pill (v19 .lcbar) */}
+      <div className="absolute top-4 left-1/2 z-20 -translate-x-1/2 flex items-center gap-3.5 rounded-full border border-[#e3e8ef] bg-white pl-4 pr-1.5 py-1.5 shadow-[0_6px_20px_rgba(15,27,61,0.08)] whitespace-nowrap">
+        <b className="text-[14px] font-bold text-[#0f1b3d]">Look check</b>
+        <div className="flex items-center gap-1.5">
           {Array.from({ length: total }).map((_, idx) => (
             <span
               key={idx}
-              className={`h-1.5 rounded-full transition-all ${
+              className={`h-1.5 w-[22px] rounded transition-all ${
                 idx + 1 < step
-                  ? "w-3 bg-emerald-400"
+                  ? "bg-[#0f7a55]"
                   : idx + 1 === step && started
-                  ? "w-3 bg-white"
-                  : "w-1.5 bg-white/25"
+                  ? "bg-[#1a77a7]"
+                  : "bg-[#d3dae5]"
               }`}
             />
           ))}
@@ -139,7 +137,7 @@ export function GazeCalibrationModal({
         <button
           type="button"
           onClick={onCancel}
-          className="text-[11px] font-medium text-slate-300 hover:text-white cursor-pointer pl-1"
+          className="rounded-full bg-[#f5f7f9] px-3.5 py-1.5 text-[13px] font-semibold text-[#0f1b3d] hover:bg-[#e3e8ef] cursor-pointer"
         >
           Cancel
         </button>
@@ -147,47 +145,26 @@ export function GazeCalibrationModal({
 
       {!started ? (
         <div className="relative h-full w-full flex items-center justify-center p-4">
-          <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="pointer-events-none absolute inset-0 h-full w-full">
-            <rect
-              x="10"
-              y="14"
-              width="80"
-              height="68"
-              fill="none"
-              stroke="rgba(52, 211, 153, 0.14)"
-              strokeWidth="0.15"
-              strokeDasharray="0.8 0.8"
-            />
-            <line
-              x1="50"
-              y1="50"
-              x2="7"
-              y2="8"
-              stroke="rgba(52, 211, 153, 0.18)"
-              strokeWidth="0.15"
-              strokeDasharray="0.8 0.8"
-            />
-          </svg>
-          <div className="relative z-10 w-full max-w-sm rounded-2xl border border-white/10 bg-[#121e1b] p-6 text-center shadow-2xl space-y-5">
-            <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-400">
+          <div className="relative z-10 w-full max-w-sm rounded-[22px] border border-[#e3e8ef] bg-white p-6 text-center shadow-[0_24px_60px_rgba(15,27,61,0.1)] space-y-5">
+            <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl bg-[#eaf4f9] border border-[#d3e8f2] text-[#1a77a7] text-lg">
               👁
             </div>
             <div className="space-y-1.5">
-              <h3 className="text-lg font-bold text-white">Follow the dot</h3>
-              <p className="text-xs text-slate-400 leading-relaxed">
-                Keep your head still and move only your eyes. When the ring fills, click the dot.
+              <h3 className="font-display text-lg font-bold text-[#0f1b3d]">Follow the dot</h3>
+              <p className="text-[13.5px] text-[#5d6985] leading-relaxed">
+                Keep your head still and move only your eyes. Look at each dot, then click it.
               </p>
             </div>
 
             {/* 5-point path diagram */}
-            <div className="relative h-28 rounded-xl border border-white/10 bg-[#0b1412] p-3">
+            <div className="relative h-28 rounded-xl border border-[#e3e8ef] bg-[#f5f7f9] p-3">
               <svg viewBox="0 0 200 90" className="w-full h-full">
                 <polyline
                   points="100,45 20,15 180,15 180,75 20,75"
                   fill="none"
-                  stroke="rgba(52, 211, 153, 0.35)"
-                  strokeWidth="1.5"
-                  strokeDasharray="4 4"
+                  stroke="#8b95ad"
+                  strokeWidth="1.8"
+                  strokeDasharray="5 5"
                 />
                 {[
                   { x: 100, y: 45, n: 1 },
@@ -197,14 +174,14 @@ export function GazeCalibrationModal({
                   { x: 20, y: 75, n: 5 },
                 ].map((pt) => (
                   <g key={pt.n}>
-                    <circle cx={pt.x} cy={pt.y} r="7" fill="#34d399" />
+                    <circle cx={pt.x} cy={pt.y} r="8" fill="#1a77a7" />
                     <text
                       x={pt.x}
                       y={pt.y + 3}
                       textAnchor="middle"
-                      fontSize="8"
+                      fontSize="8.5"
                       fontWeight="bold"
-                      fill="#06281e"
+                      fill="#ffffff"
                     >
                       {pt.n}
                     </text>
@@ -214,28 +191,29 @@ export function GazeCalibrationModal({
             </div>
 
             <div className="space-y-2">
-              <div className="text-[11px] text-slate-400">⏱ About 15 seconds</div>
+              <div className="text-[12px] text-[#5d6985]">About 15 seconds</div>
               <button
                 type="button"
                 onClick={enterFullscreen}
-                className="w-full rounded-xl bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-bold py-2.5 text-sm transition-colors cursor-pointer"
+                className="w-full rounded-full bg-gradient-to-r from-[#1a77a7] to-[#146592] hover:opacity-95 text-white font-semibold py-2.5 text-sm shadow-[0_6px_16px_rgba(26,119,167,0.28)] transition-opacity cursor-pointer"
               >
-                Begin
+                Begin look check
               </button>
-              <div className="text-[11px] text-slate-500">or press Space</div>
+              <div className="text-[11.5px] text-[#8b95ad]">or press Space</div>
             </div>
           </div>
         </div>
       ) : (
         <>
           {error && (
-            <div className="absolute top-16 left-1/2 z-20 -translate-x-1/2 rounded-xl border border-rose-500/40 bg-rose-950/90 px-4 py-2 text-xs text-rose-200">
+            <div className="absolute top-16 left-1/2 z-20 -translate-x-1/2 rounded-xl border border-[#c2362f] bg-[#fdeeed] px-4 py-2 text-xs font-medium text-[#0f1b3d]">
               {error}
             </div>
           )}
 
           {/* Path lines connecting calibration dots */}
           <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="absolute inset-0 w-full h-full pointer-events-none">
+            <path d="M10 14H90V82H10Z" fill="none" stroke="#d3dae5" strokeWidth="0.25" strokeDasharray="1 1.4" />
             {CALIBRATION_PATH.slice(0, -1).map((from, idx) => {
               const to = CALIBRATION_PATH[idx + 1]!;
               const isCompletedSegment = idx < activeIdx - 1 || (idx === activeIdx - 1 && !isTraveling);
@@ -247,9 +225,8 @@ export function GazeCalibrationModal({
                     y1={from.y}
                     x2={to.x}
                     y2={to.y}
-                    stroke={isCompletedSegment ? "rgba(52, 211, 153, 0.78)" : "rgba(52, 211, 153, 0.2)"}
-                    strokeWidth={isCompletedSegment ? "0.2" : "0.14"}
-                    strokeDasharray={isCompletedSegment ? undefined : "0.6 0.6"}
+                    stroke={isCompletedSegment ? "#1b9ab8" : "transparent"}
+                    strokeWidth="0.4"
                     strokeLinecap="round"
                   />
                   {isActiveTransition && travelerX !== null && travelerY !== null && (
@@ -258,8 +235,8 @@ export function GazeCalibrationModal({
                       y1={from.y}
                       x2={travelerX}
                       y2={travelerY}
-                      stroke="rgba(52, 211, 153, 0.9)"
-                      strokeWidth="0.24"
+                      stroke="#1b9ab8"
+                      strokeWidth="0.4"
                       strokeLinecap="round"
                     />
                   )}
@@ -268,13 +245,13 @@ export function GazeCalibrationModal({
             })}
           </svg>
 
-          {/* Smoothly gliding orb along the path until it touches the next dot */}
+          {/* Smoothly gliding orb along the path */}
           {isTraveling && travelerX !== null && travelerY !== null && (
             <span
               style={{ left: `${travelerX}%`, top: `${travelerY}%` }}
-              className="pointer-events-none absolute z-20 -translate-x-1/2 -translate-y-1/2 flex h-7 w-7 items-center justify-center rounded-full bg-emerald-400/25 ring-2 ring-emerald-400/70 shadow-[0_0_20px_rgba(52,211,153,0.75)]"
+              className="pointer-events-none absolute z-20 -translate-x-1/2 -translate-y-1/2 flex h-7 w-7 items-center justify-center rounded-full bg-[#1b9ab8]/20 ring-2 ring-[#1b9ab8] shadow-[0_0_20px_rgba(27,154,184,0.45)]"
             >
-              <span className="h-3 w-3 rounded-full bg-emerald-300" />
+              <span className="h-3 w-3 rounded-full bg-[#1a77a7]" />
             </span>
           )}
 
@@ -285,7 +262,7 @@ export function GazeCalibrationModal({
                 <span
                   key={pt.key}
                   style={{ left: `${pt.x}%`, top: `${pt.y}%` }}
-                  className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 flex h-5 w-5 items-center justify-center rounded-full bg-emerald-400 text-[10px] font-bold text-slate-950 shadow transition-transform duration-300"
+                  className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 flex h-7 w-7 items-center justify-center rounded-full bg-[#1b9ab8] text-[13px] font-bold text-white shadow"
                 >
                   ✓
                 </span>
@@ -296,7 +273,7 @@ export function GazeCalibrationModal({
                 <span
                   key={pt.key}
                   style={{ left: `${pt.x}%`, top: `${pt.y}%` }}
-                  className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 h-3 w-3 rounded-full border border-white/30 bg-transparent"
+                  className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 h-3.5 w-3.5 rounded-full border-2 border-[#d3dae5] bg-white"
                 />
               );
             }
@@ -312,26 +289,33 @@ export function GazeCalibrationModal({
                 }`}
               >
                 <span
-                  className={`relative flex h-12 w-12 items-center justify-center rounded-full border-2 border-emerald-400 transition-transform ${
-                    sampling ? "bg-emerald-500/30 scale-110 animate-pulse" : "bg-emerald-500/15 group-hover:scale-110"
+                  className={`relative flex h-14 w-14 items-center justify-center rounded-full border-4 transition-transform ${
+                    sampling
+                      ? "border-[#1a77a7] bg-[#eaf4f9] scale-110 animate-pulse"
+                      : "border-[#d3e8f2] bg-[#eaf4f9] group-hover:scale-110"
                   }`}
                 >
-                  <span className="h-3.5 w-3.5 rounded-full bg-emerald-400" />
+                  <span className="h-5 w-5 rounded-full bg-[#1a77a7] shadow-[0_0_0_7px_rgba(27,154,184,0.18)]" />
                 </span>
-                <span className="absolute top-full mt-1.5 left-1/2 -translate-x-1/2 rounded-full bg-[#1b332c] border border-emerald-500/40 px-3 py-0.5 text-[11px] font-semibold text-emerald-200 shadow whitespace-nowrap">
-                  {isTraveling ? "Follow..." : sampling ? `Keep looking... ${remainingSec}s` : "Click"}
+                <span className="absolute top-full mt-2 left-1/2 -translate-x-1/2 rounded-full border border-[#d3e8f2] bg-white px-3 py-0.5 text-[12.5px] font-semibold text-[#146592] shadow-xs whitespace-nowrap">
+                  {isTraveling ? "Follow the dot" : sampling ? `Keep looking… ${remainingSec}s` : "Click"}
                 </span>
               </button>
             );
           })}
 
-          {/* Bottom-center Live Camera Preview */}
-          <div className="absolute bottom-5 left-1/2 z-20 -translate-x-1/2 flex flex-col items-center gap-1.5">
-            <div className="overflow-hidden rounded-xl border border-white/20 bg-black shadow-2xl w-36 aspect-video relative">
+          {/* Bottom-center Live Camera Preview (.lccam) */}
+          <div className="absolute bottom-14 left-1/2 z-20 -translate-x-1/2 flex flex-col items-center gap-1.5">
+            <div className="overflow-hidden rounded-[10px] border-2 border-white bg-[#0f1b3d] shadow-[0_6px_18px_rgba(15,27,61,0.2)] w-[132px] aspect-[4/3] relative">
               <video ref={videoRef} autoPlay muted playsInline className="h-full w-full object-cover scale-x-[-1]" />
+              <span className="absolute left-1.5 top-1.5 rounded-full bg-[#0f1b3d]/80 px-2 py-0.5 text-[10px] font-semibold text-white">
+                Live
+              </span>
             </div>
-            <span className="text-[11px] text-slate-400">Keep your face in view</span>
           </div>
+          <p className="absolute inset-x-0 bottom-5 text-center text-[14px] text-[#5d6985]">
+            Keep your head still. Click each dot when ready.
+          </p>
         </>
       )}
     </div>,

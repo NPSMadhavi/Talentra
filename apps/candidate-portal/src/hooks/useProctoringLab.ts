@@ -38,14 +38,31 @@ export interface UseProctoringLabOptions {
   ) => void;
 }
 
-async function captureJpegFromStream(stream: MediaStream, videoEl?: HTMLVideoElement | null): Promise<Blob | null> {
+async function captureJpegFromStream(
+  stream: MediaStream,
+  videoRef?: { current: HTMLVideoElement | null },
+): Promise<Blob | null> {
   const track = stream.getVideoTracks()[0];
   if (!track || track.readyState !== "live") return null;
 
+  let targetVideo = videoRef?.current ?? null;
   let tempVideo: HTMLVideoElement | null = null;
-  let targetVideo = videoEl ?? null;
 
-  if (!targetVideo || targetVideo.readyState < 2) {
+  if (videoRef) {
+    if (!targetVideo) {
+      targetVideo = document.createElement("video");
+      targetVideo.muted = true;
+      targetVideo.playsInline = true;
+      videoRef.current = targetVideo;
+    }
+    if (targetVideo.srcObject !== stream) {
+      targetVideo.srcObject = stream;
+      await targetVideo.play().catch(() => undefined);
+    }
+    if (targetVideo.readyState < 2) {
+      await new Promise((r) => setTimeout(r, 120));
+    }
+  } else {
     tempVideo = document.createElement("video");
     tempVideo.muted = true;
     tempVideo.playsInline = true;
@@ -190,7 +207,7 @@ export function useProctoringLab({ roundLabel, candidateName, onViolation }: Use
           setBaselineError("Proctoring-Lab AI service is offline.");
           return false;
         }
-        const blob = await captureJpegFromStream(stream, hiddenVideoRef.current);
+        const blob = await captureJpegFromStream(stream, hiddenVideoRef);
         if (!blob) {
           setBaselineError("Could not capture camera frame for baseline check.");
           return false;
@@ -248,39 +265,64 @@ export function useProctoringLab({ roundLabel, candidateName, onViolation }: Use
       setCalibrationProgress(0);
       setCalibrationRemainingSec(4);
 
-      const TOTAL_DURATION_MS = 4000; // 4 seconds per gaze target (3-5s window)
-      const SAMPLE_COUNT = 5;
-      const STEP_MS = TOTAL_DURATION_MS / SAMPLE_COUNT;
+      const TOTAL_DURATION_MS = 4000; // Exact 4-second wall-clock window per gaze target
+      const SAMPLE_COUNT = 4;
+      const SAMPLE_INTERVAL_MS = 1000; // Capture at 0s, 1s, 2s, 3s concurrently with timer
       let acceptedCount = 0;
       let lastErrText = "";
+      const startedAt = Date.now();
+      const pendingUploads: Promise<void>[] = [];
+
+      const progressTimer = window.setInterval(() => {
+        const elapsed = Date.now() - startedAt;
+        const pct = Math.min(99, Math.round((elapsed / TOTAL_DURATION_MS) * 100));
+        const rem = Math.max(1, Math.ceil((TOTAL_DURATION_MS - elapsed) / 1000));
+        setCalibrationProgress(pct);
+        setCalibrationRemainingSec(rem);
+      }, 80);
 
       try {
         for (let s = 0; s < SAMPLE_COUNT; s++) {
-          const remainingMs = TOTAL_DURATION_MS - s * STEP_MS;
-          setCalibrationRemainingSec(Math.max(1, Math.ceil(remainingMs / 1000)));
-          setCalibrationProgress(Math.round((s / SAMPLE_COUNT) * 100));
+          const targetTime = startedAt + s * SAMPLE_INTERVAL_MS;
+          const waitMs = targetTime - Date.now();
+          if (waitMs > 0) {
+            await new Promise((r) => setTimeout(r, waitMs));
+          }
 
-          const blob = await captureJpegFromStream(stream, hiddenVideoRef.current);
-          if (blob) {
+          const uploadTask = (async () => {
+            const blob = await captureJpegFromStream(stream, hiddenVideoRef);
+            if (!blob) return;
             const res = await fetch(`/proctor-lab/sessions/${id}/calibrate-sample?target=${target}`, {
               method: "POST",
               credentials: "include",
               headers: { "Content-Type": "image/jpeg" },
-              signal: AbortSignal.timeout(15000),
+              signal: AbortSignal.timeout(10000),
               body: blob,
             });
             if (res.ok) {
-              acceptedCount++;
+              const body = await res.json().catch(() => ({}));
+              if (body?.accepted !== false) {
+                acceptedCount++;
+              } else if (body?.reason) {
+                lastErrText = String(body.reason);
+              }
             } else {
               const err = await res.json().catch(() => ({}));
               lastErrText = extractErrorText(err, `Calibration sample failed (${res.status})`);
             }
-          }
-          if (s < SAMPLE_COUNT - 1) {
-            await new Promise((r) => setTimeout(r, STEP_MS));
-          }
+          })().catch(() => undefined);
+
+          pendingUploads.push(uploadTask);
         }
 
+        // Wait for remaining slice of the 4s window and let in-flight uploads finish
+        const remainingWindowMs = startedAt + TOTAL_DURATION_MS - Date.now();
+        if (remainingWindowMs > 0) {
+          await new Promise((r) => setTimeout(r, remainingWindowMs));
+        }
+        await Promise.allSettled(pendingUploads);
+
+        window.clearInterval(progressTimer);
         setCalibrationProgress(100);
         setCalibrationRemainingSec(0);
 
@@ -307,6 +349,7 @@ export function useProctoringLab({ roundLabel, candidateName, onViolation }: Use
           setTelemetry((t) => ({ ...t, gazeStatus: "Calibrated (5-pt / 4s)", headPoseStatus: "Aligned" }));
         }
       } finally {
+        window.clearInterval(progressTimer);
         setCalibrationSampling(false);
         setCalibrationProgress(0);
         setCalibrationRemainingSec(0);
@@ -377,7 +420,7 @@ export function useProctoringLab({ roundLabel, candidateName, onViolation }: Use
         if (inFlight || !sessionIdRef.current) return;
         inFlight = true;
         try {
-          const blob = await captureJpegFromStream(stream, hiddenVideoRef.current);
+          const blob = await captureJpegFromStream(stream, hiddenVideoRef);
           if (blob) {
             await fetch(`/proctor-lab/sessions/${sessionIdRef.current}/frame`, {
               method: "POST",

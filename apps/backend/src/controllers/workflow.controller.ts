@@ -1593,6 +1593,11 @@ export const holdRound1Assessment = ah(async (req, res) => {
     },
   });
 
+  await prisma.assessmentInvite.updateMany({
+    where: { applicationId: app.id, roundNumber: 1, status: { in: ["INVITED", "IN_PROGRESS"] } },
+    data: { hrReviewStatus: "ON_HOLD" },
+  });
+
   await internalEvent(app.id, "on_hold", { reason: String(holdReason), proctoringReports }, app.userId);
   res.json({ ok: true, application: updated });
 });

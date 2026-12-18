@@ -4521,7 +4521,13 @@ export function AdminDashboard() {
                                               </div>
                                               <div className="text-right shrink-0">
                                                 <span className="block text-[10px] font-mono text-ink-muted">
-                                                  {log.timestamp ? new Date(log.timestamp).toLocaleTimeString() : ""}
+                                                  {(() => {
+                                                    const raw = log.createdAt ?? log.at ?? log.timestamp;
+                                                    if (!raw) return "";
+                                                    const d = new Date(raw);
+                                                    if (!Number.isNaN(d.getTime())) return d.toLocaleTimeString();
+                                                    return typeof raw === "string" && raw !== "Invalid Date" ? raw : "";
+                                                  })()}
                                                 </span>
                                               </div>
                                             </div>

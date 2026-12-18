@@ -558,13 +558,14 @@ async function runFairScheduler() {
         const imgW = decodedImg.width || 640;
         const imgH = decodedImg.height || 480;
 
-        // 1. Run Remote GPU Face Detect/Verify AND RF-DETR Small Object/Person Detection in parallel
+        // 1. Run Remote GPU Face Detect/Verify, RF-DETR Object/Person Detection, and Frame Integrity in parallel
         const tObjStart = performance.now();
-        const [result, objAttempt] = await Promise.all([
+        const [result, objAttempt, integrity] = await Promise.all([
           processLiveCandidateFrame(attemptId, item.buffer, item.baselineEmb),
           runObjectDetection(item.buffer, DEFAULT_OBJECT_DETECTION_POLICY, attemptId)
             .then((res) => ({ res, err: null as string | null, ms: Number((performance.now() - tObjStart).toFixed(2)) }))
             .catch((err: any) => ({ res: null, err: String(err?.message || err), ms: 0 })),
+          checkFrameIntegrity(attemptId, item.buffer, decodedImg),
         ]);
 
         const faceDetectLatencyMs = result.inferenceMs;
@@ -573,10 +574,7 @@ async function runFairScheduler() {
         const rfdetrLatencyMs = objAttempt.ms;
         if (objResult) objectDetectionEvaluations++;
 
-        const effectiveFaceCount =
-          objResult && objResult.personCount > 1 && result.faceCount <= 1
-            ? objResult.personCount
-            : result.faceCount;
+        const effectiveFaceCount = result.faceCount;
 
         console.log(`[AI_INFERENCE_TRACE] model="Remote Face GPU (/api/v1/face/detect)" executed=true frameId=${totalProcessedFrames} timestamp="${new Date(now).toISOString()}" latencyMs=${faceDetectLatencyMs} output="faceCount: ${effectiveFaceCount}" error=null`);
 
@@ -676,7 +674,7 @@ async function runFairScheduler() {
             const meshResult = await runFaceMeshInference(
               decodedImg,
               calibrationOffsets.get(attemptId),
-              22,
+              26,
               result.primaryFace.bbox,
               attemptId,
             );
@@ -730,8 +728,7 @@ async function runFairScheduler() {
           cachedBodyVisibility.set(attemptId, bodyVisibility);
         }
 
-        // 6. Frame integrity check (decoded pixel luminance & variance + MD5 freeze check)
-        const integrity = await checkFrameIntegrity(attemptId, item.buffer, decodedImg);
+        // 6. Frame integrity already computed in parallel above
 
         // 7. Build Confirmed Incident Signals (no raw frame spam!)
         const signals: IncidentSignal[] = [];
@@ -815,7 +812,7 @@ async function runFairScheduler() {
           identityMismatchSince.delete(attemptId);
         }
 
-        if (gaze.status === "ACTIVE" && gaze.isDeviated && (gaze.sustainedDurationMs ?? 0) >= 450) {
+        if (gaze.status === "ACTIVE" && gaze.isDeviated && (gaze.sustainedDurationMs ?? 0) >= 1500) {
           signals.push({
             incidentKey: "GAZE_DEVIATION",
             type: "GAZE_DEVIATION",
@@ -826,7 +823,7 @@ async function runFairScheduler() {
           });
         }
 
-        if (headPose.availability === "ACTIVE" && headPose.isDeviated && (headPose.sustainedDurationMs ?? 0) >= 700) {
+        if (headPose.availability === "ACTIVE" && headPose.isDeviated && (headPose.sustainedDurationMs ?? 0) >= 1500) {
           signals.push({
             incidentKey: "HEAD_POSE_DEVIATION",
             type: "HEAD_POSE_DEVIATION",

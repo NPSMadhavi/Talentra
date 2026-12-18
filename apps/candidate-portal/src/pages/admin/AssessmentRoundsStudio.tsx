@@ -2346,7 +2346,7 @@ SESSION DETAILS:
                 title="Delete"
               >
                 <Trash size={12} />
-                Remove round
+                Remove
               </button>
             )}
             <Button
@@ -2355,7 +2355,7 @@ SESSION DETAILS:
               onClick={handleSaveAllRounds}
               className="text-xs font-bold"
             >
-              Save round
+              Save
             </Button>
           </footer>
         </section>
@@ -2385,7 +2385,7 @@ SESSION DETAILS:
               }}
               className="rounded-lg bg-red-600 px-3 py-2 text-xs font-semibold text-white hover:bg-red-700"
             >
-              Remove round
+              Remove
             </button>
           </div>
         </Modal>

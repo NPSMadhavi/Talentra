@@ -86,7 +86,12 @@ export const listAssessments = ah(async (req, res) => {
 });
 
 export const getAssessment = ah(async (req, res) => {
-  res.json(inviteDto(await ownedInvite(req, req.params.id!, true)));
+  const invite = await ownedInvite(req, req.params.id!, true);
+  const appRecord = await prisma.application.findUnique({ where: { id: invite.applicationId }, select: { stage: true } });
+  if (appRecord?.stage === "ON_HOLD" || appRecord?.stage === "REJECTED") {
+    throw new HttpError(403, "assessment_on_hold");
+  }
+  res.json(inviteDto(invite));
 });
 
 export const startAttempt = ah(async (req, res) => {
@@ -110,7 +115,7 @@ export const startAttempt = ah(async (req, res) => {
     const claimed = await tx.assessmentInvite.updateMany({ where: { id: invite.id, status: "INVITED" }, data: { status: "IN_PROGRESS" } });
     if (claimed.count !== 1) throw conflict("assessment_already_started");
     await tx.application.updateMany({
-      where: { id: invite.applicationId, stage: { in: ["SUBMITTED", "IN_REVIEW", "SHORTLISTED", "ON_HOLD"] } },
+      where: { id: invite.applicationId, stage: { in: ["SUBMITTED", "IN_REVIEW", "SHORTLISTED"] } },
       data: { stage: "ASSESSMENT", holdReason: null },
     });
     return tx.assessmentAttempt.create({

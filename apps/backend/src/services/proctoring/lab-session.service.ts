@@ -435,9 +435,10 @@ export async function handleCalibrationSample(
   }
 
   const list = calibrationSamples.get(sessionId) || [];
-  const filtered = list.filter((s) => s.target !== target);
-  filtered.push(sample);
-  calibrationSamples.set(sessionId, filtered);
+  const otherTargets = list.filter((s) => s.target !== target);
+  const sameTarget = list.filter((s) => s.target === target).slice(-4);
+  const updated = [...otherTargets, ...sameTarget, sample];
+  calibrationSamples.set(sessionId, updated);
 
   return sample;
 }

@@ -16,6 +16,7 @@ import { Avatar } from "@/components/ui/misc";
 import { sendEmailNotification } from "@/lib/emailService";
 import { useFormat } from "@/lib/format";
 import { ApiError } from "@/lib/api";
+import { V19InterviewRoom } from "./V19InterviewRoom";
 
 const JOIN_EARLY_MINUTES = 5;
 
@@ -611,6 +612,19 @@ export function InterviewPage() {
         <PageLoader />
         <p className="text-sm font-medium text-ink-muted">Redirecting to Technical Assessment...</p>
       </div>
+    );
+  }
+
+  if (isRound3) {
+    return (
+      <V19InterviewRoom
+        tenantSlug={tenant.slug}
+        appId={appId}
+        roundId={roundId}
+        roundTitle={q.data?.title || "Round 3 · Interview"}
+        interviewerName={tenant.name || "Hiring Team"}
+        canJoinLiveKit={Boolean(q.data?.scheduledStart && q.data?.joinOpensAt && new Date(q.data.joinOpensAt).getTime() <= Date.now())}
+      />
     );
   }
 

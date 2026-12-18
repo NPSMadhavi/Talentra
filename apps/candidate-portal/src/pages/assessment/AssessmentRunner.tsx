@@ -84,6 +84,7 @@ export function AssessmentRunner({
   const [saving, setSaving] = useState(false);
   const [reviewMode, setReviewMode] = useState(false);
   const [flaggedIds, setFlaggedIds] = useState<string[]>([]);
+  const [visitedIds, setVisitedIds] = useState<string[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
@@ -892,48 +893,95 @@ export function AssessmentRunner({
                   </legend>
                   {q.options.map((opt, idx) => {
                     const chosen = Array.isArray(value) && value.includes(idx);
+                    const letter = String.fromCharCode(65 + idx);
                     return (
                       <label
                         key={idx}
                         className={clsx(
-                          "flex min-h-[52px] cursor-pointer items-center gap-3 rounded-xl border px-4 text-[15px] transition-all",
-                          chosen ? "border-brand bg-brand-soft ring-1 ring-brand" : "border-line-2 hover:bg-canvas"
+                          "flex min-h-[58px] cursor-pointer items-center gap-3.5 rounded-[18px] border-[1.5px] px-4 py-3 text-[15px] transition-all hover:-translate-y-0.5 hover:border-[#1a77a7]",
+                          chosen
+                            ? "border-[#1a77a7] bg-[#eaf4f9] shadow-[0_0_0_3px_#d3e8f2]"
+                            : "border-[#d3dae5] bg-white"
                         )}
                       >
                         <input
                           type={q.type === "SINGLE_CHOICE" ? "radio" : "checkbox"}
                           name={q.id}
-                          className="h-4 w-4 accent-[rgb(var(--brand))]"
+                          className="sr-only"
                           checked={chosen}
                           onChange={() => {
                             const cur = Array.isArray(value) ? value : [];
                             set(q.id, q.type === "SINGLE_CHOICE" ? [idx] : chosen ? cur.filter((x) => x !== idx) : [...cur, idx]);
                           }}
                         />
-                        <span className="leading-snug">{opt}</span>
+                        <span
+                          className={clsx(
+                            "grid h-[34px] w-[34px] shrink-0 place-items-center rounded-[12px] text-[13px] font-extrabold",
+                            chosen ? "bg-[#1a77a7] text-white" : "bg-[#eaf4f9] text-[#146592]",
+                          )}
+                        >
+                          {letter}
+                        </span>
+                        <span className="font-medium leading-snug text-[#0f1b3d]">{opt}</span>
                       </label>
                     );
                   })}
                 </fieldset>
               )}
 
-              <div className="flex flex-wrap justify-between gap-3 border-t border-line-soft pt-5">
-                <Button variant="ghost" disabled={i === 0} onClick={() => setI(i - 1)}>
-                  {t("assessment.prev")}
-                </Button>
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line-soft pt-5">
                 <div className="flex items-center gap-2">
+                  <Button
+                    variant="ghost"
+                    disabled={i === 0}
+                    onClick={() => {
+                      if (q.id) setVisitedIds((prev) => (prev.includes(q.id) ? prev : [...prev, q.id]));
+                      setI(i - 1);
+                    }}
+                  >
+                    {t("assessment.prev")}
+                  </Button>
+                  <button
+                    type="button"
+                    onClick={() => set(q.id, q.type === "TEXT" ? "" : [])}
+                    className="text-xs font-semibold text-[#5d6985] underline underline-offset-4 hover:text-[#0f1b3d] px-2 py-1 cursor-pointer"
+                  >
+                    Clear response
+                  </button>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    variant="ghost"
+                    onClick={() => {
+                      if (q.id) setVisitedIds((prev) => (prev.includes(q.id) ? prev : [...prev, q.id]));
+                      if (flaggedIds.includes(q.id)) {
+                        setFlaggedIds((prev) => prev.filter((id) => id !== q.id));
+                      } else {
+                        setFlaggedIds((prev) => [...prev, q.id]);
+                        if (i < attempt.questions.length - 1) setI(i + 1);
+                        else setReviewMode(true);
+                      }
+                    }}
+                  >
+                    {flaggedIds.includes(q.id) ? "Unmark" : "Mark for review & next"}
+                  </Button>
                   {i < attempt.questions.length - 1 ? (
-                    <>
-                      <Button variant="ghost" onClick={() => setReviewMode(true)}>
-                        Review Answers
-                      </Button>
-                      <Button onClick={() => setI(i + 1)}>
-                        {t("assessment.next")}
-                      </Button>
-                    </>
+                    <Button
+                      onClick={() => {
+                        if (q.id) setVisitedIds((prev) => (prev.includes(q.id) ? prev : [...prev, q.id]));
+                        setI(i + 1);
+                      }}
+                    >
+                      Save &amp; next
+                    </Button>
                   ) : (
-                    <Button onClick={() => setReviewMode(true)}>
-                      Review Answers &amp; Submit
+                    <Button
+                      onClick={() => {
+                        if (q.id) setVisitedIds((prev) => (prev.includes(q.id) ? prev : [...prev, q.id]));
+                        setReviewMode(true);
+                      }}
+                    >
+                      Save &amp; preview
                     </Button>
                   )}
                 </div>
@@ -944,155 +992,111 @@ export function AssessmentRunner({
 
         {/* Sidebar: Navigation + Talentra Assess AI Real-Time Telemetry */}
         <aside className="flex flex-[1_1_280px] flex-col gap-4">
-          <nav className="card flex flex-col gap-3" aria-label={t("assessment.questionNav")}>
+          {/* Camera & screen card (v19 .camc) */}
+          <section className="card flex flex-col gap-3 p-3.5 rounded-[20px]">
             <div className="flex items-center justify-between">
-              <span className="label-caps">{t("assessment.questionNav")}</span>
-              <span className="text-xs text-ink-muted">
-                {attempt.questions.length - unanswered} / {attempt.questions.length} Answered
+              <span className="flex items-center gap-2 font-bold text-[13.5px] text-[#0f1b3d]">
+                <span className="h-2.5 w-2.5 rounded-full bg-[#1b9ab8]" />
+                <span>Camera &amp; screen</span>
+              </span>
+              <span className="rounded-full bg-[#eaf4f9] text-[#146592] text-[12px] font-bold px-2.5 py-0.5">
+                {proctor.checks.screen === "ok" ? "Shared" : "Active"}
               </span>
             </div>
-            <div className="grid grid-cols-5 gap-2">
+
+            <div className="relative aspect-[4/3] w-full overflow-hidden rounded-[12px] bg-[#0f1b3d]">
+              <video ref={camPreviewRef} autoPlay muted playsInline className="h-full w-full object-cover scale-x-[-1]" />
+              {!proctor.camera && (
+                <div className="absolute inset-0 flex items-center justify-center text-[11px] text-slate-300">
+                  Camera feed initializing...
+                </div>
+              )}
+              <span className="absolute left-2.5 top-2.5 inline-flex items-center gap-1.5 rounded-full bg-[#0f1b3d]/85 px-2.5 py-0.5 text-[11px] font-semibold text-white">
+                <span className="h-1.5 w-1.5 rounded-full bg-[#ff6b63]" />
+                Live
+              </span>
+            </div>
+          </section>
+
+          <nav className="card flex flex-col gap-3 rounded-[22px]" aria-label={t("assessment.questionNav")}>
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-bold text-sm text-[#0f1b3d]">Your questions</span>
+              <span className="text-xs text-[#5d6985]">
+                <b className="text-[#0f1b3d]">{attempt.questions.length - unanswered} of {attempt.questions.length}</b> answered
+              </span>
+            </div>
+            <div className="h-1.5 rounded-full bg-[#e3e8ef] overflow-hidden">
+              <div
+                className="h-full bg-[#0f7a55] transition-all duration-300"
+                style={{ width: `${attempt.questions.length > 0 ? Math.round(((attempt.questions.length - unanswered) / attempt.questions.length) * 100) : 0}%` }}
+              />
+            </div>
+            <div className="grid grid-cols-5 gap-2 pt-1">
               {attempt.questions.map((x, idx) => {
                 const a = answers[x.id];
                 const done = a !== undefined && (Array.isArray(a) ? a.length > 0 : a !== "");
                 const isFlagged = flaggedIds.includes(x.id);
+                const isCurrent = !reviewMode && idx === i;
+                const isVisited = visitedIds.includes(x.id);
+                const statusCls = isFlagged
+                  ? done
+                    ? "am"
+                    : "m"
+                  : done
+                    ? "a"
+                    : isVisited && !isCurrent
+                      ? "s"
+                      : "";
                 return (
                   <button
                     key={x.id}
                     type="button"
                     onClick={() => {
+                      const curId = attempt.questions[i]?.id;
+                      if (curId) setVisitedIds((prev) => (prev.includes(curId) ? prev : [...prev, curId]));
                       setI(idx);
                       setReviewMode(false);
                     }}
-                    aria-current={!reviewMode && idx === i ? "step" : undefined}
-                    className={clsx(
-                      "h-10 rounded-lg text-sm font-semibold transition-all",
-                      !reviewMode && idx === i
-                        ? "bg-ink text-white shadow-xs"
-                        : done
-                          ? "bg-ok-soft text-ok-ink"
-                          : "bg-line-soft text-ink-3 hover:bg-line",
-                      isFlagged && "ring-2 ring-[#007EA7]",
-                    )}
+                    aria-current={isCurrent ? "step" : undefined}
+                    className={clsx("v19-qd", statusCls, isCurrent && "cur")}
                   >
                     {idx + 1}
                   </button>
                 );
               })}
             </div>
+            {(() => {
+              let aCnt = 0;
+              let sCnt = 0;
+              let mCnt = 0;
+              let amCnt = 0;
+              attempt.questions.forEach((x, idx) => {
+                const a = answers[x.id];
+                const done = a !== undefined && (Array.isArray(a) ? a.length > 0 : a !== "");
+                const isFlagged = flaggedIds.includes(x.id);
+                const isCurrent = !reviewMode && idx === i;
+                if (isFlagged && done) amCnt++;
+                else if (isFlagged) mCnt++;
+                else if (done) aCnt++;
+                else if (visitedIds.includes(x.id) && !isCurrent) sCnt++;
+              });
+              return (
+                <ul className="grid grid-cols-2 gap-2 border-t border-[#e3e8ef] pt-3 text-[12px] text-[#5d6985]">
+                  <li className="flex items-center gap-2"><span className="v19-qd a !w-7 !h-7 !text-[11px]">{aCnt}</span>Answered</li>
+                  <li className="flex items-center gap-2"><span className="v19-qd s !w-7 !h-7 !text-[11px]">{sCnt}</span>Skipped</li>
+                  <li className="flex items-center gap-2"><span className="v19-qd m !w-7 !h-7 !text-[11px]">{mCnt}</span>Marked</li>
+                  <li className="flex items-center gap-2"><span className="v19-qd am !w-7 !h-7 !text-[11px]">{amCnt}</span>Answered &amp; marked</li>
+                </ul>
+              );
+            })()}
             <Button
               variant="primary"
               onClick={() => setReviewMode(true)}
               className="w-full text-xs font-bold mt-1"
             >
-              Review &amp; Submit ({attempt.questions.length - unanswered}/{attempt.questions.length})
+              Preview &amp; submit ({attempt.questions.length - unanswered}/{attempt.questions.length})
             </Button>
           </nav>
-
-          {/* Essential Live Camera & Screen Share View */}
-          <section className="card flex flex-col gap-3 p-4">
-            <div className="flex items-center justify-between">
-              <span className="flex items-center gap-1.5 font-bold text-xs text-ink">
-                <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
-                <span>Camera & Screen View</span>
-              </span>
-              <span className="rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold px-2 py-0.5">
-                {proctor.checks.screen === "ok" ? "Screen Shared" : "Screen Active"}
-              </span>
-            </div>
-
-            <div className="relative aspect-video w-full overflow-hidden rounded-xl bg-slate-950 border border-line">
-              <video ref={camPreviewRef} autoPlay muted playsInline className="h-full w-full object-cover" />
-              {!proctor.camera && (
-                <div className="absolute inset-0 flex items-center justify-center text-[11px] text-slate-300">
-                  Camera feed initializing...
-                </div>
-              )}
-            </div>
-
-            <div className="flex items-center justify-between text-[11px] text-ink-muted">
-              <span>Camera: {proctor.camera ? "Active" : "Pending"}</span>
-              <span>Screen Share: {proctor.checks.screen === "ok" ? "Active" : "Checking"}</span>
-            </div>
-          </section>
-
-          {/* Live Proctoring Audit & Logs Panel */}
-          <section className="card flex flex-col gap-2.5 p-4">
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-bold text-xs text-ink">Proctoring Audit &amp; Logs</span>
-              <span
-                className={clsx(
-                  "rounded-full px-2 py-0.5 text-[10px] font-bold",
-                  clientVision.engineStatus === "mediapipe_active"
-                    ? "bg-emerald-100 text-emerald-800"
-                    : clientVision.engineStatus === "fallback_active"
-                    ? "bg-amber-100 text-amber-800"
-                    : "bg-slate-100 text-ink-muted",
-                )}
-              >
-                {clientVision.engineStatus === "mediapipe_active"
-                  ? "Vision AI Active"
-                  : clientVision.engineStatus === "fallback_active"
-                  ? "Fallback Active"
-                  : "Initializing..."}
-              </span>
-            </div>
-
-            <div className="grid grid-cols-3 gap-1.5 text-center text-[11px]">
-              <div className="rounded-lg bg-canvas px-2 py-1.5">
-                <span className="text-[10px] text-ink-muted block">Faces</span>
-                <strong className={clientVision.faceCount === 1 ? "text-emerald-700" : "text-rose-700"}>
-                  {clientVision.faceCount}
-                </strong>
-              </div>
-              <div className="rounded-lg bg-canvas px-2 py-1.5">
-                <span className="text-[10px] text-ink-muted block">People</span>
-                <strong className={clientVision.personCount <= 1 ? "text-ink" : "text-rose-700"}>
-                  {clientVision.personCount}
-                </strong>
-              </div>
-              <div className="rounded-lg bg-canvas px-2 py-1.5">
-                <span className="text-[10px] text-ink-muted block">Alerts</span>
-                <strong className={violationReports.length === 0 ? "text-ink" : "text-rose-700"}>
-                  {violationReports.length}/5
-                </strong>
-              </div>
-            </div>
-
-            {clientVision.detectedObjects.length > 0 && (
-              <div className="text-[10px] text-ink-muted truncate">
-                Objects: <span className="font-mono text-ink">{clientVision.detectedObjects.slice(0, 4).join(", ")}</span>
-              </div>
-            )}
-
-            <div className="max-h-40 overflow-y-auto rounded-xl border border-line bg-slate-950 p-2.5 font-mono text-[10px] space-y-1">
-              {clientVision.logs.length === 0 && violationReports.length === 0 ? (
-                <div className="text-slate-400">Waiting for proctoring telemetry events...</div>
-              ) : (
-                <>
-                  {violationReports.map((rep) => (
-                    <div key={rep.id} className="text-rose-300">
-                      [{rep.timestamp}] ALERT #{rep.incidentNumber}: {rep.description}
-                    </div>
-                  ))}
-                  {clientVision.logs.map((log) => (
-                    <div
-                      key={log.id}
-                      className={
-                        log.level === "error"
-                          ? "text-rose-300"
-                          : log.level === "warn"
-                          ? "text-amber-300"
-                          : "text-emerald-300"
-                      }
-                    >
-                      [{log.time}] {log.message}
-                    </div>
-                  ))}
-                </>
-              )}
-            </div>
-          </section>
         </aside>
       </div>
       <GazeCalibrationModal

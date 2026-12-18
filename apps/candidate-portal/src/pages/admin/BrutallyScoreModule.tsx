@@ -810,14 +810,6 @@ export function BrutallyScoreModule({ jobs, tenant, applications = [] }: Brutall
               <Plus size={14} />
               <span>Add question</span>
             </Button>
-            <Button
-              variant="primary"
-              onClick={handleSaveScreeningQuestions}
-              className="inline-flex h-9 items-center gap-1.5 rounded-xl px-4 text-xs font-bold shadow-xs"
-            >
-              <Check size={14} />
-              <span>Save questions</span>
-            </Button>
           </div>
         </div>
 
@@ -1055,6 +1047,17 @@ export function BrutallyScoreModule({ jobs, tenant, applications = [] }: Brutall
               )}
             </Card>
           ))}
+        </div>
+
+        <div className="flex justify-end pt-2">
+          <Button
+            variant="primary"
+            onClick={handleSaveScreeningQuestions}
+            className="inline-flex h-9 items-center gap-1.5 rounded-xl px-5 text-xs font-bold shadow-xs"
+          >
+            <Check size={14} />
+            <span>Save questions</span>
+          </Button>
         </div>
 
       </section>
