@@ -812,7 +812,7 @@ async function runFairScheduler() {
           identityMismatchSince.delete(attemptId);
         }
 
-        if (gaze.status === "ACTIVE" && gaze.isDeviated && (gaze.sustainedDurationMs ?? 0) >= 1500) {
+        if (gaze.status === "ACTIVE" && gaze.isDeviated && (gaze.sustainedDurationMs ?? 0) >= 3000) {
           signals.push({
             incidentKey: "GAZE_DEVIATION",
             type: "GAZE_DEVIATION",
@@ -823,7 +823,7 @@ async function runFairScheduler() {
           });
         }
 
-        if (headPose.availability === "ACTIVE" && headPose.isDeviated && (headPose.sustainedDurationMs ?? 0) >= 1500) {
+        if (headPose.availability === "ACTIVE" && headPose.isDeviated && (headPose.sustainedDurationMs ?? 0) >= 3000) {
           signals.push({
             incidentKey: "HEAD_POSE_DEVIATION",
             type: "HEAD_POSE_DEVIATION",

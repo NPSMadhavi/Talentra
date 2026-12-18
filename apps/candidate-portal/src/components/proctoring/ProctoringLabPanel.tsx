@@ -6,10 +6,10 @@ import type { CalibrationTarget, LabAiTelemetry } from "@/hooks/useProctoringLab
 
 const CALIBRATION_PATH: Array<{ key: CalibrationTarget; x: number; y: number }> = [
   { key: "CENTER", x: 50, y: 50 },
-  { key: "TOP", x: 10, y: 14 },
-  { key: "RIGHT", x: 90, y: 14 },
-  { key: "BOTTOM", x: 90, y: 82 },
-  { key: "LEFT", x: 10, y: 82 },
+  { key: "TOP", x: 50, y: 4 },
+  { key: "RIGHT", x: 96, y: 50 },
+  { key: "BOTTOM", x: 50, y: 96 },
+  { key: "LEFT", x: 4, y: 50 },
 ];
 
 export function GazeCalibrationModal({
@@ -213,7 +213,7 @@ export function GazeCalibrationModal({
 
           {/* Path lines connecting calibration dots */}
           <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="absolute inset-0 w-full h-full pointer-events-none">
-            <path d="M10 14H90V82H10Z" fill="none" stroke="#d3dae5" strokeWidth="0.25" strokeDasharray="1 1.4" />
+            <path d="M50 4 L96 50 L50 96 L4 50 Z" fill="none" stroke="#d3dae5" strokeWidth="0.25" strokeDasharray="1 1.4" />
             {CALIBRATION_PATH.slice(0, -1).map((from, idx) => {
               const to = CALIBRATION_PATH[idx + 1]!;
               const isCompletedSegment = idx < activeIdx - 1 || (idx === activeIdx - 1 && !isTraveling);

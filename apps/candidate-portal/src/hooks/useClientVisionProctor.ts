@@ -17,7 +17,7 @@ export interface ClientVisionStatus {
   logs: ClientVisionLog[];
 }
 
-const PROHIBITED_LABELS = new Set(["cell phone", "mobile phone", "phone", "smartphone", "telephone", "laptop", "book", "remote", "tablet"]);
+const PROHIBITED_LABELS = new Set(["cell phone", "mobile phone", "phone", "smartphone", "telephone"]);
 const MEDIAPIPE_CDN_ESM = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/+esm";
 const MEDIAPIPE_WASM_ROOT = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm";
 
@@ -133,7 +133,7 @@ export function useClientVisionProctor({
                 "https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite",
             },
             runningMode: "VIDEO",
-            minDetectionConfidence: 0.45,
+            minDetectionConfidence: 0.7,
           }),
           ObjectDetector.createFromOptions(vision, {
             baseOptions: {
@@ -141,7 +141,7 @@ export function useClientVisionProctor({
                 "https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite0/float16/1/efficientdet_lite0.tflite",
             },
             runningMode: "VIDEO",
-            scoreThreshold: 0.35,
+            scoreThreshold: 0.55,
             maxResults: 8,
           }),
         ]);
@@ -240,9 +240,9 @@ export function useClientVisionProctor({
               const label = String(d.label || "").toLowerCase();
               const score = Number(d.confidence || 0);
               labels.push(`${label} (${Math.round(score * 100)}%)`);
-              if (label === "person" && score >= 0.4) {
+              if (label === "person" && score >= 0.68) {
                 personCount++;
-              } else if (isProhibitedLabel(label) && score >= 0.28) {
+              } else if (isProhibitedLabel(label) && score >= 0.62) {
                 prohibitedHits.push({ label, score });
               }
             }
@@ -255,9 +255,9 @@ export function useClientVisionProctor({
               const label = String(cat.categoryName || "").toLowerCase();
               const score = Number(cat.score || 0);
               labels.push(`${label} (${Math.round(score * 100)}%)`);
-              if (label === "person" && score >= 0.38) {
+              if (label === "person" && score >= 0.68) {
                 personCount++;
-              } else if (isProhibitedLabel(label) && score >= 0.32) {
+              } else if (isProhibitedLabel(label) && score >= 0.62) {
                 prohibitedHits.push({ label, score });
               }
             }
@@ -274,9 +274,9 @@ export function useClientVisionProctor({
               const label = String(d.label || "").toLowerCase();
               const score = Number(d.confidence || 0);
               labels.push(`${label} (${Math.round(score * 100)}%)`);
-              if (label === "person" && score >= 0.4) {
+              if (label === "person" && score >= 0.68) {
                 yoloPersons++;
-              } else if (isProhibitedLabel(label) && score >= 0.28) {
+              } else if (isProhibitedLabel(label) && score >= 0.62) {
                 prohibitedHits.push({ label, score });
               }
             }
@@ -302,9 +302,9 @@ export function useClientVisionProctor({
               const label = String(d.label || "").toLowerCase();
               const score = Number(d.confidence || 0);
               labels.push(`${label} (${Math.round(score * 100)}%)`);
-              if (label === "person" && score >= 0.4) {
+              if (label === "person" && score >= 0.68) {
                 yoloPersons++;
-              } else if (isProhibitedLabel(label) && score >= 0.28) {
+              } else if (isProhibitedLabel(label) && score >= 0.62) {
                 prohibitedHits.push({ label, score });
               }
             }
@@ -337,10 +337,10 @@ export function useClientVisionProctor({
           absenceStartMs = null;
         }
 
-        // 2. Multiple Persons Detected
+        // 2. Multiple Persons Detected (require >= 4 consecutive ticks / ~3s to avoid single-frame ghosts)
         if (faceCount > 1 || personCount > 1) {
           multiPersonStreak++;
-          if (multiPersonStreak >= 2 && now - lastMultiPersonMs >= 7000) {
+          if (multiPersonStreak >= 4 && now - lastMultiPersonMs >= 7000) {
             lastMultiPersonMs = now;
             const count = Math.max(faceCount, personCount);
             const msg = `Multiple people detected in camera frame (${count} people).`;
@@ -351,11 +351,11 @@ export function useClientVisionProctor({
           multiPersonStreak = 0;
         }
 
-        // 3. Prohibited Object / Phone Detected
+        // 3. Prohibited Object / Phone Detected (require >= 4 consecutive ticks / ~3s at >= 62% confidence)
         if (prohibitedHits.length > 0) {
           objectStreak++;
           const top = prohibitedHits.sort((a, b) => b.score - a.score)[0]!;
-          if ((objectStreak >= 2 || top.score >= 0.4) && now - lastObjectMs >= 7000) {
+          if (objectStreak >= 4 && now - lastObjectMs >= 7000) {
             lastObjectMs = now;
             const isPhone = top.label.includes("phone") || top.label.includes("mobile");
             const msg = `${isPhone ? "Mobile phone" : `Prohibited object (${top.label})`} detected (${Math.round(top.score * 100)}% confidence).`;

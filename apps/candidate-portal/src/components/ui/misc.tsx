@@ -46,6 +46,18 @@ export function FileDrop({
   const [over, setOver] = useState(false);
   return (
     <div
+      role="button"
+      tabIndex={busy ? -1 : 0}
+      aria-disabled={busy}
+      onClick={() => {
+        if (!busy) input.current?.click();
+      }}
+      onKeyDown={(e) => {
+        if (!busy && (e.key === "Enter" || e.key === " ")) {
+          e.preventDefault();
+          input.current?.click();
+        }
+      }}
       onDragOver={(e) => { e.preventDefault(); setOver(true); }}
       onDragLeave={() => setOver(false)}
       onDrop={(e) => {
@@ -56,13 +68,22 @@ export function FileDrop({
       }}
       className={clsx(
         "flex flex-col items-center gap-2.5 rounded-2xl border-[1.5px] border-dashed px-5 py-8 text-center transition-colors",
+        busy ? "cursor-wait opacity-75" : "cursor-pointer hover:border-brand hover:bg-brand-soft/40",
         over ? "border-brand bg-brand-soft" : "border-[#C9D3E0] bg-[#FAFBFD]",
       )}
     >
       <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-white text-brand shadow-card"><Upload /></span>
       <p className="text-sm text-ink-2">
         {t("apply.resume.drop")}{" "}
-        <button type="button" className="font-semibold text-brand underline-offset-2 hover:underline" onClick={() => input.current?.click()} disabled={busy}>
+        <button
+          type="button"
+          className="font-semibold text-brand underline-offset-2 hover:underline"
+          onClick={(e) => {
+            e.stopPropagation();
+            if (!busy) input.current?.click();
+          }}
+          disabled={busy}
+        >
           {label ?? t("apply.resume.browse")}
         </button>
       </p>

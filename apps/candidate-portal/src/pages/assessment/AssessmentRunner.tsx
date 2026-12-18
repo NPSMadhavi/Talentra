@@ -657,9 +657,26 @@ export function AssessmentRunner({
   }
 
   const q = attempt.questions[i]!;
-  const unanswered = attempt.questions.filter(
-    (x) => answers[x.id] === undefined || (Array.isArray(answers[x.id]) ? (answers[x.id] as number[]).length === 0 : answers[x.id] === "")
-  ).length;
+  const isQuestionAnswered = (question: AttemptDto["questions"][number]) => {
+    const v = answers[question.id];
+    return question.type === "TEXT"
+      ? typeof v === "string" && v.trim().length > 0
+      : Array.isArray(v) && v.length > 0;
+  };
+  const findNextUnansweredIndex = (fromIndex: number): number => {
+    const total = attempt.questions.length;
+    for (let idx = fromIndex + 1; idx < total; idx++) {
+      const candidateQ = attempt.questions[idx];
+      if (candidateQ && !isQuestionAnswered(candidateQ)) return idx;
+    }
+    for (let idx = 0; idx < fromIndex; idx++) {
+      const candidateQ = attempt.questions[idx];
+      if (candidateQ && !isQuestionAnswered(candidateQ)) return idx;
+    }
+    return -1;
+  };
+  const nextUnansweredIdx = findNextUnansweredIndex(i);
+  const unanswered = attempt.questions.filter((x) => !isQuestionAnswered(x)).length;
   const mm = Math.max(0, Math.floor(left / 60));
   const ss = Math.max(0, Math.floor(left % 60));
   const value = answers[q.id];
@@ -965,11 +982,15 @@ export function AssessmentRunner({
                   >
                     {flaggedIds.includes(q.id) ? "Unmark" : "Mark for review & next"}
                   </Button>
-                  {i < attempt.questions.length - 1 ? (
+                  {nextUnansweredIdx !== -1 || i < attempt.questions.length - 1 ? (
                     <Button
                       onClick={() => {
                         if (q.id) setVisitedIds((prev) => (prev.includes(q.id) ? prev : [...prev, q.id]));
-                        setI(i + 1);
+                        if (nextUnansweredIdx !== -1) {
+                          setI(nextUnansweredIdx);
+                        } else {
+                          setI(i + 1);
+                        }
                       }}
                     >
                       Save &amp; next

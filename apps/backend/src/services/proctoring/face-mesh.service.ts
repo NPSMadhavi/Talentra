@@ -323,10 +323,10 @@ export function computeFacialMetrics(
   const irisValid = !eyeClosed && leftEyeWidth > 2 && rightEyeWidth > 2;
   const trackingMode: "IRIS_AND_HEAD_POSE" | "HEAD_POSE_ONLY" = irisValid ? "IRIS_AND_HEAD_POSE" : "HEAD_POSE_ONLY";
 
-  const leftThresh = calibration.leftThresh ?? 0.45;
-  const rightThresh = calibration.rightThresh ?? 0.55;
-  const upThresh = calibration.upThresh ?? 0.38;
-  const downThresh = calibration.downThresh ?? 0.60;
+  const leftThresh = calibration.leftThresh ?? 0.36;
+  const rightThresh = calibration.rightThresh ?? 0.64;
+  const upThresh = calibration.upThresh ?? 0.30;
+  const downThresh = calibration.downThresh ?? 0.70;
 
   let zone: GazeZone = "CENTER";
   if (eyeClosed || Math.abs(yaw) > 65) {

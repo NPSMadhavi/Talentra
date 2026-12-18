@@ -1009,6 +1009,38 @@ export function AssessmentRoundsStudio({ jobs, applications, tenant }: Assessmen
                 : r,
             ),
           );
+        } else {
+          // Persist initial role-specific 70-question bank to DB so candidate & admin stay synced
+          const initialBank = synthesizeQuestionsForRole(selectedJob.title, 70);
+          setAllBankQuestions(initialBank);
+          setSelectedBankIds(initialBank.map((q) => q.id));
+          setSelectionMode(false);
+          setRounds((prev) =>
+            prev.map((r) =>
+              r.type === "TECHNICAL_MCQ"
+                ? { ...r, mcqQuestionCount: 30, mcqQuestions: initialBank }
+                : r,
+            ),
+          );
+          void api(`/t/${tenant.slug}/jobs/${effectiveJobId}/mcq-bank/curate`, {
+            method: "PUT",
+            json: {
+              selectedIds: initialBank.map((q) => q.id),
+              curatedTargetCount: initialBank.length,
+              candidateDrawCount: 30,
+              durationMinutes: 60,
+              confirmed: true,
+              questions: initialBank.map((q) => ({
+                id: q.id,
+                prompt: q.prompt,
+                options: q.options,
+                correctOptionIndex: q.correctOptionIndex,
+                category: q.category || "Technical",
+                points: q.points || 10,
+                selected: true,
+              })),
+            },
+          }).catch(() => undefined);
         }
       })
       .catch(() => undefined)

@@ -412,7 +412,15 @@ export const listApplications = ah(async (req, res) => {
         orderBy: { createdAt: "desc" },
         take: 1,
         include: {
-          attempt: { select: { id: true, startedAt: true, submittedAt: true, autoScore: true, round1Report: true } },
+          template: {
+            include: {
+              questions: {
+                orderBy: { order: "asc" },
+                select: { id: true, order: true, type: true, prompt: true, options: true, correct: true, points: true },
+              },
+            },
+          },
+          attempt: { select: { id: true, startedAt: true, submittedAt: true, autoScore: true, answers: true, round1Report: true } },
         },
       },
     },
@@ -747,7 +755,20 @@ export const getApplication = ah(async (req, res) => {
       events: { orderBy: { createdAt: "desc" } },
       scores: { orderBy: { createdAt: "desc" } },
       overrides: { orderBy: { createdAt: "desc" } },
-      assessmentInvites: { include: { attempt: { select: { id: true, startedAt: true, submittedAt: true, autoScore: true } } } },
+      assessmentInvites: {
+        orderBy: { createdAt: "desc" },
+        include: {
+          template: {
+            include: {
+              questions: {
+                orderBy: { order: "asc" },
+                select: { id: true, order: true, type: true, prompt: true, options: true, correct: true, points: true },
+              },
+            },
+          },
+          attempt: { select: { id: true, startedAt: true, submittedAt: true, autoScore: true, answers: true, round1Report: true } },
+        },
+      },
       interviewRounds: { include: { panelists: true, rescheduleAsks: true } },
       offer: true,
       onboardingTasks: true,

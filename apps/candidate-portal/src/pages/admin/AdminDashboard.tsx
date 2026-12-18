@@ -137,11 +137,23 @@ interface AdminApplicationRecord {
     id: string;
     status: string;
     hrReviewStatus?: string | null;
+    template?: {
+      questions?: Array<{
+        id: string;
+        order?: number;
+        type?: string;
+        prompt: string;
+        options?: string[];
+        correct?: number[];
+        points?: number;
+      }>;
+    } | null;
     attempt?: {
       id: string;
       startedAt?: string | null;
       submittedAt?: string | null;
       autoScore?: number | null;
+      answers?: Record<string, unknown> | null;
       round1Report?: {
         questionReviews?: AssessmentQuestionReview[];
       } | null;
@@ -285,7 +297,46 @@ function mapAdminApplication(application: AdminApplicationRecord): ApplicationIt
     round1Submitted,
     round1Passed,
     round1Score: r1Score,
-    round1QuestionReviews: latestInvite?.attempt?.round1Report?.questionReviews,
+    round1QuestionReviews:
+      Array.isArray(latestInvite?.attempt?.round1Report?.questionReviews) &&
+      latestInvite.attempt.round1Report.questionReviews.length > 0
+        ? latestInvite.attempt.round1Report.questionReviews
+        : Array.isArray(latestInvite?.template?.questions) && latestInvite.template.questions.length > 0
+          ? latestInvite.template.questions.map((q: any, idx: number) => {
+              const rawAns = latestInvite?.attempt?.answers?.[q.id];
+              const opts = Array.isArray(q.options) ? q.options : [];
+              const correctArr = Array.isArray(q.correct) ? q.correct : [];
+              const selectedIdx = Array.isArray(rawAns) && typeof rawAns[0] === "number" ? rawAns[0] : -1;
+              const answered = Array.isArray(rawAns)
+                ? rawAns.length > 0
+                : typeof rawAns === "string" && rawAns.trim().length > 0;
+              const submittedAnswer = Array.isArray(rawAns)
+                ? rawAns.map((i: number) => opts[i] ?? `Option ${i + 1}`).join(", ") || "Not answered"
+                : typeof rawAns === "string" && rawAns.trim()
+                  ? rawAns
+                  : "Not answered";
+              const correctAnswer =
+                correctArr.map((i: number) => opts[i] ?? `Option ${i + 1}`).join(", ") || "—";
+              const isCorrect =
+                answered &&
+                Array.isArray(rawAns) &&
+                rawAns.length === correctArr.length &&
+                rawAns.every((g: number) => correctArr.includes(g));
+              const maxPoints = typeof q.points === "number" ? q.points : 10;
+              return {
+                questionId: q.id,
+                questionNumber: q.order || idx + 1,
+                prompt: q.prompt,
+                type: q.type || "SINGLE_CHOICE",
+                answered,
+                submittedAnswer: selectedIdx >= 0 && opts[selectedIdx] ? opts[selectedIdx] : submittedAnswer,
+                correctAnswer,
+                isCorrect,
+                earnedPoints: isCorrect ? maxPoints : 0,
+                maxPoints,
+              };
+            })
+          : undefined,
     assessmentStatus: latestInvite?.status || (application.stage === "ASSESSMENT" ? "INVITED" : undefined),
     proctoringReports: Array.isArray(sr?.proctoringReports) ? sr.proctoringReports : undefined,
     score,

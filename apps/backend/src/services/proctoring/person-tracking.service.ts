@@ -22,13 +22,13 @@ interface PersonTrackerState {
 
 const attemptStates = new Map<string, PersonTrackerState>();
 
-const CONFIRMATION_MS = 2000; // Require ~2s sustained presence to prevent single-frame false positives
-const FACE_CONFIRMATION_MS = 800; // Faster confirmation only when >1 distinct face is detected
+const CONFIRMATION_MS = 3000; // Require ~3s sustained presence to prevent single-frame false positives
+const FACE_CONFIRMATION_MS = 1800; // Sustained confirmation when >1 distinct face is detected
 const RESOLUTION_GRACE_MS = 2200; // Hysteresis before resolving
 const TRACK_STALE_MS = 1800;
-const MIN_PERSON_CONFIDENCE = 0.55;
-const MIN_PERSON_AREA = 0.02; // Ignore tiny background artifacts (< 2% of frame)
-const MIN_SECONDARY_CONFIDENCE_NO_FACE = 0.65;
+const MIN_PERSON_CONFIDENCE = 0.60;
+const MIN_PERSON_AREA = 0.03; // Ignore tiny background artifacts (< 3% of frame)
+const MIN_SECONDARY_CONFIDENCE_NO_FACE = 0.72;
 
 export function clearPersonTracking(attemptId: string): void {
   attemptStates.delete(attemptId);

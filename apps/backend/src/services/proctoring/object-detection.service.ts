@@ -211,14 +211,13 @@ function updateTracks(
       bestTrack.lastSeenAt = now;
       bestTrack.consecutiveFrames += 1;
       bestTrack.confirmed =
-        bestTrack.consecutiveFrames >= policy.confirmationFramesRequired ||
-        (det.label === "cell phone" && det.confidence >= 0.72);
+        bestTrack.consecutiveFrames >= Math.max(3, policy.confirmationFramesRequired);
       det.trackId = bestTrack.trackId;
       det.consecutiveFrames = bestTrack.consecutiveFrames;
       det.confirmed = bestTrack.confirmed;
     } else {
       const trackId = `obj-${++trackSeq}`;
-      const instantConfirm = det.label === "cell phone" && det.confidence >= 0.72;
+      const instantConfirm = false;
       const newTrack: ObjectTrackData = {
         trackId,
         label: det.label,
@@ -266,8 +265,8 @@ export async function runObjectDetection(
   const prohibitedSet = new Set(policy.prohibitedClasses.map((s) => s.toLowerCase()));
   const permittedSet = new Set(policy.permittedClasses.map((s) => s.toLowerCase()));
 
-  const rawRes = await detectRemoteObjectsRfDetr(jpegBuf, activeModelId, 0.35);
-  const cellPhoneThresh = Math.max(0.45, policy.classConfidenceThresholds["cell phone"] ?? 0.45);
+  const rawRes = await detectRemoteObjectsRfDetr(jpegBuf, activeModelId, 0.50);
+  const cellPhoneThresh = Math.max(0.60, policy.classConfidenceThresholds["cell phone"] ?? 0.60);
 
   const candidateBoxes: DetectedObject[] = [];
   for (const det of rawRes.detections) {

@@ -329,6 +329,21 @@ export async function curateJobMcqBank(
     questions: baseQuestions,
   };
   await persistBankToDb(jobId, updated);
+
+  // Sync any unstarted Round 1 invites for this job so candidates receive the updated curated bank
+  const unstartedInvites = await prisma.assessmentInvite.findMany({
+    where: {
+      roundNumber: 1,
+      status: "INVITED",
+      attempt: null,
+      application: { jobId },
+    },
+    select: { id: true, templateId: true },
+  });
+  for (const inv of unstartedInvites) {
+    await prisma.assessmentQuestion.deleteMany({ where: { templateId: inv.templateId } }).catch(() => undefined);
+  }
+
   return (await loadBankFromDb(jobId)) ?? updated;
 }
 

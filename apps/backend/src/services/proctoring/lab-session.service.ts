@@ -499,15 +499,15 @@ export async function finalizeCalibration(sessionId: string): Promise<Calibratio
   const upSample = aggregateTarget("TOP");
   const downSample = aggregateTarget("BOTTOM");
 
-  const leftDelta = leftSample?.hRatio != null ? Math.abs(centerH - leftSample.hRatio) : 0.10;
-  const rightDelta = rightSample?.hRatio != null ? Math.abs(rightSample.hRatio - centerH) : 0.10;
-  const upDelta = upSample?.vRatio != null ? Math.abs(centerV - upSample.vRatio) : 0.16;
-  const downDelta = downSample?.vRatio != null ? Math.abs(downSample.vRatio - centerV) : 0.15;
+  const leftDelta = leftSample?.hRatio != null ? Math.abs(centerH - leftSample.hRatio) : 0.14;
+  const rightDelta = rightSample?.hRatio != null ? Math.abs(rightSample.hRatio - centerH) : 0.14;
+  const upDelta = upSample?.vRatio != null ? Math.abs(centerV - upSample.vRatio) : 0.18;
+  const downDelta = downSample?.vRatio != null ? Math.abs(downSample.vRatio - centerV) : 0.18;
 
-  const leftThresh = Number(clamp(0.5 - Math.max(0.04, leftDelta * 0.55), 0.36, 0.46).toFixed(3));
-  const rightThresh = Number(clamp(0.5 + Math.max(0.04, rightDelta * 0.55), 0.54, 0.64).toFixed(3));
-  const upThresh = Number(clamp(0.5 - Math.max(0.08, upDelta * 0.55), 0.28, 0.42).toFixed(3));
-  const downThresh = Number(clamp(0.5 + Math.max(0.08, downDelta * 0.55), 0.58, 0.72).toFixed(3));
+  const leftThresh = Number(clamp(0.5 - Math.max(0.08, leftDelta * 0.80), 0.28, 0.42).toFixed(3));
+  const rightThresh = Number(clamp(0.5 + Math.max(0.08, rightDelta * 0.80), 0.58, 0.72).toFixed(3));
+  const upThresh = Number(clamp(0.5 - Math.max(0.10, upDelta * 0.80), 0.22, 0.40).toFixed(3));
+  const downThresh = Number(clamp(0.5 + Math.max(0.10, downDelta * 0.80), 0.60, 0.78).toFixed(3));
 
   const avgBrightness = samples.reduce((acc, s) => acc + s.brightness, 0) / samples.length;
   const quality: CalibrationSummary["quality"] =
