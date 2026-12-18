@@ -1384,7 +1384,8 @@ export const detectProctoringObjects = ah(async (req, res) => {
 
   if (env.AI_BASE_URL) {
     try {
-      const rfRes = await runObjectDetection(imageBuffer, 0.3, "client-vision-detect");
+      const callerKey = `client-vision-${req.user?.id || req.ip || "default"}`;
+      const rfRes = await runObjectDetection(imageBuffer, 0.45, callerKey);
       if (rfRes) {
         return res.json({
           ok: true,

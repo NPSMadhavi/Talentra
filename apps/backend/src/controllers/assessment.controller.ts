@@ -88,7 +88,7 @@ export const listAssessments = ah(async (req, res) => {
 export const getAssessment = ah(async (req, res) => {
   const invite = await ownedInvite(req, req.params.id!, true);
   const appRecord = await prisma.application.findUnique({ where: { id: invite.applicationId }, select: { stage: true } });
-  if (appRecord?.stage === "ON_HOLD" || appRecord?.stage === "REJECTED") {
+  if (appRecord?.stage === "ON_HOLD" || appRecord?.stage === "REJECTED" || invite.hrReviewStatus === "ON_HOLD") {
     throw new HttpError(403, "assessment_on_hold");
   }
   res.json(inviteDto(invite));
@@ -97,7 +97,7 @@ export const getAssessment = ah(async (req, res) => {
 export const startAttempt = ah(async (req, res) => {
   const invite = await ownedInvite(req, req.params.id!, true);
   const appRecord = await prisma.application.findUnique({ where: { id: invite.applicationId }, select: { stage: true } });
-  if (appRecord?.stage === "ON_HOLD" || appRecord?.stage === "REJECTED") {
+  if (appRecord?.stage === "ON_HOLD" || appRecord?.stage === "REJECTED" || invite.hrReviewStatus === "ON_HOLD") {
     throw new HttpError(403, "assessment_on_hold");
   }
   if (invite.status === "IN_PROGRESS" && invite.attempt && !invite.attempt.submittedAt) {

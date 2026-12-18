@@ -6,6 +6,7 @@ import { Alert, Check, ChevronLeft, Shield } from "@/components/ui/icons";
 import type { useProctoring } from "@/hooks/useProctoring";
 import { useProctoringLab } from "@/hooks/useProctoringLab";
 import { useClientVisionProctor } from "@/hooks/useClientVisionProctor";
+import { shouldAcceptViolation } from "@/lib/proctoringRules";
 import { GazeCalibrationModal } from "@/components/proctoring/ProctoringLabPanel";
 import { sendEmailNotification } from "@/lib/emailService";
 import { pushSharedAdminState } from "@/lib/sharedStateSync";
@@ -66,6 +67,8 @@ export function AssessmentRunner({
   candidateEmail = "netopsysai@gmail.com",
   jobTitle = "Ai Ml",
   portMonitorOnline = false,
+  labSessionId = null,
+  labCalibrated = false,
 }: {
   attempt: AttemptDto;
   onDone: (result?: Round1SubmissionResult) => void;
@@ -75,6 +78,8 @@ export function AssessmentRunner({
   candidateEmail?: string;
   jobTitle?: string;
   portMonitorOnline?: boolean;
+  labSessionId?: string | null;
+  labCalibrated?: boolean;
 }) {
   const tenant = useTenantCtx();
   const { t } = useTranslation();
@@ -130,6 +135,7 @@ export function AssessmentRunner({
   });
 
   const lastViolationTime = useRef<number>(0);
+  const lastCategoryAlertAtRef = useRef<Record<string, number>>({});
   const gazeWarnCountRef = useRef<number>(0);
   const headWarnCountRef = useRef<number>(0);
   const [softWarningBanner, setSoftWarningBanner] = useState<string | null>(null);
@@ -156,9 +162,10 @@ export function AssessmentRunner({
     ) => {
       if (finished.current) return;
 
-      // Throttle rapid repeated triggers (at least 1.5s between incident logs)
+      // Enforce per-category episode cooldowns across both client Vision AI & backend Proctoring Lab
       const now = Date.now();
-      if (now - lastViolationTime.current < 1500) return;
+      if (now - lastViolationTime.current < 1200) return;
+      if (!shouldAcceptViolation(lastCategoryAlertAtRef.current, eventType, now)) return;
       lastViolationTime.current = now;
 
       const normType = eventType.toUpperCase();
@@ -294,6 +301,8 @@ export function AssessmentRunner({
   const proctoringLab = useProctoringLab({
     roundLabel: "Round 1 (MCQ)",
     candidateName,
+    initialSessionId: labSessionId,
+    initialCalibrated: labCalibrated,
     onViolation: recordViolation,
   });
 
@@ -301,6 +310,7 @@ export function AssessmentRunner({
     enabled: Boolean(proctor.camera) && !isDisqualified,
     stream: proctor.camera,
     tenantSlug: tenant.slug,
+    labActive: proctoringLab.telemetry.online && proctoringLab.telemetry.active,
     onViolation: recordViolation,
   });
 

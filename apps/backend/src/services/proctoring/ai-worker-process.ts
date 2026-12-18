@@ -374,8 +374,8 @@ async function startLoop(config: InitMessage) {
       totalInferenceMs += elapsedInference;
       inferenceCount++;
 
-      // Dispatch incident events over IPC if debounce thresholds exceeded
-      if (tracking.shouldEmitIncident && process.send) {
+      // Dispatch face-absence incident over IPC (multi-face is handled with 3D/IoU dedup via evaluateSecondaryPerson below)
+      if (tracking.shouldEmitIncident && tracking.incidentType !== "multiple_faces" && process.send) {
         process.send({
           type: "INCIDENT",
           incidentType: tracking.incidentType,
@@ -758,7 +758,8 @@ async function runFairScheduler() {
               sustainedDurationMs: secondaryPerson.sustainedDurationMs,
               tracks: secondaryPerson.tracks,
             },
-            resolutionGraceMs: 4000,
+            resolutionGraceMs: 6000,
+            updateCooldownMs: 25000,
           });
         }
 
@@ -777,7 +778,8 @@ async function runFairScheduler() {
               trackId: phone?.trackId,
               consecutiveFrames: phone?.consecutiveFrames,
             },
-            resolutionGraceMs: 3000,
+            resolutionGraceMs: 6000,
+            updateCooldownMs: 25000,
           });
         }
 
@@ -812,7 +814,7 @@ async function runFairScheduler() {
           identityMismatchSince.delete(attemptId);
         }
 
-        if (gaze.status === "ACTIVE" && gaze.isDeviated && (gaze.sustainedDurationMs ?? 0) >= 3000) {
+        if (gaze.status === "ACTIVE" && gaze.isDeviated && (gaze.sustainedDurationMs ?? 0) >= 1000) {
           signals.push({
             incidentKey: "GAZE_DEVIATION",
             type: "GAZE_DEVIATION",
@@ -820,10 +822,12 @@ async function runFairScheduler() {
             confidence: gaze.confidence,
             message: `Sustained eye gaze deviation (${gaze.direction} for ${Math.max(1, Math.round((gaze.sustainedDurationMs ?? 0) / 1000))}s)`,
             evidence: { direction: gaze.direction, horizontalRatio: gaze.horizontalRatio, verticalRatio: gaze.verticalRatio, durationMs: gaze.sustainedDurationMs },
+            updateCooldownMs: 8000,
+            resolutionGraceMs: 2000,
           });
         }
 
-        if (headPose.availability === "ACTIVE" && headPose.isDeviated && (headPose.sustainedDurationMs ?? 0) >= 3000) {
+        if (headPose.availability === "ACTIVE" && headPose.isDeviated && (headPose.sustainedDurationMs ?? 0) >= 1000) {
           signals.push({
             incidentKey: "HEAD_POSE_DEVIATION",
             type: "HEAD_POSE_DEVIATION",
@@ -831,6 +835,8 @@ async function runFairScheduler() {
             confidence: 0.9,
             message: `Sustained head turn (${headPose.status}, yaw ${headPose.yaw}°, pitch ${headPose.pitch}°)`,
             evidence: { status: headPose.status, yaw: headPose.yaw, pitch: headPose.pitch, roll: headPose.roll, durationMs: headPose.sustainedDurationMs },
+            updateCooldownMs: 8000,
+            resolutionGraceMs: 2000,
           });
         }
 

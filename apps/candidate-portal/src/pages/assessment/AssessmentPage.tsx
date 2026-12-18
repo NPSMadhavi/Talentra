@@ -87,6 +87,7 @@ export function AssessmentPage() {
   const precheckLab = useProctoringLab({
     roundLabel: isRound2 ? "Round 2 (Coding)" : "Round 1 (MCQ)",
     candidateName: candidateApp?.candidateName || "Candidate",
+    manageStopOnUnmount: false,
   });
   const [attempt, setAttempt] = useState<AttemptDto | null>(null);
   const [round2Project, setRound2Project] = useState<Round2ProjectDto | null>(null);
@@ -583,6 +584,8 @@ export function AssessmentPage() {
         jobTitle={candidateApp?.jobTitle || "Software Developer"}
         proctor={proctor}
         portMonitorOnline={portMonitorStatus.connected}
+        labSessionId={precheckLab.sessionId}
+        labCalibrated={precheckLab.calibrated}
         onSubmitted={(res) => {
           setRound2AiReport(res.aiReport || null);
           void handleExamDone({ autoScore: res.aiReport?.overallScore });
@@ -601,6 +604,8 @@ export function AssessmentPage() {
         candidateEmail={candidateApp?.email || ""}
         jobTitle={candidateApp?.jobTitle || "Software Developer"}
         portMonitorOnline={portMonitorStatus.connected}
+        labSessionId={precheckLab.sessionId}
+        labCalibrated={precheckLab.calibrated}
         onDone={(res) => void handleExamDone(res)}
       />
     );

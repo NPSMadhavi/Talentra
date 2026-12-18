@@ -1,4 +1,11 @@
 import { useEffect, useRef, useState } from "react";
+import {
+  createInitialClientProctorState,
+  detectHeadTurnFromKeypoints,
+  evaluateClientProctorTick,
+  isPhoneLabel,
+  type NormalizedBox,
+} from "@/lib/proctoringRules";
 
 export interface ClientVisionLog {
   id: string;
@@ -17,14 +24,8 @@ export interface ClientVisionStatus {
   logs: ClientVisionLog[];
 }
 
-const PROHIBITED_LABELS = new Set(["cell phone", "mobile phone", "phone", "smartphone", "telephone"]);
 const MEDIAPIPE_CDN_ESM = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/+esm";
 const MEDIAPIPE_WASM_ROOT = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm";
-
-function isProhibitedLabel(label: string): boolean {
-  if (PROHIBITED_LABELS.has(label)) return true;
-  return label.includes("phone") || label.includes("mobile");
-}
 
 function nowStamp() {
   return new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
@@ -34,11 +35,13 @@ export function useClientVisionProctor({
   enabled,
   stream,
   tenantSlug,
+  labActive = false,
   onViolation,
 }: {
   enabled: boolean;
   stream: MediaStream | null;
   tenantSlug?: string;
+  labActive?: boolean;
   onViolation: (
     eventType: string,
     description: string,
@@ -58,6 +61,8 @@ export function useClientVisionProctor({
 
   const onViolationRef = useRef(onViolation);
   onViolationRef.current = onViolation;
+  const labActiveRef = useRef(labActive);
+  labActiveRef.current = labActive;
 
   useEffect(() => {
     if (!enabled || !stream) return;
@@ -94,8 +99,9 @@ export function useClientVisionProctor({
 
     let yoloInFlight = false;
     let lastYoloCallMs = 0;
+    let lastYoloSuccessMs = 0;
     let yoloActive = false;
-    let latestYoloDetections: Array<{ label: string; confidence: number }> = [];
+    let latestYoloDetections: Array<{ label: string; confidence: number; bbox?: number[] }> = [];
     let yoloErrorLogged = false;
 
     const logs: ClientVisionLog[] = [];
@@ -104,12 +110,7 @@ export function useClientVisionProctor({
       if (logs.length > 40) logs.length = 40;
     };
 
-    let absenceStartMs: number | null = null;
-    let lastAbsenceReportMs = 0;
-    let multiPersonStreak = 0;
-    let lastMultiPersonMs = 0;
-    let objectStreak = 0;
-    let lastObjectMs = 0;
+    const state = createInitialClientProctorState();
     let lastTimestamp = -1;
     let tickCount = 0;
 
@@ -133,7 +134,7 @@ export function useClientVisionProctor({
                 "https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite",
             },
             runningMode: "VIDEO",
-            minDetectionConfidence: 0.7,
+            minDetectionConfidence: 0.68,
           }),
           ObjectDetector.createFromOptions(vision, {
             baseOptions: {
@@ -141,7 +142,7 @@ export function useClientVisionProctor({
                 "https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite0/float16/1/efficientdet_lite0.tflite",
             },
             runningMode: "VIDEO",
-            scoreThreshold: 0.55,
+            scoreThreshold: 0.45,
             maxResults: 8,
           }),
         ]);
@@ -175,15 +176,12 @@ export function useClientVisionProctor({
         if (cancelled) return;
         if (video.readyState < 2 || video.videoWidth === 0 || video.videoHeight === 0) return;
         tickCount++;
-
-        let faceCount = 1;
-        let personCount = 1;
-        const prohibitedHits: Array<{ label: string; score: number }> = [];
-        const labels: string[] = [];
-
-        // Remote YOLO Object Detection (via backend proxy)
+        const vw = video.videoWidth || 640;
+        const vh = video.videoHeight || 480;
         const nowWall = Date.now();
-        if (yoloCtx && !yoloInFlight && nowWall - lastYoloCallMs >= 1100) {
+
+        // Remote Object Detection (via backend RF-DETR proxy every 900ms)
+        if (yoloCtx && !yoloInFlight && nowWall - lastYoloCallMs >= 900) {
           yoloInFlight = true;
           lastYoloCallMs = nowWall;
           try {
@@ -200,17 +198,18 @@ export function useClientVisionProctor({
                 if (cancelled) return;
                 if (res?.ok && Array.isArray(res.detections)) {
                   if (!yoloActive || yoloErrorLogged) {
-                    pushLog("YOLO object detection server connected.", "info");
+                    pushLog("RF-DETR object detection connected.", "info");
                     yoloErrorLogged = false;
                   }
                   yoloActive = true;
+                  lastYoloSuccessMs = Date.now();
                   latestYoloDetections = res.detections;
                 } else if (res?.fallback) {
                   yoloActive = false;
                   latestYoloDetections = [];
                   if (!yoloErrorLogged) {
                     yoloErrorLogged = true;
-                    pushLog(`YOLO server fallback (${res.error || "unavailable"}); using local detector.`, "warn");
+                    pushLog(`Remote detector unavailable (${res.error || "offline"}); using local Vision AI.`, "warn");
                   }
                 }
               })
@@ -225,66 +224,105 @@ export function useClientVisionProctor({
           }
         }
 
+        const faces: NormalizedBox[] = [];
+        const persons: NormalizedBox[] = [];
+        const phoneHits: NormalizedBox[] = [];
+        const labels: string[] = [];
+        let headTurned = false;
+        let noFrameFallbackZero = false;
+
         if (faceDetector && objectDetector) {
           const nowPerf = Math.floor(performance.now());
           const ts = nowPerf > lastTimestamp ? nowPerf : lastTimestamp + 1;
           lastTimestamp = ts;
 
           const faceRes = faceDetector.detectForVideo(video, ts);
-          const faces = faceRes.detections || [];
-          faceCount = faces.length;
-          personCount = 0;
+          const rawFaces = faceRes.detections || [];
+          for (const rf of rawFaces) {
+            const conf = Number(rf.categories?.[0]?.score ?? 0.8);
+            const bb = rf.boundingBox;
+            if (bb) {
+              faces.push({
+                x: (bb.originX || 0) / vw,
+                y: (bb.originY || 0) / vh,
+                w: (bb.width || 0) / vw,
+                h: (bb.height || 0) / vh,
+                confidence: conf,
+              });
+            }
+          }
+          if (rawFaces.length === 1 && detectHeadTurnFromKeypoints(rawFaces[0]?.keypoints)) {
+            headTurned = true;
+          }
 
-          if (yoloActive) {
+          // Fuse BOTH local MediaPipe ObjectDetector AND fresh remote RF-DETR detections for fast phone catch
+          const objRes = objectDetector.detectForVideo(video, ts);
+          for (const d of objRes.detections || []) {
+            const cat = d.categories?.[0];
+            if (!cat) continue;
+            const label = String(cat.categoryName || "").toLowerCase();
+            const score = Number(cat.score || 0);
+            const bb = d.boundingBox;
+            const box: NormalizedBox = bb
+              ? {
+                  x: (bb.originX || 0) / vw,
+                  y: (bb.originY || 0) / vh,
+                  w: (bb.width || 0) / vw,
+                  h: (bb.height || 0) / vh,
+                  confidence: score,
+                  label,
+                }
+              : { x: 0, y: 0, w: 0, h: 0, confidence: score, label };
+            labels.push(`${label} (${Math.round(score * 100)}%)`);
+            if (label === "person") persons.push(box);
+            else if (isPhoneLabel(label)) phoneHits.push(box);
+          }
+
+          if (yoloActive && nowWall - lastYoloSuccessMs <= 2200) {
             for (const d of latestYoloDetections) {
               const label = String(d.label || "").toLowerCase();
               const score = Number(d.confidence || 0);
+              const bb = Array.isArray(d.bbox) && d.bbox.length >= 4 ? d.bbox : undefined;
+              const box: NormalizedBox = bb
+                ? { x: bb[0]!, y: bb[1]!, w: bb[2]!, h: bb[3]!, confidence: score, label }
+                : { x: 0, y: 0, w: 0, h: 0, confidence: score, label };
               labels.push(`${label} (${Math.round(score * 100)}%)`);
-              if (label === "person" && score >= 0.68) {
-                personCount++;
-              } else if (isProhibitedLabel(label) && score >= 0.62) {
-                prohibitedHits.push({ label, score });
-              }
-            }
-          } else {
-            const objRes = objectDetector.detectForVideo(video, ts);
-            const detections = objRes.detections || [];
-            for (const d of detections) {
-              const cat = d.categories?.[0];
-              if (!cat) continue;
-              const label = String(cat.categoryName || "").toLowerCase();
-              const score = Number(cat.score || 0);
-              labels.push(`${label} (${Math.round(score * 100)}%)`);
-              if (label === "person" && score >= 0.68) {
-                personCount++;
-              } else if (isProhibitedLabel(label) && score >= 0.62) {
-                prohibitedHits.push({ label, score });
-              }
+              if (label === "person") persons.push(box);
+              else if (isPhoneLabel(label)) phoneHits.push(box);
             }
           }
         } else if (nativeFaceDetector) {
           try {
-            const faces = await nativeFaceDetector.detect(video);
-            faceCount = faces.length;
-            personCount = faces.length;
+            const rawFaces = await nativeFaceDetector.detect(video);
+            for (const rf of rawFaces) {
+              const bb = rf.boundingBox;
+              faces.push(
+                bb
+                  ? {
+                      x: (bb.x || 0) / vw,
+                      y: (bb.y || 0) / vh,
+                      w: (bb.width || 0) / vw,
+                      h: (bb.height || 0) / vh,
+                      confidence: 0.9,
+                    }
+                  : { x: 0.25, y: 0.15, w: 0.5, h: 0.6, confidence: 0.9 },
+              );
+            }
           } catch {}
-          if (yoloActive) {
-            let yoloPersons = 0;
+          if (yoloActive && nowWall - lastYoloSuccessMs <= 2200) {
             for (const d of latestYoloDetections) {
               const label = String(d.label || "").toLowerCase();
               const score = Number(d.confidence || 0);
+              const bb = Array.isArray(d.bbox) && d.bbox.length >= 4 ? d.bbox : undefined;
+              const box: NormalizedBox = bb
+                ? { x: bb[0]!, y: bb[1]!, w: bb[2]!, h: bb[3]!, confidence: score, label }
+                : { x: 0, y: 0, w: 0, h: 0, confidence: score, label };
               labels.push(`${label} (${Math.round(score * 100)}%)`);
-              if (label === "person" && score >= 0.68) {
-                yoloPersons++;
-              } else if (isProhibitedLabel(label) && score >= 0.62) {
-                prohibitedHits.push({ label, score });
-              }
+              if (label === "person") persons.push(box);
+              else if (isPhoneLabel(label)) phoneHits.push(box);
             }
-            faceCount = yoloPersons;
-            personCount = yoloPersons;
           }
         } else if (ctx) {
-          // Luminance fallback if camera is covered/black
           ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
           const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
           let lumSum = 0;
@@ -293,93 +331,50 @@ export function useClientVisionProctor({
           }
           const avgLum = lumSum / (data.length / 16);
           if (avgLum < 12) {
-            faceCount = 0;
-            personCount = 0;
+            noFrameFallbackZero = true;
+          } else {
+            faces.push({ x: 0.3, y: 0.2, w: 0.4, h: 0.5, confidence: 0.9 });
           }
-          if (yoloActive) {
-            let yoloPersons = 0;
+          if (yoloActive && nowWall - lastYoloSuccessMs <= 2200) {
             for (const d of latestYoloDetections) {
               const label = String(d.label || "").toLowerCase();
               const score = Number(d.confidence || 0);
+              const bb = Array.isArray(d.bbox) && d.bbox.length >= 4 ? d.bbox : undefined;
+              const box: NormalizedBox = bb
+                ? { x: bb[0]!, y: bb[1]!, w: bb[2]!, h: bb[3]!, confidence: score, label }
+                : { x: 0, y: 0, w: 0, h: 0, confidence: score, label };
               labels.push(`${label} (${Math.round(score * 100)}%)`);
-              if (label === "person" && score >= 0.68) {
-                yoloPersons++;
-              } else if (isProhibitedLabel(label) && score >= 0.62) {
-                prohibitedHits.push({ label, score });
-              }
+              if (label === "person") persons.push(box);
+              else if (isPhoneLabel(label)) phoneHits.push(box);
             }
-            faceCount = yoloPersons;
-            personCount = yoloPersons;
           }
         }
 
-        const now = Date.now();
-        let noPersonAlert: string | null = null;
+        const evalRes = evaluateClientProctorTick(
+          state,
+          { faces, persons, phoneHits, headTurned, labActive: labActiveRef.current, noFrameFallbackZero },
+          nowWall,
+        );
 
-        // 1. No Person / Face Absence
-        if (faceCount === 0 && personCount === 0) {
-          if (!absenceStartMs) {
-            absenceStartMs = now;
-            pushLog("No person detected in camera frame.", "warn");
-          }
-          const elapsedSec = Math.floor((now - absenceStartMs) / 1000);
-          noPersonAlert = `No person visible in camera frame (${elapsedSec}s). Return to frame immediately.`;
-          if (now - absenceStartMs >= 5000 && now - lastAbsenceReportMs >= 5000) {
-            lastAbsenceReportMs = now;
-            const msg = `No person visible in camera frame for ${elapsedSec}s.`;
-            pushLog(`ALERT: ${msg}`, "error");
-            onViolationRef.current("face_absence", msg, "CRITICAL", "VISION_AI");
-          }
-        } else {
-          if (absenceStartMs !== null) {
-            pushLog("Candidate returned to camera frame.", "info");
-          }
-          absenceStartMs = null;
+        for (const l of evalRes.logs) pushLog(l.message, l.level);
+        for (const sig of evalRes.signals) {
+          onViolationRef.current(sig.eventType, sig.description, sig.severity, "VISION_AI");
         }
 
-        // 2. Multiple Persons Detected (require >= 4 consecutive ticks / ~3s to avoid single-frame ghosts)
-        if (faceCount > 1 || personCount > 1) {
-          multiPersonStreak++;
-          if (multiPersonStreak >= 4 && now - lastMultiPersonMs >= 7000) {
-            lastMultiPersonMs = now;
-            const count = Math.max(faceCount, personCount);
-            const msg = `Multiple people detected in camera frame (${count} people).`;
-            pushLog(`ALERT: ${msg}`, "error");
-            onViolationRef.current("secondary_person_detected", msg, "CRITICAL", "VISION_AI");
-          }
-        } else {
-          multiPersonStreak = 0;
-        }
-
-        // 3. Prohibited Object / Phone Detected (require >= 4 consecutive ticks / ~3s at >= 62% confidence)
-        if (prohibitedHits.length > 0) {
-          objectStreak++;
-          const top = prohibitedHits.sort((a, b) => b.score - a.score)[0]!;
-          if (objectStreak >= 4 && now - lastObjectMs >= 7000) {
-            lastObjectMs = now;
-            const isPhone = top.label.includes("phone") || top.label.includes("mobile");
-            const msg = `${isPhone ? "Mobile phone" : `Prohibited object (${top.label})`} detected (${Math.round(top.score * 100)}% confidence).`;
-            pushLog(`ALERT: ${msg}`, "error");
-            onViolationRef.current(isPhone ? "phone_detected" : "suspicious_object", msg, "CRITICAL", "VISION_AI");
-          }
-        } else {
-          objectStreak = 0;
-        }
-
-        if (tickCount % 15 === 0 && faceCount === 1 && prohibitedHits.length === 0) {
-          pushLog(`Heartbeat OK · Faces: ${faceCount} · Objects: ${labels.slice(0, 3).join(", ") || "none"}`, "info");
+        if (tickCount % 15 === 0 && evalRes.faceCount === 1 && phoneHits.length === 0) {
+          pushLog(`Heartbeat OK · Faces: ${evalRes.faceCount} · Objects: ${labels.slice(0, 3).join(", ") || "none"}`, "info");
         }
 
         setStatus({
           ready: true,
           engineStatus: engineMode,
-          faceCount,
-          personCount,
+          faceCount: evalRes.faceCount,
+          personCount: evalRes.personCount,
           detectedObjects: labels,
-          noPersonAlert,
+          noPersonAlert: evalRes.noPersonAlert,
           logs: [...logs],
         });
-      }, 750);
+      }, 600);
     }
 
     void init();

@@ -1613,9 +1613,26 @@ export const resumeRound1Assessment = ah(async (req, res) => {
   const app = await prisma.application.findFirst({ where: { id: appId, tenantId: tenant.id } });
   if (!app) throw notFound("application");
 
+  const existingResult =
+    app.screeningResult && typeof app.screeningResult === "object" && !Array.isArray(app.screeningResult)
+      ? (app.screeningResult as Record<string, unknown>)
+      : {};
+
   const updated = await prisma.application.update({
     where: { id: app.id },
-    data: { stage: "ASSESSMENT", holdReason: null },
+    data: {
+      stage: "ASSESSMENT",
+      holdReason: null,
+      screeningResult: {
+        ...existingResult,
+        proctoringReports: [],
+      } as Prisma.InputJsonValue,
+    },
+  });
+
+  await prisma.assessmentInvite.updateMany({
+    where: { applicationId: app.id, roundNumber: 1, hrReviewStatus: "ON_HOLD" },
+    data: { hrReviewStatus: "PENDING" },
   });
 
   await internalEvent(app.id, "assessment_resumed", { resumedBy: req.user?.email || "Admin" }, app.userId);

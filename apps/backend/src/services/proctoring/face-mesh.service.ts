@@ -140,7 +140,7 @@ function dist2D(p1: [number, number, number], p2: [number, number, number]): num
 }
 
 export function computeFacialMetrics(
-  landmarks: Array<[number, number, number]>,
+  rawLandmarks: Array<[number, number, number]>,
   calibration: CalibrationOffset = { hOffset: 0, vOffset: 0 },
   headPoseThresholdDeg = 22,
   attemptId = "default",
@@ -151,6 +151,13 @@ export function computeFacialMetrics(
   facialActivity: FacialActivityTelemetry;
 } {
   const L = LANDMARK_INDICES;
+  const sampleNose = rawLandmarks[L.noseTip]!;
+  const sampleChin = rawLandmarks[L.chin]!;
+  const isNormalized =
+    Math.max(Math.abs(sampleNose[0]), Math.abs(sampleNose[1]), Math.abs(sampleChin[0]), Math.abs(sampleChin[1])) <= 2.5;
+  const landmarks: Array<[number, number, number]> = isNormalized
+    ? rawLandmarks.map(([x, y, z]) => [x * 256, y * 256, z * 256])
+    : rawLandmarks;
 
   // 1. EYE ASPECT RATIO (EAR)
   const leftEyeH = dist2D(landmarks[L.leftEyeOuter]!, landmarks[L.leftEyeInner]!);
@@ -183,11 +190,11 @@ export function computeFacialMetrics(
   const leftCheek = landmarks[L.leftCheek]!;
   const rightCheek = landmarks[L.rightCheek]!;
 
-  // Yaw: nose horizontal asymmetry relative to outer eye corners
+  // Yaw: nose horizontal asymmetry relative to outer eye corners (+ when shifted toward +X / right side of frame, matching irisH)
   const distNoseLeft = Math.abs(nose[0] - leftEyeCorner[0]);
   const distNoseRight = Math.abs(rightEyeCorner[0] - nose[0]);
   const totalEyeSpan = distNoseLeft + distNoseRight;
-  const yawRatio = totalEyeSpan > 0 ? (distNoseRight - distNoseLeft) / totalEyeSpan : 0;
+  const yawRatio = totalEyeSpan > 0 ? (distNoseLeft - distNoseRight) / totalEyeSpan : 0;
   const rawYaw = Math.max(-90, Math.min(90, yawRatio * 105.0)) - (calibration.neutralYaw ?? 0);
 
   // Pitch: bounded ratio distNoseEye / (distNoseEye + distNoseChin) prevents hyperbolic blow-up
@@ -265,7 +272,7 @@ export function computeFacialMetrics(
   let st: SmoothingState | undefined;
   if (attemptId !== "default") {
     st = smoothingStates.get(attemptId);
-    const alpha = 0.55;
+    const alpha = 0.65;
     if (!st || now - st.lastUpdatedAt > 4000) {
       st = {
         yaw: rawYaw,

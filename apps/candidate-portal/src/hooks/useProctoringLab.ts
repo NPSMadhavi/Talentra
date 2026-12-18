@@ -30,6 +30,9 @@ export interface LabAiTelemetry {
 export interface UseProctoringLabOptions {
   roundLabel: "Round 1 (MCQ)" | "Round 2 (Coding)" | "Round 3 (Interview)";
   candidateName?: string;
+  initialSessionId?: string | null;
+  initialCalibrated?: boolean;
+  manageStopOnUnmount?: boolean;
   onViolation?: (
     eventType: string,
     description: string,
@@ -116,12 +119,19 @@ function extractErrorText(payload: any, fallback: string): string {
   return fallback;
 }
 
-export function useProctoringLab({ roundLabel, candidateName, onViolation }: UseProctoringLabOptions) {
-  const [sessionId, setSessionId] = useState<string | null>(null);
-  const [baselineOk, setBaselineOk] = useState(false);
+export function useProctoringLab({
+  roundLabel,
+  candidateName,
+  initialSessionId = null,
+  initialCalibrated = false,
+  manageStopOnUnmount = true,
+  onViolation,
+}: UseProctoringLabOptions) {
+  const [sessionId, setSessionId] = useState<string | null>(initialSessionId);
+  const [baselineOk, setBaselineOk] = useState(Boolean(initialSessionId));
   const [baselineLoading, setBaselineLoading] = useState(false);
   const [baselineError, setBaselineError] = useState<string | null>(null);
-  const [calibrated, setCalibrated] = useState(false);
+  const [calibrated, setCalibrated] = useState(initialCalibrated);
   const [calibrating, setCalibrating] = useState(false);
   const [calibrationIndex, setCalibrationIndex] = useState(0);
   const [calibrationError, setCalibrationError] = useState<string | null>(null);
@@ -129,18 +139,29 @@ export function useProctoringLab({ roundLabel, candidateName, onViolation }: Use
   const [calibrationProgress, setCalibrationProgress] = useState(0);
   const [calibrationRemainingSec, setCalibrationRemainingSec] = useState(0);
   const [telemetry, setTelemetry] = useState<LabAiTelemetry>({
-    online: false,
+    online: Boolean(initialSessionId),
     active: false,
-    faceCount: 0,
-    identityVerified: null,
-    gazeStatus: "Waiting",
-    headPoseStatus: "Waiting",
-    bodyFramingOk: null,
+    faceCount: 1,
+    identityVerified: initialSessionId ? true : null,
+    gazeStatus: initialCalibrated ? "Focused (Calibrated)" : "Waiting",
+    headPoseStatus: initialCalibrated ? "Aligned" : "Waiting",
+    bodyFramingOk: initialSessionId ? true : null,
     phoneDetected: false,
     lastError: null,
   });
 
-  const sessionIdRef = useRef<string | null>(null);
+  const sessionIdRef = useRef<string | null>(initialSessionId);
+  useEffect(() => {
+    if (initialSessionId && sessionIdRef.current !== initialSessionId) {
+      sessionIdRef.current = initialSessionId;
+      setSessionId(initialSessionId);
+      setBaselineOk(true);
+      setTelemetry((t) => ({ ...t, online: true }));
+    }
+  }, [initialSessionId]);
+  useEffect(() => {
+    if (initialCalibrated) setCalibrated(true);
+  }, [initialCalibrated]);
   const seenIncidentIds = useRef<Set<string>>(new Set());
   const frameTimerRef = useRef<number | null>(null);
   const pollTimerRef = useRef<number | null>(null);
@@ -460,8 +481,14 @@ export function useProctoringLab({ roundLabel, candidateName, onViolation }: Use
 
             if (!seenIncidentIds.current.has(evId)) {
               seenIncidentIds.current.add(evId);
+              const evState = String(
+                ev.metadata?.state ?? (ev as any).detail?.state ?? "",
+              ).toUpperCase();
+              const isResolvedEvent = evState === "RESOLVED";
               const isNonViolationInfo =
                 !evType ||
+                isResolvedEvent ||
+                evType === "BODY_POSITION_VIOLATION" ||
                 evType.startsWith("SESSION_") ||
                 evType.startsWith("CALIBRATION_") ||
                 evType.startsWith("BASELINE_") ||
@@ -547,7 +574,11 @@ export function useProctoringLab({ roundLabel, candidateName, onViolation }: Use
     [calibrated, ensureSession],
   );
 
-  useEffect(() => () => void stop(), [stop]);
+  useEffect(() => () => {
+    if (manageStopOnUnmount) {
+      void stop();
+    }
+  }, [manageStopOnUnmount, stop]);
 
   return {
     sessionId,

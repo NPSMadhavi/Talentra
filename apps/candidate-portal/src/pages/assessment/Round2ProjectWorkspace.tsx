@@ -7,6 +7,7 @@ import { Alert, File, Shield, Sparkle } from "@/components/ui/icons";
 import type { useProctoring } from "@/hooks/useProctoring";
 import { useProctoringLab } from "@/hooks/useProctoringLab";
 import { useClientVisionProctor } from "@/hooks/useClientVisionProctor";
+import { shouldAcceptViolation } from "@/lib/proctoringRules";
 import { GazeCalibrationModal } from "@/components/proctoring/ProctoringLabPanel";
 import type { ProctoringViolationReport } from "./AssessmentRunner";
 import { ChemicalSandboxWorkspace, type ChemicalBatchSampleDto, type ChemicalControlState } from "./ChemicalSandboxWorkspace";
@@ -71,6 +72,8 @@ export function Round2ProjectWorkspace({
   jobTitle,
   proctor,
   portMonitorOnline,
+  labSessionId = null,
+  labCalibrated = false,
   onSubmitted,
 }: {
   project: Round2ProjectDto;
@@ -80,6 +83,8 @@ export function Round2ProjectWorkspace({
   jobTitle: string;
   proctor: ReturnType<typeof useProctoring>;
   portMonitorOnline: boolean;
+  labSessionId?: string | null;
+  labCalibrated?: boolean;
   onSubmitted: (result: { aiReport?: any }) => void;
 }) {
   const tenant = useTenantCtx();
@@ -153,6 +158,7 @@ export function Round2ProjectWorkspace({
 
   const finishedRef = useRef(false);
   const lastViolationTime = useRef(0);
+  const lastCategoryAlertAtRef = useRef<Record<string, number>>({});
   const [violationReports, setViolationReports] = useState<ProctoringViolationReport[]>([]);
   const [isDisqualified, setIsDisqualified] = useState(false);
   const [hardwareState, setHardwareState] = useState({
@@ -186,7 +192,8 @@ export function Round2ProjectWorkspace({
     ) => {
       if (finishedRef.current) return;
       const now = Date.now();
-      if (now - lastViolationTime.current < 1500) return;
+      if (now - lastViolationTime.current < 1200) return;
+      if (!shouldAcceptViolation(lastCategoryAlertAtRef.current, eventType, now)) return;
       lastViolationTime.current = now;
 
       const normType = eventType.toUpperCase();
@@ -299,12 +306,15 @@ export function Round2ProjectWorkspace({
   const proctoringLab = useProctoringLab({
     roundLabel: "Round 2 (Coding)",
     candidateName,
+    initialSessionId: labSessionId,
+    initialCalibrated: labCalibrated,
     onViolation: recordViolation,
   });
 
   const clientVision = useClientVisionProctor({
     enabled: Boolean(proctor.camera) && !isDisqualified,
     stream: proctor.camera,
+    labActive: proctoringLab.telemetry.online && proctoringLab.telemetry.active,
     onViolation: recordViolation,
   });
 
