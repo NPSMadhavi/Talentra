@@ -273,10 +273,10 @@ export function AssessmentPage() {
         const externalPorts: Array<{ category: string; label: string }> = Array.isArray(data.externalDataPorts)
           ? data.externalDataPorts
           : [
-              ...((data.usb?.devices || []).map((d: any) => ({ category: "USB", label: d.label || "USB Device" }))),
-              ...((data.displays?.externalDisplays || []).map((d: any) => ({ category: "DISPLAY", label: `External Display (${d.type || "Monitor"})` }))),
-              ...(data.power?.dataCapable ? [{ category: "POWER_USBC", label: "USB Type-C Power Cable (Data-Capable)" }] : []),
-            ];
+            ...((data.usb?.devices || []).map((d: any) => ({ category: "USB", label: d.label || "USB Device" }))),
+            ...((data.displays?.externalDisplays || []).map((d: any) => ({ category: "DISPLAY", label: `External Display (${d.type || "Monitor"})` }))),
+            ...(data.power?.dataCapable ? [{ category: "POWER_USBC", label: "USB Type-C Power Cable (Data-Capable)" }] : []),
+          ];
         const portsClear = typeof data.portsClear === "boolean" ? data.portsClear : externalPorts.length === 0;
         setPortMonitorStatus({
           connected: true,
@@ -302,7 +302,7 @@ export function AssessmentPage() {
           const hidDevices = (navigator as any).hid?.getDevices ? await (navigator as any).hid.getDevices() : [];
           const serialPorts = (navigator as any).serial?.getPorts ? await (navigator as any).serial.getPorts() : [];
           browserUsbCount = (usbDevices?.length || 0) + (hidDevices?.length || 0) + (serialPorts?.length || 0);
-        } catch {}
+        } catch { }
         const fallbackPorts: Array<{ category: string; label: string }> = [];
         if (extendedDisplay) fallbackPorts.push({ category: "DISPLAY", label: "Extended / Secondary Display Detected" });
         if (browserUsbCount > 0) fallbackPorts.push({ category: "USB", label: `${browserUsbCount} External USB/Serial Device(s)` });
@@ -332,7 +332,7 @@ export function AssessmentPage() {
       }
       void video.current.play().catch(() => undefined);
     }
-  }, [proctor.camera]);
+  }, [proctor.camera, activeWizardStep, cameraOn]);
   useEffect(() => {
     const up = () => setOnline(true);
     const down = () => setOnline(false);
@@ -782,15 +782,7 @@ export function AssessmentPage() {
                   {cameraOn ? (
                     <>
                       <video
-                        ref={(el) => {
-                          (video as { current: HTMLVideoElement | null }).current = el;
-                          if (el && proctor.camera) {
-                            if (el.srcObject !== proctor.camera) {
-                              el.srcObject = proctor.camera;
-                            }
-                            void el.play().catch(() => undefined);
-                          }
-                        }}
+                        ref={video}
                         autoPlay
                         muted
                         playsInline

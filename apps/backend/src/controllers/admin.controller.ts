@@ -787,13 +787,31 @@ export const changeApplicationStage = ah(async (req, res) => {
   const { stage, note } = parse(stageChangeSchema, req.body);
   const nextStage = stage === "SHORTLISTED" ? "ASSESSMENT" : stage;
   let updated = await changeStage(app.id, nextStage, userOf(req).id, note);
-  if (nextStage === "ON_HOLD" || app.stage === "ON_HOLD") {
+  if (nextStage === "ON_HOLD" || app.stage === "ON_HOLD" || nextStage === "ASSESSMENT") {
+    const existingResult =
+      app.screeningResult && typeof app.screeningResult === "object" && !Array.isArray(app.screeningResult)
+        ? (app.screeningResult as Record<string, unknown>)
+        : {};
     updated = await prisma.application.update({
       where: { id: app.id },
-      data: { holdReason: nextStage === "ON_HOLD" ? note ?? null : null },
+      data: {
+        holdReason: nextStage === "ON_HOLD" ? note ?? null : null,
+        ...(nextStage === "ASSESSMENT"
+          ? {
+              screeningResult: {
+                ...existingResult,
+                proctoringReports: [],
+              } as Prisma.InputJsonValue,
+            }
+          : {}),
+      },
     });
   }
   if (nextStage === "ASSESSMENT") {
+    await prisma.assessmentInvite.updateMany({
+      where: { applicationId: app.id, roundNumber: 1, hrReviewStatus: "ON_HOLD" },
+      data: { hrReviewStatus: "PENDING" },
+    });
     await ensureRound1InviteAndSendForApplication(app.id);
   }
   res.json(updated);
