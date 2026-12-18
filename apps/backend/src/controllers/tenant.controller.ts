@@ -2683,6 +2683,11 @@ export const saveJobScreeningQuestions = ah(async (req, res) => {
   if (!job) throw notFound("job");
 
   const incoming: any[] = Array.isArray(req.body?.questions) ? req.body.questions : [];
+  if (incoming.length !== 5) {
+    return res.status(422).json({
+      error: "Screening questions must contain exactly 5 questions before saving.",
+    });
+  }
   const policy = req.body?.policy;
   const currentHash = computeJdHash(job);
   const existingMap = new Map(job.questions.map((q) => [q.id, q]));
@@ -2693,8 +2698,15 @@ export const saveJobScreeningQuestions = ah(async (req, res) => {
     for (let idx = 0; idx < incoming.length; idx++) {
       const q = incoming[idx];
       const existing = q?.id ? existingMap.get(String(q.id)) : undefined;
-      const prismaType = toPrismaQuestionType(q?.type);
-      const options = Array.isArray(q?.options) ? q.options.map(String) : [];
+      const uiType = String(q?.type || "MCQ").toUpperCase() === "YES_NO" ? "YES_NO" : "MCQ";
+      const prismaType = toPrismaQuestionType(uiType);
+      const rawOptions = Array.isArray(q?.options) ? q.options.map((o: unknown) => String(o).trim()).filter(Boolean) : [];
+      const options =
+        uiType === "YES_NO"
+          ? ["Yes", "No"]
+          : rawOptions.length >= 3
+            ? rawOptions.slice(0, 5)
+            : ["Option A", "Option B", "Option C"];
       const points = Number(q?.points) > 0 ? Math.round(Number(q.points)) : 20;
 
       if (existing) {

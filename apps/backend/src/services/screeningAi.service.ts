@@ -6,7 +6,7 @@ import { aiEnabled, env } from "../config/env.js";
 import { callAiJson } from "./ai.service.js";
 import { logger } from "../utils/logger.js";
 
-export type UiQuestionType = "NUMBER" | "MCQ" | "YES_NO";
+export type UiQuestionType = "MCQ" | "YES_NO";
 
 export interface GeneratedScreeningQuestion {
   prompt: string;
@@ -104,20 +104,19 @@ export function toPrismaQuestionType(uiType: string): QuestionType {
   if (upper === "MCQ" || upper === "SELECT" || upper === "MULTI_SELECT" || upper === "SINGLE_CHOICE" || upper === "YES_NO") {
     return "SINGLE_CHOICE";
   }
-  if (upper === "NUMBER") return "NUMBER";
-  return "TEXT";
+  return "SINGLE_CHOICE";
 }
 
 export function toUiQuestionType(prismaType: QuestionType | string, options: string[] = []): UiQuestionType {
   const upper = String(prismaType || "").toUpperCase();
-  if (upper === "SINGLE_CHOICE" || upper === "SELECT" || upper === "MULTI_SELECT" || upper === "MCQ") {
-    if (options.length === 2 && options[0]?.toLowerCase() === "yes" && options[1]?.toLowerCase() === "no") {
-      return "YES_NO";
-    }
-    return "MCQ";
-  }
-  if (upper === "NUMBER") return "NUMBER";
   if (upper === "YES_NO") return "YES_NO";
+  if (
+    options.length === 2 &&
+    options[0]?.trim().toLowerCase() === "yes" &&
+    options[1]?.trim().toLowerCase() === "no"
+  ) {
+    return "YES_NO";
+  }
   return "MCQ";
 }
 
@@ -151,72 +150,71 @@ export function normalizeQuestionPoints<T extends { points: number }>(items: T[]
 
 function buildFallbackJdQuestions(job: Pick<Job, "title" | "department" | "location" | "experienceText" | "workplaceType" | "summary">): GeneratedScreeningQuestion[] {
   const title = job.title || "this role";
-  const dept = job.department || "Engineering";
-  const exp = job.experienceText || "relevant industry experience";
+  const dept = job.department || "the relevant domain";
+  const exp = job.experienceText || "the required experience level";
   const workplace = job.workplaceType || "HYBRID";
-  const location = job.location || "specified location";
-  const summarySnippet = (job.summary || "").replace(/\s+/g, " ").trim().slice(0, 220);
+  const location = job.location || "the specified work location";
 
   return [
     {
-      prompt: `Which architectural approach best reflects your hands-on experience building scalable systems for ${title}?`,
+      prompt: `How many years of relevant work experience do you have for ${title}?`,
       type: "MCQ",
-      category: "Architecture & Ownership",
-      points: 25,
-      required: true,
-      options: [
-        `Designed and owned end-to-end production architecture in ${dept} with measurable latency/throughput gains`,
-        "Contributed to existing system modules and followed established architecture patterns",
-        "Built small prototypes or internal tools without production scale requirements",
-        "No prior hands-on system architecture experience",
-      ],
-      correctOptionIndex: 0,
-      expectedAnswer: `Designed and owned end-to-end production architecture in ${dept} with measurable latency/throughput gains`,
-    },
-    {
-      prompt: `Which statement best reflects your hands-on depth with the core stack and responsibilities required for ${title}?`,
-      type: "MCQ",
-      category: "Core Stack",
-      points: 25,
-      required: true,
-      options: [
-        `Production-grade hands-on mastery (${exp}) with full delivery ownership`,
-        "Solid working knowledge in production projects with occasional guidance",
-        "Academic or personal project exposure only",
-        "No prior hands-on experience with this stack",
-      ],
-      correctOptionIndex: 0,
-      expectedAnswer: `Production-grade hands-on mastery (${exp}) with full delivery ownership`,
-    },
-    {
-      prompt: `When handling a high-priority production incident in ${dept}, what is your primary triage approach?`,
-      type: "MCQ",
-      category: "Scenario & Execution",
+      category: "Relevant Work Experience",
       points: 20,
       required: true,
       options: [
-        "Telemetry/log-driven root cause analysis, immediate mitigation/rollback, stakeholder updates, and postmortem safeguards",
-        "Restart services first and investigate logs later if the issue repeats",
-        "Escalate immediately to another team before checking metrics or logs",
-        "Wait for additional user reports to confirm the pattern",
+        `Meets or exceeds ${exp}`,
+        "2–4 years of relevant experience",
+        "1–2 years of relevant experience",
+        "Less than 1 year",
       ],
       correctOptionIndex: 0,
-      expectedAnswer: "Telemetry/log-driven root cause analysis, immediate mitigation/rollback, stakeholder updates, and postmortem safeguards",
+      expectedAnswer: `Meets or exceeds ${exp}`,
     },
     {
-      prompt: `How many years of directly relevant ${dept} / ${title} experience do you bring?`,
-      type: "NUMBER",
-      category: "Experience Alignment",
+      prompt: `Which statement best describes your proficiency with the core skills and technologies listed for ${title}?`,
+      type: "MCQ",
+      category: "Required Skills & Technologies",
+      points: 25,
+      required: true,
+      options: [
+        "Hands-on production experience with all key required tools and technologies",
+        "Strong working knowledge of most required skills",
+        "Basic familiarity from academic or personal projects",
+        "No prior hands-on experience with these technologies",
+      ],
+      correctOptionIndex: 0,
+      expectedAnswer: "Hands-on production experience with all key required tools and technologies",
+    },
+    {
+      prompt: `Do you hold the educational qualifications required for ${title}?`,
+      type: "YES_NO",
+      category: "Educational Qualifications",
       points: 15,
       required: true,
-      options: [],
-      expectedAnswer: `Aligned with role target (${exp}).`,
-      placeholder: "Enter years (e.g., 5)",
+      options: ["Yes", "No"],
+      correctOptionIndex: 0,
+      expectedAnswer: "Yes",
     },
     {
-      prompt: `Are you available to work in a ${workplace} setup based in ${location} and join within the role's timeline?`,
+      prompt: `What best describes your job-specific project delivery experience in ${dept}?`,
+      type: "MCQ",
+      category: "Job-Specific Experience",
+      points: 25,
+      required: true,
+      options: [
+        `Delivered multiple end-to-end production projects as a ${title}`,
+        "Contributed to production deliverables within a team",
+        "Assisted on small modules or internal tools only",
+        "No prior role-specific delivery experience",
+      ],
+      correctOptionIndex: 0,
+      expectedAnswer: `Delivered multiple end-to-end production projects as a ${title}`,
+    },
+    {
+      prompt: `Are you eligible to work in ${location} (${workplace}) and available to join within the hiring timeline?`,
       type: "YES_NO",
-      category: "Availability & Work Mode",
+      category: "Eligibility & Availability",
       points: 15,
       required: true,
       options: ["Yes", "No"],
@@ -230,8 +228,7 @@ export async function generateJdScreeningQuestions(
   job: Pick<Job, "title" | "department" | "location" | "experienceText" | "workplaceType" | "summary">,
 ): Promise<GeneratedScreeningQuestion[]> {
   if (aiEnabled && env.AI_BASE_URL) {
-    const prompt = `Generate exactly 5 high-signal, role-specific candidate screening questions tailored strictly to this Job Description.
-Do NOT include generic Current/Expected CTC or compensation questions unless the JD explicitly asks for commercial/budget quota ownership.
+    const prompt = `Generate exactly 5 short, clear, role-specific candidate screening questions tailored strictly to this Job Description.
 
 Job Title: ${job.title}
 Department: ${job.department || "General"}
@@ -241,20 +238,20 @@ Experience Target: ${job.experienceText || "Not specified"}
 Job Description:
 ${(job.summary || "").slice(0, 3500)}
 
-Requirements:
-- Return exactly 5 objective questions.
-- NEVER generate "SHORT_ANSWER" or open-ended free-text questions.
-- Only use "MCQ", "YES_NO", and "NUMBER" formats (for example: 3 "MCQ" technical/scenario questions, 1 "NUMBER" experience question, and 1 "YES_NO" availability/work-mode question).
-- Each question must have:
-  - "prompt": clear, specific question referencing the role's actual domain/stack/responsibilities
-  - "type": one of "MCQ", "YES_NO", "NUMBER"
-  - "category": concise JD-derived tag (e.g., "System Design", "Core Stack", "Domain Execution", "Troubleshooting", "Availability")
-  - "points": positive integer (all 5 points MUST sum to 100)
-  - "required": true
-  - "options": array of 4 clear, distinct options for "MCQ", ["Yes", "No"] for "YES_NO", or [] for "NUMBER"
-  - "correctOptionIndex": 0-based integer for "MCQ" or "YES_NO", null for "NUMBER"
-  - "expectedAnswer": exact expected option text for "MCQ"/"YES_NO" or numeric target for "NUMBER"
-  - "placeholder": helpful input hint for "NUMBER" questions (or null)
+Strict Rules:
+- Return EXACTLY 5 screening questions.
+- Support ONLY two question types: "MCQ" (Multiple Choice) and "YES_NO" (Yes/No).
+- NEVER generate coding challenges, aptitude questions, technical examination questions, lengthy theoretical questions, NUMBER questions, or SHORT_ANSWER/free-text questions.
+- Cover these 5 screening focus areas (1 question per area, no duplicates or irrelevant questions):
+  1. Relevant work experience
+  2. Required skills and technologies from the JD
+  3. Educational qualifications
+  4. Job-specific experience
+  5. Job eligibility and availability (location / work mode / notice period)
+- Keep every question short, clear, and easy to understand.
+- "MCQ" questions MUST have 3 to 5 relevant, distinct answer options.
+- "YES_NO" questions MUST have exact options ["Yes", "No"].
+- Every question must have "required": true, a positive integer "points" (all 5 sum to 100), "correctOptionIndex" (0-based integer), and "expectedAnswer" matching the preferred option.
 
 Respond ONLY with valid JSON matching:
 {
@@ -262,13 +259,12 @@ Respond ONLY with valid JSON matching:
     {
       "prompt": "...",
       "type": "MCQ",
-      "category": "...",
-      "points": 25,
+      "category": "Relevant Work Experience",
+      "points": 20,
       "required": true,
       "options": ["Option A", "Option B", "Option C", "Option D"],
       "correctOptionIndex": 0,
-      "expectedAnswer": "Option A",
-      "placeholder": null
+      "expectedAnswer": "Option A"
     }
   ]
 }`;
@@ -276,62 +272,72 @@ Respond ONLY with valid JSON matching:
     try {
       const parsed = await callAiJson<{ questions?: unknown[] }>({
         message: prompt,
-        systemPrompt: "You are an expert Technical & Domain Recruiter. Output ONLY valid JSON.",
+        systemPrompt: "You are an expert HR & Talent Screening Specialist. Generate concise eligibility and experience screening questions only. Output ONLY valid JSON.",
         temperature: 0.2,
         timeoutMs: 18_000,
       });
 
-      if (parsed && Array.isArray(parsed.questions) && parsed.questions.length >= 3) {
-        const cleaned: GeneratedScreeningQuestion[] = parsed.questions.slice(0, 5).map((raw: any, idx: number) => {
-          const rawType = String(raw?.type || "MCQ").toUpperCase();
-          const type: UiQuestionType =
-            rawType === "NUMBER"
-              ? "NUMBER"
-              : rawType === "YES_NO"
-                ? "YES_NO"
-                : "MCQ";
+      if (parsed && Array.isArray(parsed.questions) && parsed.questions.length >= 1) {
+        const seenPrompts = new Set<string>();
+        const cleaned: GeneratedScreeningQuestion[] = [];
 
-          let options: string[] = Array.isArray(raw?.options) ? raw.options.map(String).filter(Boolean) : [];
-          if (type === "YES_NO") options = ["Yes", "No"];
-          if (type === "MCQ" && options.length < 2) {
-            options = [
-              "Strong production ownership",
-              "Working experience with guidance",
-              "Basic familiarity only",
-              "No prior experience",
-            ];
+        for (let idx = 0; idx < parsed.questions.length && cleaned.length < 5; idx++) {
+          const raw: any = parsed.questions[idx];
+          const promptText = String(raw?.prompt || "").replace(/\s+/g, " ").trim();
+          const normKey = promptText.toLowerCase();
+          if (!promptText || seenPrompts.has(normKey)) continue;
+          seenPrompts.add(normKey);
+
+          const rawType = String(raw?.type || "MCQ").toUpperCase();
+          const type: UiQuestionType = rawType === "YES_NO" ? "YES_NO" : "MCQ";
+
+          let options: string[] = Array.isArray(raw?.options)
+            ? Array.from(new Set(raw.options.map((o: unknown) => String(o).trim()).filter(Boolean)))
+            : [];
+          if (type === "YES_NO") {
+            options = ["Yes", "No"];
+          } else {
+            options = options.slice(0, 5);
+            if (options.length < 3) {
+              options = [
+                "Meets all role requirements with hands-on experience",
+                "Meets most requirements with working knowledge",
+                "Basic familiarity only",
+                "Does not meet this requirement",
+              ];
+            }
           }
-          if (type === "NUMBER") options = [];
 
           const correctOptionIndex =
-            type === "MCQ" || type === "YES_NO"
-              ? typeof raw?.correctOptionIndex === "number" &&
-                raw.correctOptionIndex >= 0 &&
-                raw.correctOptionIndex < options.length
-                ? raw.correctOptionIndex
-                : 0
-              : null;
+            typeof raw?.correctOptionIndex === "number" &&
+            raw.correctOptionIndex >= 0 &&
+            raw.correctOptionIndex < options.length
+              ? raw.correctOptionIndex
+              : 0;
 
-          return {
-            prompt: String(raw?.prompt || `Role-specific question ${idx + 1} for ${job.title}`).trim(),
+          cleaned.push({
+            prompt: promptText,
             type,
             category: String(raw?.category || "Role Fit").trim(),
             points: typeof raw?.points === "number" && raw.points > 0 ? Math.round(raw.points) : 20,
-            required: raw?.required !== false,
+            required: true,
             options,
             correctOptionIndex,
-            expectedAnswer: String(raw?.expectedAnswer || "Clear, accurate, role-relevant response backed by experience.").trim(),
-            placeholder: raw?.placeholder ? String(raw.placeholder) : null,
+            expectedAnswer: String(options[correctOptionIndex] || raw?.expectedAnswer || options[0] || "Yes").trim(),
+            placeholder: null,
             rubric: { source: "ai_jd_generator", model: env.AI_MODEL || "gateway" },
-          };
-        });
-
-        while (cleaned.length < 5) {
-          const fb = buildFallbackJdQuestions(job)[cleaned.length];
-          if (fb) cleaned.push(fb);
-          else break;
+          });
         }
-        return normalizeQuestionPoints(cleaned);
+
+        const fallbacks = buildFallbackJdQuestions(job);
+        for (const fb of fallbacks) {
+          if (cleaned.length >= 5) break;
+          if (!seenPrompts.has(fb.prompt.toLowerCase())) {
+            seenPrompts.add(fb.prompt.toLowerCase());
+            cleaned.push(fb);
+          }
+        }
+        return normalizeQuestionPoints(cleaned.slice(0, 5));
       }
     } catch (err) {
       logger.warn({ err, title: job.title }, "AI screening question generation fell back to JD-aware template");

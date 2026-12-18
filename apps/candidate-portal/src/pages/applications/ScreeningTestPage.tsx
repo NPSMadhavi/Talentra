@@ -214,10 +214,6 @@ export function ScreeningTestPage() {
         const selectedIdx = opts.findIndex((o) => o === rawAns);
         isCorrect = selectedIdx === q.correctOptionIndex;
         earned = isCorrect ? pts : 0;
-      } else if (q.type === "NUMBER" && typeof q.maxExpectedValue === "number" && q.maxExpectedValue > 0) {
-        const parsedVal = parseFloat(rawAns);
-        isCorrect = Number.isFinite(parsedVal) && parsedVal >= 0 && parsedVal <= q.maxExpectedValue;
-        earned = isCorrect ? pts : 0;
       } else {
         isCorrect = rawAns.length > 0;
         earned = rawAns.length > 0 ? pts : 0;
@@ -239,21 +235,13 @@ export function ScreeningTestPage() {
       };
     });
 
-    const ctcExceeded = questions.some((q) => {
-      if (q.type !== "NUMBER" || typeof q.maxExpectedValue !== "number" || q.maxExpectedValue <= 0) return false;
-      const v = parseFloat((answers[q.id] || "").trim());
-      return Number.isFinite(v) && v > q.maxExpectedValue;
-    });
-
     const threshold = getScreeningCutoffThreshold(overview.data?.job?.id);
     let finalScore = totalPoints > 0 ? Math.round((earnedPoints / totalPoints) * 100) : 100;
     const failedThreshold = finalScore < threshold;
-    let finalDecision: "SHORTLISTED" | "ON_HOLD" = ctcExceeded || failedThreshold ? "ON_HOLD" : "SHORTLISTED";
-    let finalReason = ctcExceeded
-      ? "Application placed on hold: Expected CTC exceeds the maximum compensation budget set for this role."
-      : failedThreshold
-        ? `Application placed on hold: Screening score (${finalScore}/100) did not meet the required threshold (${threshold}/100).`
-        : "Screening responses validated and shortlisted automatically.";
+    let finalDecision: "SHORTLISTED" | "ON_HOLD" = failedThreshold ? "ON_HOLD" : "SHORTLISTED";
+    let finalReason = failedThreshold
+      ? `Application placed on hold: Screening score (${finalScore}/100) did not meet the required threshold (${threshold}/100).`
+      : "Screening responses validated and shortlisted automatically.";
 
     try {
       const res = await fetch(`/api/t/${encodeURIComponent(tenant.slug)}/workflow/applications/${encodeURIComponent(appId)}/screening/submit`, {
@@ -264,13 +252,13 @@ export function ScreeningTestPage() {
       if (res.ok) {
         const data = await res.json();
         if (data?.evaluation) {
-          finalDecision = data.evaluation.decision === "SHORTLISTED" && !ctcExceeded && !failedThreshold ? "SHORTLISTED" : "ON_HOLD";
+          finalDecision = data.evaluation.decision === "SHORTLISTED" && !failedThreshold ? "SHORTLISTED" : "ON_HOLD";
           finalScore = typeof data.evaluation.score === "number" ? data.evaluation.score : finalScore;
           finalReason = String(data.evaluation.reason || finalReason);
         }
       }
     } catch {}
-    if (ctcExceeded || failedThreshold) {
+    if (failedThreshold) {
       finalDecision = "ON_HOLD";
     }
 

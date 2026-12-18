@@ -16,7 +16,7 @@ import {
   X,
 } from "@/components/ui/icons";
 
-export type ScreeningQuestionType = "NUMBER" | "MCQ" | "YES_NO";
+export type ScreeningQuestionType = "MCQ" | "YES_NO";
 
 export interface ScreeningQuestion {
   id: string;
@@ -84,25 +84,30 @@ interface BrutallyScoreModuleProps {
 export function getStandardGlobalScreeningQuestions(): ScreeningQuestion[] {
   return [
     {
-      id: "q-current-ctc",
-      prompt: "Current Annual Compensation (SGD S$)",
-      type: "NUMBER",
-      options: [],
-      placeholder: "Enter current annual compensation",
-      expectedAnswer: "Current annualized compensation in Singapore Dollars (SGD)",
+      id: "q-education",
+      prompt: "Do you hold the educational qualifications required for this role?",
+      type: "YES_NO",
+      options: ["Yes", "No"],
+      correctOptionIndex: 0,
+      expectedAnswer: "Yes",
       points: 20,
-      category: "Compensation",
+      category: "Educational Qualifications",
       required: true,
     },
     {
-      id: "q-expected-ctc",
-      prompt: "Expected Annual Compensation (SGD S$)",
-      type: "NUMBER",
-      options: [],
-      placeholder: "Enter expected annual compensation",
-      expectedAnswer: "Expected annualized compensation in Singapore Dollars (SGD)",
+      id: "q-core-skills",
+      prompt: "How would you rate your hands-on experience with the core skills and technologies required?",
+      type: "MCQ",
+      options: [
+        "Production experience across all required skills",
+        "Strong working knowledge of most required skills",
+        "Basic familiarity from academic or personal projects",
+        "No prior hands-on experience",
+      ],
+      correctOptionIndex: 0,
+      expectedAnswer: "Production experience across all required skills",
       points: 20,
-      category: "Compensation",
+      category: "Required Skills",
       required: true,
     },
     {
@@ -446,6 +451,10 @@ export function BrutallyScoreModule({ jobs, tenant, applications = [] }: Brutall
   });
 
   const handleSaveScreeningQuestions = async () => {
+    if (screeningQuestions.length !== 5) {
+      dispatchToast("Screening must contain exactly 5 questions before saving.", "error");
+      return;
+    }
     const emptyPrompt = screeningQuestions.find((q) => !q.prompt.trim());
     if (emptyPrompt) {
       dispatchToast("Every screening question must have a prompt.", "error");
@@ -453,6 +462,13 @@ export function BrutallyScoreModule({ jobs, tenant, applications = [] }: Brutall
     }
     const normalizedQuestions = screeningQuestions.map((q) => ({
       ...q,
+      required: true,
+      options:
+        q.type === "YES_NO"
+          ? ["Yes", "No"]
+          : q.options.length >= 3
+            ? q.options.slice(0, 5)
+            : ["Option 1", "Option 2", "Option 3"],
       points: Number(q.points) >= 1 ? Number(q.points) : 20,
     }));
 
@@ -830,21 +846,33 @@ export function BrutallyScoreModule({ jobs, tenant, applications = [] }: Brutall
                     #{index + 1}
                   </span>
                   <select
-                    value={q.type}
-                    onChange={(e) =>
-                      handleUpdateScreeningQuestion(q.id, {
-                        type: e.target.value as ScreeningQuestionType,
-                        options:
-                          e.target.value === "MCQ" && q.options.length === 0
-                            ? ["Option 1", "Option 2", "Option 3", "Option 4"]
-                            : q.options,
-                      })
-                    }
+                    value={q.type === "YES_NO" ? "YES_NO" : "MCQ"}
+                    onChange={(e) => {
+                      const nextType = e.target.value as ScreeningQuestionType;
+                      if (nextType === "YES_NO") {
+                        handleUpdateScreeningQuestion(q.id, {
+                          type: "YES_NO",
+                          options: ["Yes", "No"],
+                          correctOptionIndex: 0,
+                          expectedAnswer: "Yes",
+                        });
+                      } else {
+                        const nextOpts =
+                          q.options.length >= 3 && !(q.options.length === 2 && q.options[0] === "Yes")
+                            ? q.options.slice(0, 5)
+                            : ["Option 1", "Option 2", "Option 3", "Option 4"];
+                        handleUpdateScreeningQuestion(q.id, {
+                          type: "MCQ",
+                          options: nextOpts,
+                          correctOptionIndex: 0,
+                          expectedAnswer: nextOpts[0],
+                        });
+                      }
+                    }}
                     className="rounded-lg border border-line bg-surface px-2.5 py-1 text-xs font-semibold text-ink"
                   >
-                    <option value="NUMBER">Number / Currency (S$ SGD)</option>
-                    <option value="MCQ">Multiple Choice (Dropdown / Radio)</option>
-                    <option value="YES_NO">Yes / No Radio</option>
+                    <option value="MCQ">Multiple Choice</option>
+                    <option value="YES_NO">Yes / No</option>
                   </select>
                 </div>
 
@@ -886,74 +914,6 @@ export function BrutallyScoreModule({ jobs, tenant, applications = [] }: Brutall
                 />
               </div>
 
-              {/* Number / Currency Preview, Expected Answer & Max Cap */}
-              {q.type === "NUMBER" && (() => {
-                const isCurrentCtc = q.id === "q-current-ctc" || q.prompt.toLowerCase().includes("current ctc");
-                return (
-                <div className="mt-3 grid gap-3 sm:grid-cols-3">
-                  <div className="space-y-1.5">
-                    <label className="text-xs font-semibold text-ink-muted block">Placeholder</label>
-                    <div className="flex items-center gap-2">
-                      <input
-                        type="text"
-                        value={q.placeholder || ""}
-                        onChange={(e) =>
-                          handleUpdateScreeningQuestion(q.id, { placeholder: e.target.value })
-                        }
-                        placeholder="Placeholder (e.g. 8.5)"
-                        className="w-40 rounded-lg border border-line bg-canvas/60 px-3 py-1.5 text-xs text-ink font-mono focus:border-brand focus:outline-none"
-                      />
-                      <span className="text-xs font-semibold text-ink-muted">S$ SGD</span>
-                    </div>
-                  </div>
-                  {isCurrentCtc ? (
-                    <div className="sm:col-span-2 flex items-center rounded-xl border border-line bg-canvas/50 px-3.5 py-2 text-xs text-ink-muted">
-                      Not scored
-                    </div>
-                  ) : (
-                    <>
-                      <div className="space-y-1.5">
-                        <label className="text-xs font-semibold text-ink-muted block">Expected answer</label>
-                        <input
-                          type="text"
-                          value={q.expectedAnswer || ""}
-                          onChange={(e) =>
-                            handleUpdateScreeningQuestion(q.id, { expectedAnswer: e.target.value })
-                          }
-                          placeholder="e.g. 8 - 14 SGD"
-                          className="w-full rounded-lg border border-line bg-white px-3 py-1.5 text-xs text-ink focus:border-brand focus:outline-none"
-                        />
-                      </div>
-                      <div className="space-y-1.5">
-                        <label className="text-xs font-semibold text-ink-muted block">Max cap</label>
-                        <div className="flex items-center gap-2">
-                          <input
-                            type="number"
-                            step="0.5"
-                            min="0"
-                            value={q.maxExpectedValue ?? ""}
-                            onChange={(e) => {
-                              const raw = e.target.value;
-                              handleUpdateScreeningQuestion(q.id, {
-                                maxExpectedValue: raw === "" ? undefined : Number(raw),
-                              });
-                            }}
-                            placeholder="e.g. 14"
-                            className="w-32 rounded-lg border border-line bg-white px-3 py-1.5 text-xs text-ink font-mono focus:border-brand focus:outline-none"
-                          />
-                          <span className="text-[11px] font-semibold text-ink-muted">
-                            {q.maxExpectedValue !== undefined
-                              ? `≤ ${q.maxExpectedValue} Pass · > ${q.maxExpectedValue} Hold`
-                              : "No cap"}
-                          </span>
-                        </div>
-                      </div>
-                    </>
-                  )}
-                </div>
-                );
-              })()}
-
               {/* Yes / No Preferred Answer Editor */}
               {q.type === "YES_NO" && (
                 <div className="mt-3 space-y-1.5">
@@ -984,15 +944,17 @@ export function BrutallyScoreModule({ jobs, tenant, applications = [] }: Brutall
               {q.type === "MCQ" && (
                 <div className="mt-3 space-y-2">
                   <div className="flex items-center justify-between">
-                    <label className="text-xs font-semibold text-ink-muted block">Options</label>
-                    <button
-                      type="button"
-                      onClick={() => handleAddOption(q.id)}
-                      className="text-[11px] font-semibold text-brand hover:underline flex items-center gap-1"
-                    >
-                      <Plus size={11} />
-                      <span>Add Option</span>
-                    </button>
+                    <label className="text-xs font-semibold text-ink-muted block">Options (3–5)</label>
+                    {q.options.length < 5 && (
+                      <button
+                        type="button"
+                        onClick={() => handleAddOption(q.id)}
+                        className="text-[11px] font-semibold text-brand hover:underline flex items-center gap-1"
+                      >
+                        <Plus size={11} />
+                        <span>Add Option</span>
+                      </button>
+                    )}
                   </div>
 
                   <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -1029,7 +991,7 @@ export function BrutallyScoreModule({ jobs, tenant, applications = [] }: Brutall
                             className="flex-1 rounded-lg border border-line/80 bg-white px-2.5 py-1 text-xs text-ink font-medium focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
                             placeholder={`Edit Option ${String.fromCharCode(65 + optIdx)}`}
                           />
-                          {q.options.length > 2 && (
+                          {q.options.length > 3 && (
                             <button
                               type="button"
                               onClick={() => handleRemoveOption(q.id, optIdx)}

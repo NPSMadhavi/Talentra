@@ -81,7 +81,7 @@ export function QuestionsStep() {
 
   function validateCurrent(): boolean {
     const v = String(answers[q.id] ?? "").trim();
-    if (q.required && !v) {
+    if (!v) {
       setErrorMsg("Please answer this question to continue.");
       return false;
     }
