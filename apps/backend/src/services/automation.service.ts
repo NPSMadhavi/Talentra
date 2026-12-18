@@ -192,6 +192,26 @@ export async function evaluateScreeningAndAutomate(
 
   await internalEvent(app.id, "shortlisted", { score: aiScore, reason: aiReason }, app.userId);
 
+  const result = await ensureRound1InviteAndSendForApplication(app.id);
+  return {
+    evaluation,
+    assessmentUrl: result.assessmentUrl,
+  };
+}
+
+export async function ensureRound1InviteAndSendForApplication(applicationId: string): Promise<{
+  inviteId: string;
+  assessmentUrl: string;
+}> {
+  const app = await prisma.application.findUniqueOrThrow({
+    where: { id: applicationId },
+    include: {
+      tenant: true,
+      job: true,
+      user: { select: { id: true, email: true } },
+    },
+  });
+
   let invite = await prisma.assessmentInvite.findFirst({
     where: { applicationId: app.id, roundNumber: 1 },
     orderBy: { createdAt: "desc" },
@@ -216,6 +236,11 @@ export async function evaluateScreeningAndAutomate(
         status: "INVITED",
       },
     });
+  } else if (invite.hrReviewStatus === "ON_HOLD") {
+    invite = await prisma.assessmentInvite.update({
+      where: { id: invite.id },
+      data: { hrReviewStatus: "PENDING" },
+    });
   }
 
   await ensureRound1QuestionsGenerated(invite.id, 30).catch((err) =>
@@ -235,7 +260,7 @@ export async function evaluateScreeningAndAutomate(
   }).catch((err) => logger.warn({ err, applicationId: app.id }, "Background shortlist email failed"));
 
   return {
-    evaluation,
+    inviteId: invite.id,
     assessmentUrl: `${env.WEB_ORIGIN}${assessmentPath}`,
   };
 }

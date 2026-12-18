@@ -21,6 +21,7 @@ import { z } from "zod";
 import { env } from "../config/env.js";
 import { generateCandidateAssessmentQuestions } from "../services/ai.service.js";
 import { ensureJobScreeningQuestions } from "../services/screeningAi.service.js";
+import { ensureRound1InviteAndSendForApplication } from "../services/automation.service.js";
 import { sendTemplate } from "../services/email.service.js";
 import { storeUpload } from "../services/file.service.js";
 import { interviewToken } from "../services/livekit.service.js";
@@ -760,13 +761,16 @@ export const getApplication = ah(async (req, res) => {
 export const changeApplicationStage = ah(async (req, res) => {
   const app = await tenantApp(req, req.params.id!);
   const { stage, note } = parse(stageChangeSchema, req.body);
-  const updated = await changeStage(app.id, stage, userOf(req).id, note);
-  if (stage === "ON_HOLD" || app.stage === "ON_HOLD") {
-    res.json(await prisma.application.update({
+  const nextStage = stage === "SHORTLISTED" ? "ASSESSMENT" : stage;
+  let updated = await changeStage(app.id, nextStage, userOf(req).id, note);
+  if (nextStage === "ON_HOLD" || app.stage === "ON_HOLD") {
+    updated = await prisma.application.update({
       where: { id: app.id },
-      data: { holdReason: stage === "ON_HOLD" ? note ?? null : null },
-    }));
-    return;
+      data: { holdReason: nextStage === "ON_HOLD" ? note ?? null : null },
+    });
+  }
+  if (nextStage === "ASSESSMENT") {
+    await ensureRound1InviteAndSendForApplication(app.id);
   }
   res.json(updated);
 });
@@ -786,7 +790,11 @@ export const overrideEligibility = ah(async (req, res) => {
     data: { applicationId: app.id, staffUserId: userOf(req).id, decision, reason },
   });
   await internalEvent(app.id, "eligibility_override", { decision, overrideId: override.id }, userOf(req).id);
-  if (decision === "ADVANCE") await advanceTo(app.id, "IN_REVIEW", userOf(req).id);
+  if (decision === "ADVANCE") {
+    await advanceTo(app.id, "ASSESSMENT", userOf(req).id);
+    await prisma.application.update({ where: { id: app.id }, data: { holdReason: null } });
+    await ensureRound1InviteAndSendForApplication(app.id);
+  }
   if (decision === "NOT_SELECTED") await changeStage(app.id, "NOT_SELECTED", userOf(req).id, reason);
   res.status(201).json(override);
 });

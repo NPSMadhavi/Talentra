@@ -148,12 +148,85 @@ export function normalizeQuestionPoints<T extends { points: number }>(items: T[]
   return scaled;
 }
 
+function buildDefaultMcqOptionsForPrompt(prompt: string, category: string): string[] {
+  const text = `${category} ${prompt}`.toLowerCase();
+  if (text.includes("year") || text.includes("experience")) {
+    return [
+      "5+ years of relevant experience",
+      "3–5 years of relevant experience",
+      "1–3 years of relevant experience",
+      "Less than 1 year",
+    ];
+  }
+  if (text.includes("education") || text.includes("degree") || text.includes("qualification")) {
+    return [
+      "Master's / Postgraduate degree in a relevant field",
+      "Bachelor's degree in a relevant field",
+      "Diploma / Equivalent technical certification",
+      "Other / Self-taught without formal degree",
+    ];
+  }
+  if (text.includes("eligib") || text.includes("location") || text.includes("availab") || text.includes("relocat") || text.includes("notice") || text.includes("work")) {
+    return [
+      "Available immediately / within 15 days (on-site / hybrid)",
+      "Available within 30 days",
+      "Available within 60 days",
+      "Require remote-only or unable to relocate",
+    ];
+  }
+  if (text.includes("skill") || text.includes("stack") || text.includes("tech") || text.includes("tool")) {
+    return [
+      "Hands-on production experience with all core technologies",
+      "Strong working knowledge of most required technologies",
+      "Basic familiarity from academic or personal projects",
+      "No prior hands-on experience with these technologies",
+    ];
+  }
+  return [
+    "Fully meets and exceeds the requirement",
+    "Meets the core requirement with hands-on experience",
+    "Partially meets the requirement",
+    "Does not meet this requirement",
+  ];
+}
+
 function buildFallbackJdQuestions(job: Pick<Job, "title" | "department" | "location" | "experienceText" | "workplaceType" | "summary">): GeneratedScreeningQuestion[] {
   const title = job.title || "this role";
   const dept = job.department || "the relevant domain";
   const exp = job.experienceText || "the required experience level";
   const workplace = job.workplaceType || "HYBRID";
   const location = job.location || "the specified work location";
+
+  const q1Opts = [
+    `Meets or exceeds ${exp}`,
+    "2–4 years of relevant experience",
+    "1–2 years of relevant experience",
+    "Less than 1 year",
+  ];
+  const q2Opts = [
+    "Hands-on production experience with all key required tools and technologies",
+    "Strong working knowledge of most required skills",
+    "Basic familiarity from academic or personal projects",
+    "No prior hands-on experience with these technologies",
+  ];
+  const q3Opts = [
+    "Master's / Postgraduate degree in a relevant field",
+    "Bachelor's degree in a relevant field",
+    "Diploma / Equivalent certification",
+    "Do not meet the formal qualification requirement",
+  ];
+  const q4Opts = [
+    `Delivered multiple end-to-end production projects as a ${title}`,
+    "Contributed to production deliverables within a team",
+    "Assisted on small modules or internal tools only",
+    "No prior role-specific delivery experience",
+  ];
+  const q5Opts = [
+    `Eligible to work in ${location} (${workplace}) and available within 30 days`,
+    `Eligible to work in ${location} (${workplace}), 31–60 days notice`,
+    "Require visa sponsorship or >60 days notice",
+    "Unable to work in this location or work mode",
+  ];
 
   return [
     {
@@ -162,14 +235,16 @@ function buildFallbackJdQuestions(job: Pick<Job, "title" | "department" | "locat
       category: "Relevant Work Experience",
       points: 20,
       required: true,
-      options: [
-        `Meets or exceeds ${exp}`,
-        "2–4 years of relevant experience",
-        "1–2 years of relevant experience",
-        "Less than 1 year",
-      ],
+      options: q1Opts,
       correctOptionIndex: 0,
-      expectedAnswer: `Meets or exceeds ${exp}`,
+      expectedAnswer: q1Opts[0] ?? "",
+      rubric: {
+        source: "jd_template",
+        mcqOptions: q1Opts,
+        mcqExpectedAnswer: q1Opts[0] ?? "",
+        yesNoOptions: ["Yes", "No"],
+        yesNoExpectedAnswer: "Yes",
+      },
     },
     {
       prompt: `Which statement best describes your proficiency with the core skills and technologies listed for ${title}?`,
@@ -177,14 +252,16 @@ function buildFallbackJdQuestions(job: Pick<Job, "title" | "department" | "locat
       category: "Required Skills & Technologies",
       points: 25,
       required: true,
-      options: [
-        "Hands-on production experience with all key required tools and technologies",
-        "Strong working knowledge of most required skills",
-        "Basic familiarity from academic or personal projects",
-        "No prior hands-on experience with these technologies",
-      ],
+      options: q2Opts,
       correctOptionIndex: 0,
-      expectedAnswer: "Hands-on production experience with all key required tools and technologies",
+      expectedAnswer: q2Opts[0] ?? "",
+      rubric: {
+        source: "jd_template",
+        mcqOptions: q2Opts,
+        mcqExpectedAnswer: q2Opts[0] ?? "",
+        yesNoOptions: ["Yes", "No"],
+        yesNoExpectedAnswer: "Yes",
+      },
     },
     {
       prompt: `Do you hold the educational qualifications required for ${title}?`,
@@ -195,6 +272,13 @@ function buildFallbackJdQuestions(job: Pick<Job, "title" | "department" | "locat
       options: ["Yes", "No"],
       correctOptionIndex: 0,
       expectedAnswer: "Yes",
+      rubric: {
+        source: "jd_template",
+        mcqOptions: q3Opts,
+        mcqExpectedAnswer: q3Opts[1],
+        yesNoOptions: ["Yes", "No"],
+        yesNoExpectedAnswer: "Yes",
+      },
     },
     {
       prompt: `What best describes your job-specific project delivery experience in ${dept}?`,
@@ -202,14 +286,16 @@ function buildFallbackJdQuestions(job: Pick<Job, "title" | "department" | "locat
       category: "Job-Specific Experience",
       points: 25,
       required: true,
-      options: [
-        `Delivered multiple end-to-end production projects as a ${title}`,
-        "Contributed to production deliverables within a team",
-        "Assisted on small modules or internal tools only",
-        "No prior role-specific delivery experience",
-      ],
+      options: q4Opts,
       correctOptionIndex: 0,
-      expectedAnswer: `Delivered multiple end-to-end production projects as a ${title}`,
+      expectedAnswer: q4Opts[0] ?? "",
+      rubric: {
+        source: "jd_template",
+        mcqOptions: q4Opts,
+        mcqExpectedAnswer: q4Opts[0] ?? "",
+        yesNoOptions: ["Yes", "No"],
+        yesNoExpectedAnswer: "Yes",
+      },
     },
     {
       prompt: `Are you eligible to work in ${location} (${workplace}) and available to join within the hiring timeline?`,
@@ -220,6 +306,13 @@ function buildFallbackJdQuestions(job: Pick<Job, "title" | "department" | "locat
       options: ["Yes", "No"],
       correctOptionIndex: 0,
       expectedAnswer: "Yes",
+      rubric: {
+        source: "jd_template",
+        mcqOptions: q5Opts,
+        mcqExpectedAnswer: q5Opts[0],
+        yesNoOptions: ["Yes", "No"],
+        yesNoExpectedAnswer: "Yes",
+      },
     },
   ];
 }
@@ -251,6 +344,10 @@ Strict Rules:
 - Keep every question short, clear, and easy to understand.
 - "MCQ" questions MUST have 3 to 5 relevant, distinct answer options.
 - "YES_NO" questions MUST have exact options ["Yes", "No"].
+- IMPORTANT: For EVERY question (even if "type" is "YES_NO" or "MCQ"), ALWAYS generate BOTH:
+  1. "mcqOptions": 4 specific, relevant Multiple Choice options tailored to that exact question, and "mcqExpectedAnswer" matching the preferred MCQ option.
+  2. "yesNoOptions": ["Yes", "No"], and "yesNoExpectedAnswer": "Yes" or "No".
+  This allows HR to switch any question between Multiple Choice and Yes / No without losing tailored options.
 - Every question must have "required": true, a positive integer "points" (all 5 sum to 100), "correctOptionIndex" (0-based integer), and "expectedAnswer" matching the preferred option.
 
 Respond ONLY with valid JSON matching:
@@ -263,6 +360,10 @@ Respond ONLY with valid JSON matching:
       "points": 20,
       "required": true,
       "options": ["Option A", "Option B", "Option C", "Option D"],
+      "mcqOptions": ["Option A", "Option B", "Option C", "Option D"],
+      "mcqExpectedAnswer": "Option A",
+      "yesNoOptions": ["Yes", "No"],
+      "yesNoExpectedAnswer": "Yes",
       "correctOptionIndex": 0,
       "expectedAnswer": "Option A"
     }
@@ -290,23 +391,38 @@ Respond ONLY with valid JSON matching:
 
           const rawType = String(raw?.type || "MCQ").toUpperCase();
           const type: UiQuestionType = rawType === "YES_NO" ? "YES_NO" : "MCQ";
+          const category = String(raw?.category || "Role Fit").trim();
 
-          let options: string[] = Array.isArray(raw?.options)
+          const rawMcqPool: string[] = Array.isArray(raw?.mcqOptions)
+            ? Array.from(new Set(raw.mcqOptions.map((o: unknown) => String(o).trim()).filter(Boolean)))
+            : [];
+          let rawOptions: string[] = Array.isArray(raw?.options)
             ? Array.from(new Set(raw.options.map((o: unknown) => String(o).trim()).filter(Boolean)))
             : [];
-          if (type === "YES_NO") {
-            options = ["Yes", "No"];
-          } else {
-            options = options.slice(0, 5);
-            if (options.length < 3) {
-              options = [
-                "Meets all role requirements with hands-on experience",
-                "Meets most requirements with working knowledge",
-                "Basic familiarity only",
-                "Does not meet this requirement",
-              ];
-            }
-          }
+
+          const isYesNoPair = (arr: string[]) =>
+            arr.length === 2 &&
+            arr.some((x) => x.toLowerCase() === "yes") &&
+            arr.some((x) => x.toLowerCase() === "no");
+
+          let mcqOptions: string[] =
+            rawMcqPool.length >= 3 && !isYesNoPair(rawMcqPool)
+              ? rawMcqPool.slice(0, 5)
+              : rawOptions.length >= 3 && !isYesNoPair(rawOptions)
+                ? rawOptions.slice(0, 5)
+                : buildDefaultMcqOptionsForPrompt(promptText, category);
+
+          const mcqExpectedAnswer =
+            String(raw?.mcqExpectedAnswer || "").trim() && mcqOptions.includes(String(raw?.mcqExpectedAnswer || "").trim())
+              ? String(raw.mcqExpectedAnswer).trim()
+              : mcqOptions[0];
+
+          const yesNoExpectedAnswer =
+            String(raw?.yesNoExpectedAnswer || raw?.expectedAnswer || "Yes").trim().toLowerCase() === "no"
+              ? "No"
+              : "Yes";
+
+          const options = type === "YES_NO" ? ["Yes", "No"] : mcqOptions;
 
           const correctOptionIndex =
             typeof raw?.correctOptionIndex === "number" &&
@@ -318,14 +434,24 @@ Respond ONLY with valid JSON matching:
           cleaned.push({
             prompt: promptText,
             type,
-            category: String(raw?.category || "Role Fit").trim(),
+            category,
             points: typeof raw?.points === "number" && raw.points > 0 ? Math.round(raw.points) : 20,
             required: true,
             options,
             correctOptionIndex,
-            expectedAnswer: String(options[correctOptionIndex] || raw?.expectedAnswer || options[0] || "Yes").trim(),
+            expectedAnswer:
+              type === "YES_NO"
+                ? yesNoExpectedAnswer
+                : String(options[correctOptionIndex] || raw?.expectedAnswer || mcqExpectedAnswer).trim(),
             placeholder: null,
-            rubric: { source: "ai_jd_generator", model: env.AI_MODEL || "gateway" },
+            rubric: {
+              source: "ai_jd_generator",
+              model: env.AI_MODEL || "gateway",
+              mcqOptions,
+              mcqExpectedAnswer,
+              yesNoOptions: ["Yes", "No"],
+              yesNoExpectedAnswer,
+            },
           });
         }
 
@@ -348,12 +474,44 @@ Respond ONLY with valid JSON matching:
 }
 
 export function serializeJobQuestionForUi(q: JobQuestion) {
+  const uiType = toUiQuestionType(q.type, q.options || []);
+  const rubric = (q.rubric && typeof q.rubric === "object" && !Array.isArray(q.rubric)
+    ? q.rubric
+    : {}) as Record<string, unknown>;
+  const rawMcq = Array.isArray(rubric.mcqOptions)
+    ? rubric.mcqOptions.map((o) => String(o).trim()).filter(Boolean)
+    : [];
+  const currentOpts = Array.isArray(q.options) ? q.options : [];
+  const mcqOptions =
+    rawMcq.length >= 3
+      ? rawMcq.slice(0, 5)
+      : uiType === "MCQ" && currentOpts.length >= 3
+        ? currentOpts.slice(0, 5)
+        : buildDefaultMcqOptionsForPrompt(q.prompt, q.category || "");
+  const mcqExpectedAnswer =
+    typeof rubric.mcqExpectedAnswer === "string" && mcqOptions.includes(rubric.mcqExpectedAnswer)
+      ? rubric.mcqExpectedAnswer
+      : uiType === "MCQ" && q.expectedAnswer && mcqOptions.includes(q.expectedAnswer)
+        ? q.expectedAnswer
+        : mcqOptions[0];
+  const yesNoExpectedAnswer =
+    typeof rubric.yesNoExpectedAnswer === "string" &&
+    (rubric.yesNoExpectedAnswer === "Yes" || rubric.yesNoExpectedAnswer === "No")
+      ? rubric.yesNoExpectedAnswer
+      : uiType === "YES_NO" && (q.expectedAnswer === "Yes" || q.expectedAnswer === "No")
+        ? q.expectedAnswer
+        : "Yes";
+
   return {
     id: q.id,
     jobId: q.jobId,
     prompt: q.prompt,
-    type: toUiQuestionType(q.type, q.options || []),
-    options: q.options || [],
+    type: uiType,
+    options: currentOpts,
+    mcqOptions,
+    mcqExpectedAnswer,
+    yesNoOptions: ["Yes", "No"],
+    yesNoExpectedAnswer,
     correctOptionIndex: q.correctOptionIndex ?? undefined,
     placeholder: q.placeholder ?? q.helpText ?? undefined,
     maxExpectedValue: q.maxExpectedValue ?? undefined,

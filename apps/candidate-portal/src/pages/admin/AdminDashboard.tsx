@@ -3955,18 +3955,29 @@ export function AdminDashboard() {
                           }
                         } catch { }
                       }
+                      const hasRound1QuestionReviews = Array.isArray((activeReviewApp as any).round1QuestionReviews) && (activeReviewApp as any).round1QuestionReviews.length > 0;
+                      const isRound1ProctoringHoldFlag = (() => {
+                        try {
+                          return localStorage.getItem(`bh_assessment_disqualified_${activeReviewApp.id}`) === "1";
+                        } catch {
+                          return false;
+                        }
+                      })();
+                      const hasRound1Activity =
+                        ["ASSESSMENT", "TEST_SUBMITTED", "ASSESSMENT_SUBMITTED", "INTERVIEW", "OFFER", "ONBOARDING", "HIRED"].includes(activeReviewApp.stage) ||
+                        Boolean(activeReviewApp.round1Assigned) ||
+                        Boolean(activeReviewApp.round1Submitted) ||
+                        Boolean(activeReviewApp.round1Passed) ||
+                        hasRound1QuestionReviews ||
+                        r1ProctoringLogs.length > 0 ||
+                        isRound1ProctoringHoldFlag;
+                      const isScreeningOnHold =
+                        activeReviewApp.stage === "ON_HOLD" && !hasRound1Activity;
                       const isRound1OnHold =
-                        activeReviewApp.stage === "ON_HOLD" ||
+                        (activeReviewApp.stage === "ON_HOLD" && hasRound1Activity) ||
                         (!isDisqualified &&
                           !["INTERVIEW", "OFFER", "HIRED", "TEST_SUBMITTED", "ASSESSMENT_SUBMITTED"].includes(activeReviewApp.stage) &&
-                          (r1ProctoringLogs.length >= 5 ||
-                            (() => {
-                              try {
-                                return localStorage.getItem(`bh_assessment_disqualified_${activeReviewApp.id}`) === "1";
-                              } catch {
-                                return false;
-                              }
-                            })()));
+                          (r1ProctoringLogs.length >= 5 || isRound1ProctoringHoldFlag));
                       const isPassed = ["INTERVIEW", "OFFER", "ONBOARDING", "HIRED"].includes(activeReviewApp.stage);
                       const r1Score = isDisqualified ? 0 : (activeReviewApp.round1Score ?? 0);
 
@@ -4199,6 +4210,11 @@ export function AdminDashboard() {
                                       Not sent
                                     </span>
                                   )}
+                                  {isScreeningOnHold && (
+                                    <span className="rounded-full bg-amber-100 text-amber-800 border border-amber-300 px-2.5 py-0.5 text-xs font-bold">
+                                      On Hold
+                                    </span>
+                                  )}
                                 </div>
                                 <svg
                                   className={`h-4 w-4 shrink-0 text-ink-muted transition-transform duration-200 ${reviewTalentraScoreOpen ? "rotate-180" : ""}`}
@@ -4253,17 +4269,17 @@ export function AdminDashboard() {
                                 </div>
                               )}
 
-                            {(activeReviewApp.stage === "ON_HOLD" || (activeReviewApp as any).holdReason || (activeReviewApp as any).screeningAiReason) && (
+                            {(isScreeningOnHold || (!isRound1OnHold && (activeReviewApp as any).holdReason) || (activeReviewApp as any).screeningAiReason) && (
                               <div
-                                className={`rounded-xl border p-4 text-xs space-y-3 ${activeReviewApp.stage === "ON_HOLD"
+                                className={`rounded-xl border p-4 text-xs space-y-3 ${isScreeningOnHold
                                   ? "border-amber-300 bg-amber-50 text-amber-950"
                                   : "border-emerald-200 bg-emerald-50 text-emerald-950"
                                   }`}
                               >
                                 <div>
                                   <strong className="block mb-1">
-                                    {activeReviewApp.stage === "ON_HOLD"
-                                      ? "Application ON HOLD — Detailed Reason & Proctoring Audit"
+                                    {isScreeningOnHold
+                                      ? "Application ON HOLD — Screening Review"
                                       : "AI Automated Evaluation: Shortlisted"}
                                   </strong>
                                   <p className="leading-relaxed">
@@ -4304,7 +4320,7 @@ export function AdminDashboard() {
                                   );
                                 })()}
 
-                                {activeReviewApp.stage === "ON_HOLD" && (
+                                {isScreeningOnHold && (
                                   <div className="flex flex-wrap items-center gap-2 pt-1">
                                     <Button
                                       type="button"
@@ -4414,13 +4430,7 @@ export function AdminDashboard() {
                           </div>
 
                           {/* ROUND 1: COMPLETE FIRST ROUND MARKS & ASSESSMENT REPORT (only shown once Round 1 is assigned/active) */}
-                          {(["ASSESSMENT", "ON_HOLD", "TEST_SUBMITTED", "ASSESSMENT_SUBMITTED", "INTERVIEW", "OFFER", "HIRED"].includes(activeReviewApp.stage) ||
-                            activeReviewApp.round1Assigned ||
-                            activeReviewApp.round1Submitted ||
-                            activeReviewApp.round1Passed ||
-                            isRound1OnHold ||
-                            isDisqualified ||
-                            r1ProctoringLogs.length > 0) && (
+                          {(hasRound1Activity || isDisqualified) && (
                               <div className="rounded-xl border border-line bg-white">
                                 <button
                                   type="button"
@@ -4455,7 +4465,7 @@ export function AdminDashboard() {
                                     ) : isRound1OnHold ? (
                                       <span className="rounded-full bg-rose-100 text-rose-800 border border-rose-300 px-2.5 py-0.5 text-xs font-bold flex items-center gap-1.5">
                                         <Alert size={13} className="text-rose-700" />
-                                        <span>On Hold · Proctoring Review ({r1ProctoringLogs.length || 5} Alerts)</span>
+                                        <span>On Hold · Proctoring Review ({r1ProctoringLogs.length} Alerts)</span>
                                       </span>
                                     ) : isDisqualified ? (
                                       <span className="rounded-full bg-rose-100 text-rose-800 px-2.5 py-0.5 text-xs font-bold flex items-center gap-1.5">
@@ -4484,7 +4494,7 @@ export function AdminDashboard() {
                                 {reviewRound1CardOpen && (
                                   <div className="border-t border-line px-4 py-4 space-y-4">
 
-                                {(isRound1OnHold || isDisqualified || (activeReviewApp as any).holdReason || r1ProctoringLogs.length > 0) && (() => {
+                                {(isRound1OnHold || isDisqualified || (hasRound1Activity && (activeReviewApp as any).holdReason) || r1ProctoringLogs.length > 0) && (() => {
                                   const seenLogKeys = new Set<string>();
                                   const uniqueLogs = r1ProctoringLogs.filter((log: any) => {
                                     const k = String(log.id || `${log.eventType || ""}|${log.description || ""}|${log.timestamp || ""}`);

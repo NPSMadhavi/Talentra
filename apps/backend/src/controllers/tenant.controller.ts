@@ -2708,6 +2708,25 @@ export const saveJobScreeningQuestions = ah(async (req, res) => {
             ? rawOptions.slice(0, 5)
             : ["Option A", "Option B", "Option C"];
       const points = Number(q?.points) > 0 ? Math.round(Number(q.points)) : 20;
+      const existingRubric =
+        existing?.rubric && typeof existing.rubric === "object" && !Array.isArray(existing.rubric)
+          ? (existing.rubric as Record<string, unknown>)
+          : {};
+      const nextMcqOptions =
+        Array.isArray(q?.mcqOptions) && q.mcqOptions.length >= 3
+          ? q.mcqOptions.map((o: unknown) => String(o).trim()).filter(Boolean).slice(0, 5)
+          : uiType === "MCQ"
+            ? options
+            : Array.isArray(existingRubric.mcqOptions)
+              ? existingRubric.mcqOptions
+              : undefined;
+      const nextRubric = {
+        ...existingRubric,
+        ...(nextMcqOptions ? { mcqOptions: nextMcqOptions } : {}),
+        ...(q?.mcqExpectedAnswer ? { mcqExpectedAnswer: String(q.mcqExpectedAnswer) } : uiType === "MCQ" && q?.expectedAnswer ? { mcqExpectedAnswer: String(q.expectedAnswer) } : {}),
+        yesNoOptions: ["Yes", "No"],
+        ...(q?.yesNoExpectedAnswer ? { yesNoExpectedAnswer: String(q.yesNoExpectedAnswer) } : uiType === "YES_NO" && q?.expectedAnswer ? { yesNoExpectedAnswer: String(q.expectedAnswer) } : {}),
+      };
 
       if (existing) {
         keptIds.add(existing.id);
@@ -2740,6 +2759,7 @@ export const saveJobScreeningQuestions = ah(async (req, res) => {
             isAiGenerated: nextManual ? existing.isAiGenerated : true,
             isManuallyEdited: nextManual,
             jdSnapshotHash: existing.jdSnapshotHash || currentHash,
+            rubric: nextRubric,
           },
         });
       } else {
@@ -2761,6 +2781,7 @@ export const saveJobScreeningQuestions = ah(async (req, res) => {
             isAiGenerated: false,
             isManuallyEdited: true,
             jdSnapshotHash: currentHash,
+            rubric: nextRubric,
           },
         });
         keptIds.add(created.id);

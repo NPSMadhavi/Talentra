@@ -142,59 +142,26 @@ export function OfferModule({
       const saved = localStorage.getItem("bh_offers_list");
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        if (Array.isArray(parsed)) {
+          return parsed.filter(
+            (o: any) => !(o?.id === "offer-101" && o?.candidateEmail === "amit.patel@example.com"),
+          );
+        }
       }
     } catch { }
 
-    // Seed default offers
-    return [
-      {
-        id: "offer-101",
-        candidateId: "app-105",
-        candidateName: "Amit Patel",
-        candidateEmail: "amit.patel@example.com",
-        candidateAddress: "Plot 42, Tech Enclave, Madhapur, Hyderabad, TS",
-        jobTitle: "Senior DevOps Engineer",
-        department: "Infrastructure",
-        reportingManager: "Engineering Director",
-        companyName: tenant.name || "Talentra AI",
-        companyAddress: "Level 4, Cyber Gateway, HITEC City, Hyderabad - 500081",
-        companyEmail: "hr@talentra.sg",
-        companyWebsite: "https://talentra.sg",
-        contactNumber: "+91 98480 11221",
-        offerDate: "20/11/2026",
-        referenceNo: "OFFER-2026-001",
-        joiningDate: "01/12/2026",
-        workLocation: "Visakhapatnam (Hybrid)",
-        annualCtc: "24,00,000",
-        ctcInWords: "Twenty Four Lakhs Rupees Only",
-        employmentType: "Full-Time",
-        probationPeriod: "3 Months",
-        workingDays: "Monday to Friday",
-        workingHours: "9:30 AM to 6:30 PM",
-        noticePeriodProbation: "30",
-        noticePeriodConfirmed: "60",
-        offerExpiryDate: "27/11/2026",
-        hrManagerName: "Tanuja HR",
-        hrDesignation: "Head of Talent Acquisition & HR",
-        status: "PENDING_SIGNATURE",
-        issuedAt: "Today",
-        offerLetterName: "Amit_Patel_3Page_Offer_Letter.pdf",
-      },
-    ];
+    return [];
   });
 
-  // Shortlisted / Selected Candidates from Pipeline
+  // Shortlisted / Selected Candidates from Pipeline (only after passing all rounds)
   const shortlistedCandidates = useMemo(() => {
     return applications.filter((app) => {
       const s = (app.stage || "").toUpperCase();
       return (
         s === "SELECTED" ||
-        s === "SHORTLISTED" ||
         s === "OFFER" ||
-        s === "HIRED" ||
-        s === "INTERVIEW_COMPLETED" ||
-        app.score >= 70
+        s === "ONBOARDING" ||
+        s === "HIRED"
       );
     });
   }, [applications]);
@@ -743,7 +710,18 @@ export function OfferModule({
             {(() => {
               const q = searchQuery.trim().toLowerCase();
               const offerOnlyRows = offers
-                .filter((o) => !shortlistedCandidates.some((c) => c.id === o.candidateId))
+                .filter((o) => {
+                  if (shortlistedCandidates.some((c) => c.id === o.candidateId)) return false;
+                  if (o.id === "offer-101" && o.candidateEmail === "amit.patel@example.com") return false;
+                  const matchingApp = applications.find((a) => a.id === o.candidateId);
+                  if (matchingApp) {
+                    const s = (matchingApp.stage || "").toUpperCase();
+                    if (!["SELECTED", "OFFER", "ONBOARDING", "HIRED"].includes(s)) {
+                      return o.status === "PENDING_SIGNATURE" || o.status === "ACCEPTED";
+                    }
+                  }
+                  return true;
+                })
                 .map((o) => ({
                   id: o.candidateId,
                   candidateName: o.candidateName,

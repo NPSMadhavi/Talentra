@@ -23,6 +23,10 @@ export interface ScreeningQuestion {
   prompt: string;
   type: ScreeningQuestionType;
   options: string[];
+  mcqOptions?: string[];
+  mcqExpectedAnswer?: string;
+  yesNoOptions?: string[];
+  yesNoExpectedAnswer?: string;
   correctOptionIndex?: number;
   placeholder?: string;
   maxExpectedValue?: number;
@@ -33,6 +37,48 @@ export interface ScreeningQuestion {
   isAiGenerated?: boolean;
   isManuallyEdited?: boolean;
   jdSnapshotHash?: string;
+}
+
+function buildContextualMcqOptions(prompt: string, category?: string): string[] {
+  const text = `${category || ""} ${prompt}`.toLowerCase();
+  if (text.includes("year") || text.includes("experience")) {
+    return [
+      "5+ years of relevant experience",
+      "3–5 years of relevant experience",
+      "1–3 years of relevant experience",
+      "Less than 1 year",
+    ];
+  }
+  if (text.includes("education") || text.includes("degree") || text.includes("qualification")) {
+    return [
+      "Master's / Postgraduate degree in a relevant field",
+      "Bachelor's degree in a relevant field",
+      "Diploma / Equivalent technical certification",
+      "Other / Self-taught without formal degree",
+    ];
+  }
+  if (text.includes("eligib") || text.includes("location") || text.includes("availab") || text.includes("relocat") || text.includes("notice") || text.includes("work")) {
+    return [
+      "Available immediately / within 15 days",
+      "Available within 30 days",
+      "Available within 60 days",
+      "Unable to meet location or timeline requirements",
+    ];
+  }
+  if (text.includes("skill") || text.includes("stack") || text.includes("tech") || text.includes("tool")) {
+    return [
+      "Hands-on production experience with all core technologies",
+      "Strong working knowledge of most required technologies",
+      "Basic familiarity from academic or personal projects",
+      "No prior hands-on experience with these technologies",
+    ];
+  }
+  return [
+    "Fully meets and exceeds the requirement",
+    "Meets the core requirement with hands-on experience",
+    "Partially meets the requirement",
+    "Does not meet this requirement",
+  ];
 }
 
 export interface RoleThresholdPolicy {
@@ -590,6 +636,15 @@ export function BrutallyScoreModule({ jobs, tenant, applications = [] }: Brutall
         if (typeof updates.correctOptionIndex === "number" && next.options[updates.correctOptionIndex]) {
           next.expectedAnswer = next.options[updates.correctOptionIndex];
         }
+        if (next.type === "MCQ") {
+          next.mcqOptions = next.options;
+          if (next.expectedAnswer) next.mcqExpectedAnswer = next.expectedAnswer;
+        } else if (next.type === "YES_NO") {
+          next.yesNoOptions = ["Yes", "No"];
+          if (next.expectedAnswer === "Yes" || next.expectedAnswer === "No") {
+            next.yesNoExpectedAnswer = next.expectedAnswer;
+          }
+        }
         return next;
       }),
     );
@@ -849,23 +904,54 @@ export function BrutallyScoreModule({ jobs, tenant, applications = [] }: Brutall
                     value={q.type === "YES_NO" ? "YES_NO" : "MCQ"}
                     onChange={(e) => {
                       const nextType = e.target.value as ScreeningQuestionType;
+                      const isYesNoPair = (arr: string[]) =>
+                        arr.length === 2 &&
+                        arr.some((x) => x.toLowerCase() === "yes") &&
+                        arr.some((x) => x.toLowerCase() === "no");
+
                       if (nextType === "YES_NO") {
+                        const savedMcq =
+                          q.options.length >= 3 && !isYesNoPair(q.options)
+                            ? q.options.slice(0, 5)
+                            : q.mcqOptions;
+                        const savedMcqExpected =
+                          q.type === "MCQ" && q.expectedAnswer ? q.expectedAnswer : q.mcqExpectedAnswer;
+                        const ynOpts = q.yesNoOptions && q.yesNoOptions.length === 2 ? q.yesNoOptions : ["Yes", "No"];
+                        const ynExpected = q.yesNoExpectedAnswer === "No" ? "No" : "Yes";
                         handleUpdateScreeningQuestion(q.id, {
                           type: "YES_NO",
-                          options: ["Yes", "No"],
-                          correctOptionIndex: 0,
-                          expectedAnswer: "Yes",
+                          mcqOptions: savedMcq,
+                          mcqExpectedAnswer: savedMcqExpected,
+                          yesNoOptions: ynOpts,
+                          yesNoExpectedAnswer: ynExpected,
+                          options: ynOpts,
+                          correctOptionIndex: ynExpected === "No" ? 1 : 0,
+                          expectedAnswer: ynExpected,
                         });
                       } else {
+                        const savedYnExpected =
+                          q.type === "YES_NO" && (q.expectedAnswer === "Yes" || q.expectedAnswer === "No")
+                            ? q.expectedAnswer
+                            : q.yesNoExpectedAnswer;
                         const nextOpts =
-                          q.options.length >= 3 && !(q.options.length === 2 && q.options[0] === "Yes")
-                            ? q.options.slice(0, 5)
-                            : ["Option 1", "Option 2", "Option 3", "Option 4"];
+                          q.mcqOptions && q.mcqOptions.length >= 3 && !isYesNoPair(q.mcqOptions)
+                            ? q.mcqOptions.slice(0, 5)
+                            : q.options.length >= 3 && !isYesNoPair(q.options)
+                              ? q.options.slice(0, 5)
+                              : buildContextualMcqOptions(q.prompt, q.category);
+                        const nextExpected =
+                          q.mcqExpectedAnswer && nextOpts.includes(q.mcqExpectedAnswer)
+                            ? q.mcqExpectedAnswer
+                            : (nextOpts[0] ?? "");
+                        const nextIdx = Math.max(0, nextOpts.indexOf(nextExpected));
                         handleUpdateScreeningQuestion(q.id, {
                           type: "MCQ",
+                          yesNoExpectedAnswer: savedYnExpected,
+                          mcqOptions: nextOpts,
+                          mcqExpectedAnswer: nextExpected,
                           options: nextOpts,
-                          correctOptionIndex: 0,
-                          expectedAnswer: nextOpts[0],
+                          correctOptionIndex: nextIdx,
+                          expectedAnswer: nextExpected,
                         });
                       }
                     }}
