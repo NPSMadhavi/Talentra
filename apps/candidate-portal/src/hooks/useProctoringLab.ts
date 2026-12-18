@@ -186,7 +186,7 @@ export function useProctoringLab({
       const createRes = await fetch("/api/proctor-lab/sessions", {
         method: "POST",
         credentials: "include",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "x-verity-csrf": "1" },
         body: JSON.stringify({
           title: `Talentra AI ${roundLabel}`,
           candidateName: candidateName || "Candidate",
@@ -211,7 +211,7 @@ export function useProctoringLab({
       const authRes = await fetch(`/api/proctor-lab/sessions/${id}/candidate-auth`, {
         method: "POST",
         credentials: "include",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "x-verity-csrf": "1" },
         body: JSON.stringify({}),
       });
       if (!authRes.ok) {
@@ -247,7 +247,7 @@ export function useProctoringLab({
         const res = await fetch(`/api/proctor-lab/sessions/${id}/baseline`, {
           method: "POST",
           credentials: "include",
-          headers: { "Content-Type": "image/jpeg" },
+          headers: { "Content-Type": "image/jpeg", "x-verity-csrf": "1" },
           signal: AbortSignal.timeout(15000),
           body: blob,
         });
@@ -326,6 +326,9 @@ export function useProctoringLab({
         } catch {}
       }
 
+      // Ensure hidden video is attached to DOM and playing `stream` before local landmark detection
+      await captureJpegFromStream(stream, hiddenVideoRef).catch(() => null);
+
       const progressTimer = window.setInterval(() => {
         const elapsed = Date.now() - startedAt;
         const pct = Math.min(99, Math.round((elapsed / TOTAL_DURATION_MS) * 100));
@@ -370,7 +373,7 @@ export function useProctoringLab({
               const res = await fetch(`/api/proctor-lab/sessions/${id}/calibrate-sample?target=${target}`, {
                 method: "POST",
                 credentials: "include",
-                headers: { "Content-Type": "image/jpeg" },
+                headers: { "Content-Type": "image/jpeg", "x-verity-csrf": "1" },
                 signal: AbortSignal.timeout(10000),
                 body: blob,
               });
@@ -417,7 +420,7 @@ export function useProctoringLab({
             await fetch(`/api/proctor-lab/sessions/${id}/calibration/complete`, {
               method: "POST",
               credentials: "include",
-              headers: { "Content-Type": "application/json" },
+              headers: { "Content-Type": "application/json", "x-verity-csrf": "1" },
               body: JSON.stringify({}),
             }).catch(() => undefined);
           }
@@ -455,11 +458,11 @@ export function useProctoringLab({
       hiddenVideoRef.current = null;
     }
     const id = sessionIdRef.current;
-    if (id) {
+    if (id && !id.startsWith("local-")) {
       await fetch(`/api/proctor-lab/sessions/${id}/stop`, {
         method: "POST",
         credentials: "include",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "x-verity-csrf": "1" },
         body: JSON.stringify({}),
       }).catch(() => undefined);
     }
@@ -475,7 +478,7 @@ export function useProctoringLab({
       await fetch(`/api/proctor-lab/sessions/${id}/start`, {
         method: "POST",
         credentials: "include",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "x-verity-csrf": "1" },
         body: JSON.stringify({}),
       }).catch(() => undefined);
 
@@ -503,7 +506,7 @@ export function useProctoringLab({
             await fetch(`/api/proctor-lab/sessions/${sessionIdRef.current}/frame`, {
               method: "POST",
               credentials: "include",
-              headers: { "Content-Type": "image/jpeg" },
+              headers: { "Content-Type": "image/jpeg", "x-verity-csrf": "1" },
               body: blob,
             });
           }

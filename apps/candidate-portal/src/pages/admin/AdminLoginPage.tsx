@@ -5,11 +5,7 @@ import type { AdminCompanyChoice } from "@verity/shared";
 import { TalentraLogo } from "@/components/layout/BrandMark";
 import { Button } from "@/components/ui/Button";
 import { InlineError, Notice } from "@/components/ui/feedback";
-import { Field, Input } from "@/components/ui/form";
 import { ApiError } from "@/lib/api";
-
-const TEAM_HERO_IMG =
-  "https://images.unsplash.com/photo-1522071820081-009f0129c71c?auto=format&fit=crop&crop=faces&q=82&w=1400";
 
 function EyeToggleIcon({ open }: { open: boolean }) {
   if (open) {
@@ -29,16 +25,173 @@ function EyeToggleIcon({ open }: { open: boolean }) {
   );
 }
 
+function CommandCenterPreview() {
+  const navItems = [
+    { label: "Overview", badge: null, active: true },
+    { label: "Candidates", badge: "9", active: false },
+    { label: "Jobs", badge: "3", active: false },
+    { label: "Assessments", badge: null, active: false },
+    { label: "Talentra Score", badge: null, active: false },
+    { label: "Interviews", badge: null, active: false },
+    { label: "Interview Slots", badge: null, active: false },
+    { label: "Offers", badge: null, active: false },
+  ];
+
+  return (
+    <div
+      className="relative z-10 mt-6 ml-4 sm:ml-8 xl:ml-10 flex-1 min-h-[340px] rounded-tl-[22px] border-t-[9px] border-l-[9px] border-[#11192B] bg-[#F8FAFC] text-[#0F1B3D] shadow-[0_24px_60px_rgba(6,24,60,0.42)] overflow-hidden select-none pointer-events-none"
+      aria-hidden="true"
+    >
+      <div className="flex h-full w-[112%] min-w-[580px]">
+        {/* Mini Sidebar */}
+        <aside className="w-[148px] shrink-0 border-r border-slate-200/80 bg-white px-3 py-4 flex flex-col gap-3">
+          <div>
+            <TalentraLogo height={20} />
+            <div className="mt-1 text-[7.5px] font-bold tracking-[0.08em] text-slate-400 uppercase">
+              ADMIN COMMAND CENTER
+            </div>
+          </div>
+          <nav className="mt-1 flex flex-col gap-1">
+            {navItems.map((item) => (
+              <div
+                key={item.label}
+                className={`flex items-center justify-between rounded-lg px-2.5 py-1.5 text-[10px] font-medium ${
+                  item.active
+                    ? "bg-[#1577A8] text-white shadow-sm"
+                    : "text-slate-600"
+                }`}
+              >
+                <span className="truncate">{item.label}</span>
+                {item.badge && (
+                  <span className="rounded-full bg-sky-50 px-1.5 py-0.5 text-[8px] font-bold text-[#1577A8]">
+                    {item.badge}
+                  </span>
+                )}
+              </div>
+            ))}
+          </nav>
+        </aside>
+
+        {/* Mini Main Area */}
+        <div className="flex-1 bg-[#F8FAFC] p-4 space-y-3.5 overflow-hidden">
+          {/* Top Bar */}
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center justify-between rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 w-[215px] text-[9.5px] text-slate-400">
+              <span>Search candidates, emails or jobs...</span>
+              <span className="rounded border border-slate-200 bg-slate-50 px-1 py-0.5 text-[8px] font-medium text-slate-500">
+                Ctrl K
+              </span>
+            </div>
+            <div className="rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[9px] font-medium text-slate-600">
+              Tue, 15 Dec
+            </div>
+          </div>
+
+          {/* Section Title */}
+          <div className="text-[15px] font-bold tracking-tight text-[#0F1B3D]">
+            Hiring overview
+          </div>
+
+          {/* 4 KPI Cards */}
+          <div className="grid grid-cols-4 gap-2.5">
+            <div className="rounded-xl border border-slate-200/80 bg-white p-2.5 shadow-[0_1px_2px_rgba(15,27,61,0.03)]">
+              <div className="text-[7.5px] font-semibold tracking-wider text-slate-400 uppercase">
+                TOTAL APPLICATIONS
+              </div>
+              <div className="mt-1 flex items-end justify-between">
+                <span className="text-[18px] font-bold leading-none text-[#0F1B3D]">9</span>
+                <svg viewBox="0 0 60 18" className="h-4 w-12 text-[#1577A8]" fill="none">
+                  <path d="M2 15 L18 14 L34 11 L46 8 L58 3" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+                </svg>
+              </div>
+              <div className="mt-2 flex items-center gap-1 text-[8px]">
+                <span className="rounded bg-emerald-50 px-1 py-0.5 font-semibold text-emerald-700">Live</span>
+                <span className="text-slate-400 truncate">1 offered or hired</span>
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-slate-200/80 bg-white p-2.5 shadow-[0_1px_2px_rgba(15,27,61,0.03)]">
+              <div className="text-[7.5px] font-semibold tracking-wider text-slate-400 uppercase">
+                IN ACTIVE REVIEW
+              </div>
+              <div className="mt-1 text-[18px] font-bold leading-none text-[#0F1B3D]">1</div>
+              <div className="mt-2 text-[8px] text-slate-400 truncate">1 scoring below 70 threshold</div>
+            </div>
+
+            <div className="rounded-xl border border-slate-200/80 bg-white p-2.5 shadow-[0_1px_2px_rgba(15,27,61,0.03)]">
+              <div className="text-[7.5px] font-semibold tracking-wider text-slate-400 uppercase">
+                ACTIVE JOB LISTINGS
+              </div>
+              <div className="mt-1 text-[18px] font-bold leading-none text-[#0F1B3D]">3</div>
+              <div className="mt-2 text-[8px] text-slate-400 truncate">3 total requisitions</div>
+            </div>
+
+            <div className="rounded-xl border border-slate-200/80 bg-white p-2.5 shadow-[0_1px_2px_rgba(15,27,61,0.03)]">
+              <div className="text-[7.5px] font-semibold tracking-wider text-slate-400 uppercase">
+                SCHEDULED INTERVIEWS
+              </div>
+              <div className="mt-1 text-[18px] font-bold leading-none text-[#0F1B3D]">2</div>
+              <div className="mt-2 text-[8px] text-slate-400 truncate">Rooms</div>
+            </div>
+          </div>
+
+          {/* Recent Candidates Table */}
+          <div className="rounded-xl border border-slate-200/80 bg-white p-3">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <div className="text-[11px] font-bold text-[#0F1B3D]">Recent candidates</div>
+                <div className="text-[8.5px] text-slate-400">Automated screening against job requirements</div>
+              </div>
+              <div className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[8.5px] text-slate-400">
+                Search candidate...
+              </div>
+            </div>
+            <div className="mt-2.5 grid grid-cols-[1.3fr_1.2fr_0.6fr_0.7fr] gap-2 border-b border-slate-100 pb-1.5 text-[7.5px] font-semibold tracking-wider text-slate-400 uppercase">
+              <span>CANDIDATE</span>
+              <span>ROLE</span>
+              <span>AI SCORE</span>
+              <span>STAGE</span>
+            </div>
+            <div className="mt-2 grid grid-cols-[1.3fr_1.2fr_0.6fr_0.7fr] items-center gap-2 text-[9px]">
+              <div className="flex items-center gap-2">
+                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#0F1B3D] text-[8px] font-bold text-white">
+                  AV
+                </span>
+                <div className="min-w-0">
+                  <div className="font-semibold text-[#0F1B3D] truncate">Asha Verma</div>
+                  <div className="text-[7.5px] text-slate-400 truncate">asha.v@example.com</div>
+                </div>
+              </div>
+              <span className="text-slate-600 truncate">Senior Software Engineer</span>
+              <div className="flex items-center gap-1">
+                <span className="rounded-full bg-emerald-50 px-1.5 py-0.5 text-[8.5px] font-bold text-emerald-700">
+                  96
+                </span>
+                <span className="text-[7.5px] text-slate-400">/100</span>
+              </div>
+              <span className="inline-flex w-fit rounded-full bg-amber-50 px-2 py-0.5 text-[7.5px] font-bold text-amber-700">
+                • ASSESSMENT
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function AdminLoginPage() {
   const navigate = useNavigate();
   const login = useAdminPasswordLogin();
   const reset = useRequestAdminPasswordReset();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [rememberMe, setRememberMe] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [forgotPassword, setForgotPassword] = useState(false);
   const [resetSent, setResetSent] = useState(false);
   const [selectedCompanyId, setSelectedCompanyId] = useState("");
+
   const companyChoices: AdminCompanyChoice[] =
     login.error instanceof ApiError && login.error.code === "company_selection_required"
       ? login.error.companies ?? []
@@ -62,116 +215,137 @@ export function AdminLoginPage() {
   };
 
   return (
-    <div className="grid min-h-screen grid-cols-1 bg-white text-[#0B1233] lg:h-screen lg:overflow-hidden lg:grid-cols-[0.88fr_1.12fr]">
-      {/* Left Sign-In Form Panel */}
-      <div className="relative flex min-h-screen flex-col justify-between overflow-hidden bg-white px-8 py-8 sm:px-14 lg:min-h-0 lg:h-full lg:px-16 lg:py-9">
-        {/* Subtle bottom-left geometric accent */}
-        <div
-          className="pointer-events-none absolute -bottom-24 -left-24 h-64 w-64 rotate-45 rounded-3xl bg-[#E8F4FA]/80"
-          aria-hidden="true"
-        />
+    <div className="min-h-screen w-full bg-white text-[#0F1B3D] grid grid-cols-1 lg:grid-cols-[1.03fr_0.97fr]">
+      {/* Left Blue Command Center Panel */}
+      <div className="hidden lg:flex p-3 bg-white">
+        <aside className="relative flex w-full min-h-[calc(100vh-24px)] flex-col justify-between overflow-hidden rounded-[22px] bg-[linear-gradient(145deg,#1882C4_0%,#1269A6_50%,#0B4E87_100%)] pt-10 pl-10 xl:pt-12 xl:pl-12 text-white">
+          {/* Subtle Concentric Circles */}
+          <div
+            className="pointer-events-none absolute -right-24 -top-24 h-[420px] w-[420px] rounded-full border border-white/[0.08]"
+            aria-hidden="true"
+          />
+          <div
+            className="pointer-events-none absolute -right-8 top-12 h-[340px] w-[340px] rounded-full border border-white/[0.06]"
+            aria-hidden="true"
+          />
 
-        {/* Top-left Brand Mark */}
-        <header className="relative z-10">
-          <TalentraLogo height={44} />
-        </header>
+          <div className="relative z-10 pr-10 max-w-[460px]">
+            <h1 className="font-display text-[36px] xl:text-[42px] font-bold leading-[1.12] tracking-[-0.02em] text-white">
+              Every hire, one
+              <br />
+              command center
+            </h1>
+            <p className="mt-3 text-[14.5px] leading-relaxed text-[#DCEEFB] max-w-[360px]">
+              Screening, assessments, interviews and offers — reviewed and decided in one place.
+            </p>
+          </div>
 
-        {/* Centered Form */}
-        <main className="relative z-10 mx-auto my-auto w-full max-w-[460px] py-4">
-          <span className="inline-flex items-center rounded-full bg-[#DFF2FA] px-4 py-1.5 text-[13.5px] font-semibold text-[#007EA7]">
-            Admin sign in
-          </span>
+          <CommandCenterPreview />
+        </aside>
+      </div>
 
-          <h1 className="mt-4 font-display text-[36px] font-extrabold leading-[1.1] tracking-[-0.025em] text-[#0B1233] xl:text-[42px]">
-            {forgotPassword ? "Reset password" : "Welcome back"}
-          </h1>
-          <p className="mt-2 text-[16px] leading-relaxed text-[#5B6478]">
-            {forgotPassword
-              ? "Enter your administrator email and we’ll send a reset link."
-              : "Sign in to manage your hiring workspace."}
-          </p>
+      {/* Right Sign-In Form Panel */}
+      <main className="relative flex min-h-screen flex-col justify-between bg-white px-6 py-8 sm:px-12">
+        <div />
+
+        <section className="mx-auto w-full max-w-[380px]">
+          <div className="flex flex-col items-center text-center">
+            <TalentraLogo height={40} />
+            <h2 className="mt-5 font-display text-[26px] font-bold tracking-[-0.02em] text-[#0F1B3D]">
+              {forgotPassword ? "Reset password" : "Admin Sign In"}
+            </h2>
+            <p className="mt-1.5 max-w-[330px] text-[13.5px] leading-relaxed text-[#6B7390]">
+              {forgotPassword
+                ? "Enter your administrator email and we’ll send a reset link."
+                : "Enter your administrator credentials to access the recruitment & management dashboard."}
+            </p>
+          </div>
 
           {forgotPassword ? (
-            <form className="mt-7 flex flex-col gap-5" onSubmit={handleResetRequest}>
+            <form className="mt-7 space-y-4" onSubmit={handleResetRequest}>
               {resetSent ? (
                 <Notice tone="ok">
                   If an administrator account matches this email, a password reset link will be sent shortly.
                 </Notice>
               ) : (
-                <Field
-                  label={<span className="text-[14.5px] font-semibold text-[#0B1233]">Email address</span>}
-                  htmlFor="admin-email"
-                >
-                  <Input
+                <div>
+                  <label htmlFor="admin-email" className="block text-[13px] font-medium text-[#1D2A4A] mb-1.5">
+                    Email
+                  </label>
+                  <input
                     id="admin-email"
                     type="email"
                     name="email"
                     autoComplete="email"
-                    placeholder="you@company.com"
+                    placeholder="name@company.com"
                     value={email}
                     onChange={(event) => {
                       setEmail(event.target.value);
                       setSelectedCompanyId("");
                       login.reset();
                     }}
-                    className="!min-h-[54px] h-[54px] rounded-[12px] border-[#CBD5E1] bg-[#F4F7FA] px-4 text-[15.5px] focus:bg-white"
+                    className="h-[44px] w-full rounded-[8px] border border-[#E2E8F0] bg-white px-3.5 text-[14px] text-[#0F1B3D] placeholder:text-[#94A3B8] outline-none transition focus:border-[#1577A8] focus:ring-2 focus:ring-[#1577A8]/15"
                     required
                   />
-                </Field>
+                </div>
               )}
+
               <InlineError error={reset.error} />
+
               {!resetSent && (
                 <Button
                   type="submit"
                   block
                   loading={reset.isPending}
-                  className="mt-1 h-[54px] min-h-[54px] rounded-[12px] bg-[#007EA7] text-[16px] font-semibold text-white hover:bg-[#00688B]"
+                  className="h-[44px] min-h-[44px] w-full rounded-[8px] bg-[#1577A8] text-[14.5px] font-semibold text-white hover:bg-[#126590] shadow-none"
                 >
                   Send reset link
                 </Button>
               )}
-              <Button
-                type="button"
-                variant="text"
-                className="self-center text-[14.5px] font-semibold text-[#007EA7]"
-                onClick={() => {
-                  setForgotPassword(false);
-                  setResetSent(false);
-                  reset.reset();
-                }}
-              >
-                Back to sign in
-              </Button>
+
+              <div className="text-center">
+                <button
+                  type="button"
+                  className="text-[13px] font-semibold text-[#1577A8] hover:underline cursor-pointer"
+                  onClick={() => {
+                    setForgotPassword(false);
+                    setResetSent(false);
+                    reset.reset();
+                  }}
+                >
+                  Back to sign in
+                </button>
+              </div>
             </form>
           ) : (
-            <form className="mt-7 flex flex-col gap-5" onSubmit={handleLogin}>
-              <Field
-                label={<span className="text-[14.5px] font-semibold text-[#0B1233]">Email address</span>}
-                htmlFor="admin-email"
-              >
-                <Input
+            <form className="mt-7 space-y-4" onSubmit={handleLogin}>
+              <div>
+                <label htmlFor="admin-email" className="block text-[13px] font-medium text-[#1D2A4A] mb-1.5">
+                  Email
+                </label>
+                <input
                   id="admin-email"
                   type="email"
                   name="email"
                   autoComplete="username"
-                  placeholder="you@company.com"
+                  placeholder="name@company.com"
                   value={email}
                   onChange={(event) => {
                     setEmail(event.target.value);
                     setSelectedCompanyId("");
                     login.reset();
                   }}
-                  className="!min-h-[54px] h-[54px] rounded-[12px] border-[#CBD5E1] bg-[#F4F7FA] px-4 text-[15.5px] focus:bg-white"
+                  className="h-[44px] w-full rounded-[8px] border border-[#E2E8F0] bg-white px-3.5 text-[14px] text-[#0F1B3D] placeholder:text-[#94A3B8] outline-none transition focus:border-[#1577A8] focus:ring-2 focus:ring-[#1577A8]/15"
                   required
                 />
-              </Field>
+              </div>
 
-              <Field
-                label={<span className="text-[14.5px] font-semibold text-[#0B1233]">Password</span>}
-                htmlFor="admin-password"
-              >
+              <div>
+                <label htmlFor="admin-password" className="block text-[13px] font-medium text-[#1D2A4A] mb-1.5">
+                  Password
+                </label>
                 <div className="relative">
-                  <Input
+                  <input
                     id="admin-password"
                     type={showPassword ? "text" : "password"}
                     name="password"
@@ -183,31 +357,31 @@ export function AdminLoginPage() {
                       setSelectedCompanyId("");
                       login.reset();
                     }}
-                    className="!min-h-[54px] h-[54px] rounded-[12px] border-[#CBD5E1] bg-[#F4F7FA] px-4 pr-12 text-[15.5px] focus:bg-white"
+                    className="h-[44px] w-full rounded-[8px] border border-[#E2E8F0] bg-white px-3.5 pr-10 text-[14px] text-[#0F1B3D] placeholder:text-[#94A3B8] outline-none transition focus:border-[#1577A8] focus:ring-2 focus:ring-[#1577A8]/15"
                     required
                   />
                   <button
                     type="button"
-                    className="absolute inset-y-0 right-4 flex items-center text-slate-500 hover:text-[#007EA7] cursor-pointer"
+                    className="absolute inset-y-0 right-3 flex items-center text-slate-400 hover:text-[#1577A8] cursor-pointer"
                     onClick={() => setShowPassword((visible) => !visible)}
                     aria-label={showPassword ? "Hide password" : "Show password"}
                   >
                     <EyeToggleIcon open={showPassword} />
                   </button>
                 </div>
-              </Field>
+              </div>
 
               {companyChoices.length > 0 && (
-                <Field
-                  label={<span className="text-[14.5px] font-semibold text-[#0B1233]">Company</span>}
-                  htmlFor="admin-company"
-                >
+                <div>
+                  <label htmlFor="admin-company" className="block text-[13px] font-medium text-[#1D2A4A] mb-1.5">
+                    Company
+                  </label>
                   <select
                     id="admin-company"
                     value={selectedCompanyId}
                     onChange={(event) => setSelectedCompanyId(event.target.value)}
                     required
-                    className="h-[54px] w-full rounded-[12px] border border-[#CBD5E1] bg-[#F4F7FA] px-4 text-[15.5px] text-[#0B1233] focus:border-[#007EA7] focus:bg-white focus:outline-none"
+                    className="h-[44px] w-full rounded-[8px] border border-[#E2E8F0] bg-white px-3.5 text-[14px] text-[#0F1B3D] outline-none transition focus:border-[#1577A8] focus:ring-2 focus:ring-[#1577A8]/15"
                   >
                     <option value="">Select a company</option>
                     {companyChoices.map((company) => (
@@ -216,7 +390,7 @@ export function AdminLoginPage() {
                       </option>
                     ))}
                   </select>
-                </Field>
+                </div>
               )}
 
               {login.error instanceof ApiError && login.error.code === "company_selection_required" ? (
@@ -225,10 +399,20 @@ export function AdminLoginPage() {
                 <InlineError error={login.error} />
               )}
 
-              <div className="flex justify-end text-[14px]">
+              <div className="flex items-center justify-between text-[13px]">
+                <label className="inline-flex items-center gap-2 text-[#475569] cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={rememberMe}
+                    onChange={(e) => setRememberMe(e.target.checked)}
+                    className="h-3.5 w-3.5 rounded border-slate-300 text-[#1577A8] focus:ring-[#1577A8]"
+                  />
+                  <span>Remember</span>
+                </label>
+
                 <button
                   type="button"
-                  className="font-semibold text-[#007EA7] hover:underline cursor-pointer"
+                  className="font-semibold text-[#1577A8] hover:underline cursor-pointer"
                   onClick={() => {
                     setForgotPassword(true);
                     login.reset();
@@ -243,55 +427,18 @@ export function AdminLoginPage() {
                 block
                 loading={login.isPending}
                 disabled={companyChoices.length > 0 && !selectedCompanyId}
-                className="mt-1 h-[54px] min-h-[54px] rounded-[12px] bg-[#007EA7] text-[16px] font-semibold text-white shadow-[0_8px_20px_-6px_rgba(0,126,167,0.45)] hover:bg-[#00688B]"
+                className="h-[44px] min-h-[44px] w-full rounded-[8px] bg-[#1577A8] text-[14.5px] font-semibold text-white hover:bg-[#126590] shadow-none"
               >
-                Sign in
+                Sign In as Admin
               </Button>
             </form>
           )}
-        </main>
+        </section>
 
-        <footer className="relative z-10 text-center text-[13px] text-[#64748B]">
-          © {new Date().getFullYear()} Talentra AI &nbsp;|&nbsp; Admin Control Center
+        <footer className="text-center text-[12px] text-[#6B7390]">
+          © {new Date().getFullYear()} Talentra AI · Admin Control Center
         </footer>
-      </div>
-
-      {/* Right Blue Showcase Panel */}
-      <div className="hidden lg:flex lg:h-full">
-        <aside className="relative flex h-full w-full flex-col justify-between overflow-hidden rounded-l-[38px] bg-[linear-gradient(150deg,#062D54_0%,#045683_48%,#00A9CF_100%)] text-white shadow-xl">
-          {/* Subtle glowing arcs */}
-          <div
-            className="pointer-events-none absolute -right-28 -top-24 h-[380px] w-[380px] rounded-full border border-cyan-300/20"
-            aria-hidden="true"
-          />
-          <div
-            className="pointer-events-none absolute -right-12 top-10 h-[320px] w-[320px] rounded-full border border-cyan-200/15"
-            aria-hidden="true"
-          />
-
-          <div className="relative z-10 px-12 pt-12 xl:px-14 xl:pt-14">
-            <h2 className="font-display text-[40px] font-extrabold leading-[1.1] tracking-[-0.025em] text-white xl:text-[48px]">
-              Great teams start with
-              <br />
-              <span className="text-[#1EE0FF]">great hiring.</span>
-            </h2>
-            <p className="mt-3 max-w-[460px] text-[16.5px] leading-relaxed text-white/85">
-              Manage every step of recruitment in one place.
-            </p>
-          </div>
-
-          {/* Arched Team Photo Showcase */}
-          <div className="relative z-10 mt-5 min-h-0 flex-1 overflow-hidden pt-2">
-            <div className="relative h-full w-full overflow-hidden rounded-t-[320px] border-t-[4px] border-[#1EE0FF]/85 shadow-[0_-10px_40px_rgba(30,224,255,0.22)]">
-              <img
-                src={TEAM_HERO_IMG}
-                alt="Hiring team collaborating around a laptop"
-                className="h-full w-full object-cover object-center"
-              />
-            </div>
-          </div>
-        </aside>
-      </div>
+      </main>
     </div>
   );
 }

@@ -403,6 +403,7 @@ export function AssessmentRunner({
   const lastHwAlertAtRef = useRef<number>(0);
   useEffect(() => {
     let active = true;
+    let interval: ReturnType<typeof setInterval> | undefined;
     const checkPortMonitor = async () => {
       try {
         const res = await fetch("http://127.0.0.1:4899/status", { signal: AbortSignal.timeout(1500) });
@@ -449,6 +450,11 @@ export function AssessmentRunner({
           return;
         }
       } catch {
+        // Stop polling localhost:4899 once connection is refused to avoid console spam
+        if (interval !== undefined) {
+          clearInterval(interval);
+          interval = undefined;
+        }
         // Fall through to browser-native display/USB port check
       }
 
@@ -483,10 +489,10 @@ export function AssessmentRunner({
     };
 
     checkPortMonitor();
-    const interval = setInterval(checkPortMonitor, 3000);
+    interval = setInterval(checkPortMonitor, 3000);
     return () => {
       active = false;
-      clearInterval(interval);
+      if (interval !== undefined) clearInterval(interval);
     };
   }, [recordViolation]);
 

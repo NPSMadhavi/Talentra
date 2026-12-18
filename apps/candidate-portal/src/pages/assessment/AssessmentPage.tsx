@@ -289,6 +289,11 @@ export function AssessmentPage() {
         });
       } catch {
         if (!active) return;
+        // Stop polling localhost:4899 once connection is refused to avoid console spam
+        if (timer !== undefined) {
+          window.clearInterval(timer);
+          timer = undefined;
+        }
         // Browser-native fallback when Python Port Monitor (127.0.0.1:4899) is not running locally
         const extendedDisplay = Boolean((window.screen as any)?.isExtended);
         let browserUsbCount = 0;
