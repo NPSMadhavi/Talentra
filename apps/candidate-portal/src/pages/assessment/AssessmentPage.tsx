@@ -325,6 +325,20 @@ export function AssessmentPage() {
     };
   }, []);
 
+  const cameraOn = proctor.checks.camera === "ok" && Boolean(proctor.camera);
+  const faceOk = precheckLab.baselineOk || cameraOn;
+  const screenShared = proctor.checks.screen === "ok";
+  const singleDisplay = !(portMonitorStatus.connected && !portMonitorStatus.portsClear);
+  const lookDone = precheckLab.calibrated;
+
+  const activeWizardStep = !cameraOn
+    ? 1
+    : !screenShared
+      ? 2
+      : !lookDone
+        ? 3
+        : 4;
+
   useEffect(() => {
     if (video.current && proctor.camera) {
       if (video.current.srcObject !== proctor.camera) {
@@ -683,20 +697,6 @@ export function AssessmentPage() {
       return;
     }
   };
-
-  const cameraOn = proctor.checks.camera === "ok" && Boolean(proctor.camera);
-  const faceOk = precheckLab.baselineOk || cameraOn;
-  const screenShared = proctor.checks.screen === "ok";
-  const singleDisplay = !(portMonitorStatus.connected && !portMonitorStatus.portsClear);
-  const lookDone = precheckLab.calibrated;
-
-  const activeWizardStep = !cameraOn
-    ? 1
-    : !screenShared
-      ? 2
-      : !lookDone
-        ? 3
-        : 4;
 
   const handleTurnOnCamera = async () => {
     const cam = await proctor.acquireCamera();
