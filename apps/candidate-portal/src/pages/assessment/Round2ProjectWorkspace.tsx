@@ -200,17 +200,23 @@ export function Round2ProjectWorkspace({
       if (normType.includes("GAZE")) {
         const key = `bh_r2_gaze_warns_${appId}`;
         const cnt = Number(sessionStorage.getItem(key) || "0") + 1;
-        sessionStorage.setItem(key, String(cnt));
-        if (cnt <= 5) return;
-        description = `Repeated Eye Gaze Deviation (exceeded 5 warnings): ${description}`;
+        if (cnt < 5) {
+          sessionStorage.setItem(key, String(cnt));
+          return;
+        }
+        sessionStorage.setItem(key, "0");
+        description = `Repeated Eye Gaze Deviation (5 warnings bundled): ${description}`;
         severity = "CRITICAL";
       }
       if (normType.includes("HEAD")) {
         const key = `bh_r2_head_warns_${appId}`;
         const cnt = Number(sessionStorage.getItem(key) || "0") + 1;
-        sessionStorage.setItem(key, String(cnt));
-        if (cnt <= 5) return;
-        description = `Repeated Head Movement (exceeded 5 warnings): ${description}`;
+        if (cnt < 5) {
+          sessionStorage.setItem(key, String(cnt));
+          return;
+        }
+        sessionStorage.setItem(key, "0");
+        description = `Repeated Head Movement (5 warnings bundled): ${description}`;
         severity = "CRITICAL";
       }
 

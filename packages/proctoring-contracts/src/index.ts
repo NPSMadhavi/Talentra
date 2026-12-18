@@ -53,7 +53,7 @@ export const DEFAULT_OBJECT_DETECTION_POLICY: ObjectDetectionPolicy = {
     "toothbrush",
   ],
   classConfidenceThresholds: {
-    "cell phone": 0.30,
+    "cell phone": 0.26,
     person: 0.32,
     laptop: 0.45,
     remote: 0.48,

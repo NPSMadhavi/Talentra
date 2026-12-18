@@ -24,10 +24,10 @@ export const DEFAULT_GAZE_CALIBRATION: GazeCalibrationProfile = {
   vOffset: 0,
   neutralYaw: 0,
   neutralPitch: 0,
-  leftThresh: 0.36,
-  rightThresh: 0.64,
-  upThresh: 0.30,
-  downThresh: 0.70,
+  leftThresh: 0.30,
+  rightThresh: 0.70,
+  upThresh: 0.24,
+  downThresh: 0.76,
 };
 
 export interface ProctorViolationSignal {
@@ -173,7 +173,7 @@ function dist2(a: LandmarkPoint, b: LandmarkPoint): number {
 export function extractGazeAndHeadFromLandmarks(
   landmarks: LandmarkPoint[],
   calibration: GazeCalibrationProfile = DEFAULT_GAZE_CALIBRATION,
-  headThresholdDeg = 22,
+  headThresholdDeg = 28,
 ): {
   ear: number;
   eyeClosed: boolean;
@@ -335,30 +335,30 @@ export function computeLocalCalibration(samples: LocalCalibrationSample[]): Gaze
     vOffset: Number((center.v - 0.5).toFixed(3)),
     neutralYaw: Number(center.yaw.toFixed(1)),
     neutralPitch: Number(center.pitch.toFixed(1)),
-    leftThresh: Number(clamp(0.5 - Math.max(0.08, leftDelta * 0.80), 0.28, 0.42).toFixed(3)),
-    rightThresh: Number(clamp(0.5 + Math.max(0.08, rightDelta * 0.80), 0.58, 0.72).toFixed(3)),
-    upThresh: Number(clamp(0.5 - Math.max(0.10, upDelta * 0.80), 0.22, 0.40).toFixed(3)),
-    downThresh: Number(clamp(0.5 + Math.max(0.10, downDelta * 0.80), 0.60, 0.78).toFixed(3)),
+    leftThresh: Number(clamp(0.5 - Math.max(0.12, leftDelta * 1.10), 0.22, 0.36).toFixed(3)),
+    rightThresh: Number(clamp(0.5 + Math.max(0.12, rightDelta * 1.10), 0.64, 0.78).toFixed(3)),
+    upThresh: Number(clamp(0.5 - Math.max(0.14, upDelta * 1.10), 0.18, 0.34).toFixed(3)),
+    downThresh: Number(clamp(0.5 + Math.max(0.14, downDelta * 1.10), 0.66, 0.82).toFixed(3)),
     calibratedAt: new Date().toISOString(),
   };
 }
 
-export const MULTI_PERSON_MIN_SCORE = 3.0;
+export const MULTI_PERSON_MIN_SCORE = 5.0;
 export const MULTI_PERSON_ALERT_COOLDOWN_MS = 30_000;
 export const MULTI_PERSON_CLEAR_RESET_MS = 10_000;
 
-export const PHONE_MIN_SCORE = 1.6;
+export const PHONE_MIN_SCORE = 1.4;
 export const PHONE_ALERT_COOLDOWN_MS = 25_000;
 export const PHONE_CLEAR_RESET_MS = 6_000;
 
 export const ABSENCE_DURATION_MS = 5_000;
 export const ABSENCE_REPEAT_MS = 10_000;
 
-export const GAZE_DURATION_MS = 1_000;
-export const GAZE_ALERT_COOLDOWN_MS = 5_000;
+export const GAZE_DURATION_MS = 2_000;
+export const GAZE_ALERT_COOLDOWN_MS = 8_000;
 
-export const HEAD_TURN_DURATION_MS = 1_000;
-export const HEAD_TURN_COOLDOWN_MS = 5_000;
+export const HEAD_TURN_DURATION_MS = 2_000;
+export const HEAD_TURN_COOLDOWN_MS = 8_000;
 
 /**
  * Unified pure frame-tick evaluator for the rewritten Client Vision AI Engine:
@@ -382,12 +382,18 @@ export function evaluateClientProctorTick(
   const signals: ProctorViolationSignal[] = [];
   const logs: Array<{ message: string; level: "info" | "warn" | "error" }> = [];
 
-  const dedupedFaces = filterNonOverlappingBoxes(input.faces, 0.48, 0.008, 0.45);
-  const dedupedPersons = filterNonOverlappingBoxes(input.persons, 0.65, 0.035, 0.40);
+  const dedupedFaces = filterNonOverlappingBoxes(input.faces, 0.55, 0.012, 0.45);
+  const dedupedPersons = filterNonOverlappingBoxes(input.persons, 0.72, 0.05, 0.40);
 
   const faceCount = input.noFrameFallbackZero ? 0 : dedupedFaces.length;
   const personCount = input.noFrameFallbackZero ? 0 : dedupedPersons.length;
-  const effectivePeople = Math.max(faceCount, personCount);
+  // Require strong evidence for >1 person (avoid counting 1 face + 1 background phantom person box)
+  const effectivePeople =
+    faceCount > 1
+      ? faceCount
+      : personCount > 1
+        ? personCount
+        : Math.max(faceCount, personCount);
 
   // 1. Face Absence (5s sustained)
   let noPersonAlert: string | null = null;
@@ -440,15 +446,15 @@ export function evaluateClientProctorTick(
     }
   }
 
-  // 3. Phone Detection (fast ~1.0–1.8s leaky accumulator + 25s episode lockout)
+  // 3. Phone Detection (fast ~1.0–1.5s leaky accumulator + 25s episode lockout)
   const validPhoneHits = input.phoneHits
-    .filter((p) => p.confidence >= 0.36 && (p.w * p.h === 0 || p.w * p.h >= 0.0012))
+    .filter((p) => p.confidence >= 0.28 && (p.w * p.h === 0 || p.w * p.h >= 0.0010))
     .sort((a, b) => b.confidence - a.confidence);
 
   if (validPhoneHits.length > 0) {
     state.phoneClearSinceMs = null;
     const top = validPhoneHits[0]!;
-    const increment = top.confidence >= 0.65 ? 1.0 : top.confidence >= 0.48 ? 0.85 : 0.6;
+    const increment = top.confidence >= 0.55 ? 1.1 : top.confidence >= 0.38 ? 0.9 : 0.65;
     state.phoneEvidence = Math.min(4.0, state.phoneEvidence + increment);
 
     if (
@@ -490,7 +496,7 @@ export function evaluateClientProctorTick(
       now - state.lastGazeAlertAt >= GAZE_ALERT_COOLDOWN_MS
     ) {
       state.lastGazeAlertAt = now;
-      const msg = `Eye gaze deviated (${input.gazeZone}) for >= 1s.`;
+      const msg = `Eye gaze deviated (${input.gazeZone}) for >= 2s.`;
       logs.push({ message: `WARN: ${msg}`, level: "warn" });
       signals.push({ eventType: "gaze_deviation", description: msg, severity: "MEDIUM" });
     }
@@ -498,7 +504,7 @@ export function evaluateClientProctorTick(
     state.gazeDeviatedSinceMs = null;
   }
 
-  // 5. Head Movement Deviation (1s sustained)
+  // 5. Head Movement Deviation (2s sustained)
   const headAway =
     effectivePeople >= 1 &&
     input.headOrientation !== undefined &&
@@ -513,7 +519,7 @@ export function evaluateClientProctorTick(
       state.lastHeadAlertAt = now;
       const degTxt =
         typeof input.headYawDeg === "number" ? ` (yaw ${input.headYawDeg}°, pitch ${input.headPitchDeg ?? 0}°)` : "";
-      const msg = `Sustained head movement (${input.headOrientation})${degTxt} for >= 1s.`;
+      const msg = `Sustained head movement (${input.headOrientation})${degTxt} for >= 2s.`;
       logs.push({ message: `WARN: ${msg}`, level: "warn" });
       signals.push({ eventType: "head_pose_deviation", description: msg, severity: "MEDIUM" });
     }
@@ -557,8 +563,8 @@ export const CATEGORY_COOLDOWN_MS: Record<ViolationCategory, number> = {
   PHONE: 25_000,
   OBJECT: 25_000,
   ABSENCE: 10_000,
-  GAZE: 5_000,
-  HEAD: 5_000,
+  GAZE: 8_000,
+  HEAD: 8_000,
   BROWSER_FOCUS: 3_000,
   HARDWARE: 10_000,
   OTHER: 2_000,

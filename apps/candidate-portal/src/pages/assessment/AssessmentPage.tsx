@@ -326,7 +326,12 @@ export function AssessmentPage() {
   }, []);
 
   useEffect(() => {
-    if (video.current) video.current.srcObject = proctor.camera;
+    if (video.current && proctor.camera) {
+      if (video.current.srcObject !== proctor.camera) {
+        video.current.srcObject = proctor.camera;
+      }
+      void video.current.play().catch(() => undefined);
+    }
   }, [proctor.camera]);
   useEffect(() => {
     const up = () => setOnline(true);
@@ -777,7 +782,15 @@ export function AssessmentPage() {
                   {cameraOn ? (
                     <>
                       <video
-                        ref={video}
+                        ref={(el) => {
+                          (video as { current: HTMLVideoElement | null }).current = el;
+                          if (el && proctor.camera) {
+                            if (el.srcObject !== proctor.camera) {
+                              el.srcObject = proctor.camera;
+                            }
+                            void el.play().catch(() => undefined);
+                          }
+                        }}
                         autoPlay
                         muted
                         playsInline

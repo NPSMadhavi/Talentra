@@ -49,6 +49,11 @@ function RedirectLegacyTenantAdmin() {
 
 const router = createBrowserRouter([
   { path: "/", element: <LandingPage /> },
+  { path: "/about", element: <LandingPage /> },
+  { path: "/features", element: <LandingPage /> },
+  { path: "/how", element: <LandingPage /> },
+  { path: "/why", element: <LandingPage /> },
+  { path: "/contact", element: <LandingPage /> },
   { path: "/signin", element: <SignInPage /> },
   { path: "/apply/:jobRef", element: <ApplyEntry /> },
   {

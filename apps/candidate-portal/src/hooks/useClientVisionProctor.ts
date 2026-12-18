@@ -164,15 +164,15 @@ export function useClientVisionProctor({
             baseOptions: { modelAssetPath: FACE_LANDMARKER_MODEL },
             runningMode: "VIDEO",
             numFaces: 3,
-            minFaceDetectionConfidence: 0.48,
-            minFacePresenceConfidence: 0.48,
-            minTrackingConfidence: 0.48,
+            minFaceDetectionConfidence: 0.58,
+            minFacePresenceConfidence: 0.58,
+            minTrackingConfidence: 0.58,
           }),
           ObjectDetector.createFromOptions(vision, {
             baseOptions: { modelAssetPath: OBJECT_DETECTOR_MODEL },
             runningMode: "VIDEO",
-            scoreThreshold: 0.36,
-            maxResults: 8,
+            scoreThreshold: 0.26,
+            maxResults: 10,
           }),
         ]);
 
@@ -226,8 +226,8 @@ export function useClientVisionProctor({
         const vh = video.videoHeight || 480;
         const nowWall = Date.now();
 
-        // Optional backend RF-DETR Object Detection boost every 900ms
-        if (yoloCtx && !yoloInFlight && nowWall - lastYoloCallMs >= 900) {
+        // Optional backend RF-DETR Object Detection boost every 550ms
+        if (yoloCtx && !yoloInFlight && nowWall - lastYoloCallMs >= 550) {
           yoloInFlight = true;
           lastYoloCallMs = nowWall;
           try {
@@ -291,7 +291,10 @@ export function useClientVisionProctor({
             for (let idx = 0; idx < allFaces.length; idx++) {
               const metrics = extractGazeAndHeadFromLandmarks(allFaces[idx]!, calibration);
               if (metrics) {
-                faces.push(metrics.bbox);
+                // Require realistic face box size for secondary faces to prevent background phantom detections
+                if (idx === 0 || (metrics.bbox.w >= 0.07 && metrics.bbox.h >= 0.08)) {
+                  faces.push(metrics.bbox);
+                }
                 if (idx === 0) {
                   gazeZone = metrics.gazeZone;
                   headOrientation = metrics.headOrientation;

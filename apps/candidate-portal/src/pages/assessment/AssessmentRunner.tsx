@@ -169,31 +169,33 @@ export function AssessmentRunner({
       lastViolationTime.current = now;
 
       const normType = eventType.toUpperCase();
-      // Rule 7: Eye gaze warned 5 times; after 5 warnings -> Major alert
+      // Rule 7: Bundle 5 eye gaze warnings into 1 main alert (and reset counter)
       if (normType.includes("GAZE")) {
         gazeWarnCountRef.current += 1;
-        if (gazeWarnCountRef.current <= 5) {
+        if (gazeWarnCountRef.current < 5) {
           const msg = `Eye Gaze Warning ${gazeWarnCountRef.current}/5: Keep your eyes on the exam screen.`;
           setSoftWarningBanner(msg);
           showWarningToast("Gaze Warning", msg, "MEDIUM");
           window.setTimeout(() => setSoftWarningBanner(null), 4000);
           return;
         }
-        description = `Repeated Eye Gaze Deviation (exceeded 5 warnings): ${description}`;
+        gazeWarnCountRef.current = 0;
+        description = `Repeated Eye Gaze Deviation (5 warnings bundled): ${description}`;
         severity = "CRITICAL";
       }
 
-      // Rule 8: Head movement warned 5 times; after 5 warnings -> Major alert
+      // Rule 8: Bundle 5 head movement warnings into 1 main alert (and reset counter)
       if (normType.includes("HEAD")) {
         headWarnCountRef.current += 1;
-        if (headWarnCountRef.current <= 5) {
+        if (headWarnCountRef.current < 5) {
           const msg = `Head Movement Warning ${headWarnCountRef.current}/5: Keep your head centered.`;
           setSoftWarningBanner(msg);
           showWarningToast("Head Movement Warning", msg, "MEDIUM");
           window.setTimeout(() => setSoftWarningBanner(null), 4000);
           return;
         }
-        description = `Repeated Head Movement (exceeded 5 warnings): ${description}`;
+        headWarnCountRef.current = 0;
+        description = `Repeated Head Movement (5 warnings bundled): ${description}`;
         severity = "CRITICAL";
       }
 
