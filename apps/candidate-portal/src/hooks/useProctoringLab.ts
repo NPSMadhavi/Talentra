@@ -1,4 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  computeLocalCalibration,
+  extractGazeAndHeadFromLandmarks,
+  type LocalCalibrationSample,
+} from "@/lib/proctoringRules";
+import { saveActiveGazeCalibration } from "@/hooks/useClientVisionProctor";
 
 export type CalibrationTarget = "CENTER" | "TOP" | "RIGHT" | "BOTTOM" | "LEFT";
 export const CALIBRATION_TARGETS: CalibrationTarget[] = ["CENTER", "TOP", "RIGHT", "BOTTOM", "LEFT"];
@@ -166,13 +172,15 @@ export function useProctoringLab({
   const frameTimerRef = useRef<number | null>(null);
   const pollTimerRef = useRef<number | null>(null);
   const hiddenVideoRef = useRef<HTMLVideoElement | null>(null);
+  const localCalSamplesRef = useRef<LocalCalibrationSample[]>([]);
+  const localCalLandmarkerRef = useRef<any>(null);
   const onViolationRef = useRef(onViolation);
   onViolationRef.current = onViolation;
 
   const ensureSession = useCallback(async (): Promise<string | null> => {
     if (sessionIdRef.current) return sessionIdRef.current;
     try {
-      const createRes = await fetch("/proctor-lab/sessions", {
+      const createRes = await fetch("/api/proctor-lab/sessions", {
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
@@ -197,7 +205,7 @@ export function useProctoringLab({
       const created = await createRes.json();
       const id = String(created.id);
 
-      const authRes = await fetch(`/proctor-lab/sessions/${id}/candidate-auth`, {
+      const authRes = await fetch(`/api/proctor-lab/sessions/${id}/candidate-auth`, {
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
@@ -233,7 +241,7 @@ export function useProctoringLab({
           setBaselineError("Could not capture camera frame for baseline check.");
           return false;
         }
-        const res = await fetch(`/proctor-lab/sessions/${id}/baseline`, {
+        const res = await fetch(`/api/proctor-lab/sessions/${id}/baseline`, {
           method: "POST",
           credentials: "include",
           headers: { "Content-Type": "image/jpeg" },
@@ -266,10 +274,12 @@ export function useProctoringLab({
 
   const startCalibration = useCallback(async () => {
     setCalibrationError(null);
+    localCalSamplesRef.current = [];
     const id = await ensureSession();
     if (!id) {
-      setCalibrationError("Proctoring-Lab AI service is offline.");
-      return false;
+      // Allow local browser-only calibration even if backend lab is offline
+      sessionIdRef.current = `local-${Date.now()}`;
+      setSessionId(sessionIdRef.current);
     }
     setCalibrationIndex(0);
     setCalibrating(true);
@@ -286,13 +296,32 @@ export function useProctoringLab({
       setCalibrationProgress(0);
       setCalibrationRemainingSec(4);
 
-      const TOTAL_DURATION_MS = 4000; // Exact 4-second wall-clock window per gaze target
+      const TOTAL_DURATION_MS = 4000;
       const SAMPLE_COUNT = 4;
-      const SAMPLE_INTERVAL_MS = 1000; // Capture at 0s, 1s, 2s, 3s concurrently with timer
+      const SAMPLE_INTERVAL_MS = 1000;
       let acceptedCount = 0;
       let lastErrText = "";
       const startedAt = Date.now();
       const pendingUploads: Promise<void>[] = [];
+
+      // Lazy-load local MediaPipe FaceLandmarker for accurate in-browser 478-pt calibration
+      if (!localCalLandmarkerRef.current) {
+        try {
+          const mpCdn = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/+esm";
+          const mp: any = await import(/* @vite-ignore */ mpCdn);
+          const vision = await mp.FilesetResolver.forVisionTasks(
+            "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm",
+          );
+          localCalLandmarkerRef.current = await mp.FaceLandmarker.createFromOptions(vision, {
+            baseOptions: {
+              modelAssetPath:
+                "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task",
+            },
+            runningMode: "IMAGE",
+            numFaces: 1,
+          });
+        } catch {}
+      }
 
       const progressTimer = window.setInterval(() => {
         const elapsed = Date.now() - startedAt;
@@ -310,33 +339,55 @@ export function useProctoringLab({
             await new Promise((r) => setTimeout(r, waitMs));
           }
 
-          const uploadTask = (async () => {
-            const blob = await captureJpegFromStream(stream, hiddenVideoRef);
-            if (!blob) return;
-            const res = await fetch(`/proctor-lab/sessions/${id}/calibrate-sample?target=${target}`, {
-              method: "POST",
-              credentials: "include",
-              headers: { "Content-Type": "image/jpeg" },
-              signal: AbortSignal.timeout(10000),
-              body: blob,
-            });
-            if (res.ok) {
-              const body = await res.json().catch(() => ({}));
-              if (body?.accepted !== false) {
-                acceptedCount++;
-              } else if (body?.reason) {
-                lastErrText = String(body.reason);
+          // Sample local 478 landmarks synchronously from hidden video
+          if (localCalLandmarkerRef.current && hiddenVideoRef.current && hiddenVideoRef.current.readyState >= 2) {
+            try {
+              const lmRes = localCalLandmarkerRef.current.detect(hiddenVideoRef.current);
+              const pts = lmRes?.faceLandmarks?.[0];
+              if (pts) {
+                const metrics = extractGazeAndHeadFromLandmarks(pts);
+                if (metrics) {
+                  localCalSamplesRef.current.push({
+                    target,
+                    hRatio: metrics.hRatio,
+                    vRatio: metrics.vRatio,
+                    yaw: metrics.yaw,
+                    pitch: metrics.pitch,
+                  });
+                  acceptedCount++;
+                }
               }
-            } else {
-              const err = await res.json().catch(() => ({}));
-              lastErrText = extractErrorText(err, `Calibration sample failed (${res.status})`);
-            }
-          })().catch(() => undefined);
+            } catch {}
+          }
 
-          pendingUploads.push(uploadTask);
+          if (!id.startsWith("local-")) {
+            const uploadTask = (async () => {
+              const blob = await captureJpegFromStream(stream, hiddenVideoRef);
+              if (!blob) return;
+              const res = await fetch(`/api/proctor-lab/sessions/${id}/calibrate-sample?target=${target}`, {
+                method: "POST",
+                credentials: "include",
+                headers: { "Content-Type": "image/jpeg" },
+                signal: AbortSignal.timeout(10000),
+                body: blob,
+              });
+              if (res.ok) {
+                const body = await res.json().catch(() => ({}));
+                if (body?.accepted !== false) {
+                  acceptedCount++;
+                } else if (body?.reason) {
+                  lastErrText = String(body.reason);
+                }
+              } else {
+                const err = await res.json().catch(() => ({}));
+                lastErrText = extractErrorText(err, `Calibration sample failed (${res.status})`);
+              }
+            })().catch(() => undefined);
+
+            pendingUploads.push(uploadTask);
+          }
         }
 
-        // Wait for remaining slice of the 4s window and let in-flight uploads finish
         const remainingWindowMs = startedAt + TOTAL_DURATION_MS - Date.now();
         if (remainingWindowMs > 0) {
           await new Promise((r) => setTimeout(r, remainingWindowMs));
@@ -355,15 +406,17 @@ export function useProctoringLab({
         if (calibrationIndex + 1 < CALIBRATION_TARGETS.length) {
           setCalibrationIndex((i) => i + 1);
         } else {
-          const fin = await fetch(`/proctor-lab/sessions/${id}/calibration/complete`, {
-            method: "POST",
-            credentials: "include",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({}),
-          });
-          if (!fin.ok) {
-            setCalibrationError("Calibration finalization failed. Please retry.");
-            return;
+          if (localCalSamplesRef.current.length > 0) {
+            const localProfile = computeLocalCalibration(localCalSamplesRef.current);
+            saveActiveGazeCalibration(localProfile);
+          }
+          if (!id.startsWith("local-")) {
+            await fetch(`/api/proctor-lab/sessions/${id}/calibration/complete`, {
+              method: "POST",
+              credentials: "include",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({}),
+            }).catch(() => undefined);
           }
           setCalibrated(true);
           setCalibrating(false);
@@ -399,7 +452,7 @@ export function useProctoringLab({
     }
     const id = sessionIdRef.current;
     if (id) {
-      await fetch(`/proctor-lab/sessions/${id}/stop`, {
+      await fetch(`/api/proctor-lab/sessions/${id}/stop`, {
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
@@ -415,7 +468,7 @@ export function useProctoringLab({
       const id = await ensureSession();
       if (!id) return;
 
-      await fetch(`/proctor-lab/sessions/${id}/start`, {
+      await fetch(`/api/proctor-lab/sessions/${id}/start`, {
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
@@ -443,7 +496,7 @@ export function useProctoringLab({
         try {
           const blob = await captureJpegFromStream(stream, hiddenVideoRef);
           if (blob) {
-            await fetch(`/proctor-lab/sessions/${sessionIdRef.current}/frame`, {
+            await fetch(`/api/proctor-lab/sessions/${sessionIdRef.current}/frame`, {
               method: "POST",
               credentials: "include",
               headers: { "Content-Type": "image/jpeg" },
@@ -460,7 +513,7 @@ export function useProctoringLab({
       pollTimerRef.current = window.setInterval(async () => {
         if (!sessionIdRef.current) return;
         try {
-          const res = await fetch(`/proctor-lab/sessions/${sessionIdRef.current}/candidate-events`, {
+          const res = await fetch(`/api/proctor-lab/sessions/${sessionIdRef.current}/candidate-events`, {
             credentials: "include",
           });
           if (!res.ok) return;

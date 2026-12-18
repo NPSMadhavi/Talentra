@@ -46,6 +46,8 @@ export function createApp() {
   app.get("/embed/careers.js", serveEmbedScript);
   app.use("/api", apiLimiter, attachTenantDbContext, loadSession, csrfGuard);
 
+  app.use("/api/proctor-lab", apiLimiter, attachTenantDbContext, loadSession, labRoutes);
+  app.use("/api/lab", apiLimiter, attachTenantDbContext, loadSession, labRoutes);
   app.use("/api", apiRouter);
   app.use("/proctor-lab", apiLimiter, attachTenantDbContext, loadSession, labRoutes);
   // Also mount /auth and /health at root for compatibility with external provider redirects

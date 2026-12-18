@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import {
   createInitialClientProctorState,
+  DEFAULT_GAZE_CALIBRATION,
   detectHeadTurnFromKeypoints,
   evaluateClientProctorTick,
+  extractGazeAndHeadFromLandmarks,
   isPhoneLabel,
+  type GazeCalibrationProfile,
   type NormalizedBox,
 } from "@/lib/proctoringRules";
 
@@ -19,6 +22,8 @@ export interface ClientVisionStatus {
   engineStatus: "initializing" | "mediapipe_active" | "fallback_active" | "error";
   faceCount: number;
   personCount: number;
+  gazeZone: string;
+  headPoseStatus: string;
   detectedObjects: string[];
   noPersonAlert: string | null;
   logs: ClientVisionLog[];
@@ -26,6 +31,33 @@ export interface ClientVisionStatus {
 
 const MEDIAPIPE_CDN_ESM = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/+esm";
 const MEDIAPIPE_WASM_ROOT = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm";
+const FACE_LANDMARKER_MODEL =
+  "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task";
+const FACE_DETECTOR_MODEL =
+  "https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite";
+const OBJECT_DETECTOR_MODEL =
+  "https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite0/float16/1/efficientdet_lite0.tflite";
+
+const CALIBRATION_STORAGE_KEY = "bh_gaze_calibration_active";
+
+export function loadActiveGazeCalibration(): GazeCalibrationProfile {
+  try {
+    const raw = localStorage.getItem(CALIBRATION_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed.leftThresh === "number" && typeof parsed.rightThresh === "number") {
+        return parsed as GazeCalibrationProfile;
+      }
+    }
+  } catch {}
+  return DEFAULT_GAZE_CALIBRATION;
+}
+
+export function saveActiveGazeCalibration(profile: GazeCalibrationProfile): void {
+  try {
+    localStorage.setItem(CALIBRATION_STORAGE_KEY, JSON.stringify(profile));
+  } catch {}
+}
 
 function nowStamp() {
   return new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
@@ -35,13 +67,11 @@ export function useClientVisionProctor({
   enabled,
   stream,
   tenantSlug,
-  labActive = false,
   onViolation,
 }: {
   enabled: boolean;
   stream: MediaStream | null;
   tenantSlug?: string;
-  labActive?: boolean;
   onViolation: (
     eventType: string,
     description: string,
@@ -54,6 +84,8 @@ export function useClientVisionProctor({
     engineStatus: "initializing",
     faceCount: 1,
     personCount: 1,
+    gazeZone: "CENTER",
+    headPoseStatus: "NORMAL",
     detectedObjects: [],
     noPersonAlert: null,
     logs: [],
@@ -61,14 +93,13 @@ export function useClientVisionProctor({
 
   const onViolationRef = useRef(onViolation);
   onViolationRef.current = onViolation;
-  const labActiveRef = useRef(labActive);
-  labActiveRef.current = labActive;
 
   useEffect(() => {
     if (!enabled || !stream) return;
 
     let cancelled = false;
     let timer: number | undefined;
+    let faceLandmarker: any = null;
     let faceDetector: any = null;
     let objectDetector: any = null;
     let nativeFaceDetector: any = null;
@@ -111,11 +142,12 @@ export function useClientVisionProctor({
     };
 
     const state = createInitialClientProctorState();
+    const calibration = loadActiveGazeCalibration();
     let lastTimestamp = -1;
     let tickCount = 0;
 
     async function init() {
-      pushLog("Starting camera & Vision AI proctoring...", "info");
+      pushLog("Starting MediaPipe Vision AI (FaceLandmarker + ObjectDetector)...", "info");
       setStatus((s) => ({ ...s, engineStatus: "initializing", logs: [...logs] }));
 
       await video.play().catch(() => undefined);
@@ -123,39 +155,53 @@ export function useClientVisionProctor({
       let engineMode: "mediapipe_active" | "fallback_active" = "fallback_active";
       try {
         const mp: any = await import(/* @vite-ignore */ MEDIAPIPE_CDN_ESM);
-        const { FaceDetector, FilesetResolver, ObjectDetector } = mp;
+        const { FaceLandmarker, FaceDetector, FilesetResolver, ObjectDetector } = mp;
         const vision = await FilesetResolver.forVisionTasks(MEDIAPIPE_WASM_ROOT);
         if (cancelled) return;
 
-        const [fd, od] = await Promise.all([
-          FaceDetector.createFromOptions(vision, {
-            baseOptions: {
-              modelAssetPath:
-                "https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite",
-            },
+        const [flRes, odRes] = await Promise.allSettled([
+          FaceLandmarker.createFromOptions(vision, {
+            baseOptions: { modelAssetPath: FACE_LANDMARKER_MODEL },
             runningMode: "VIDEO",
-            minDetectionConfidence: 0.68,
+            numFaces: 3,
+            minFaceDetectionConfidence: 0.48,
+            minFacePresenceConfidence: 0.48,
+            minTrackingConfidence: 0.48,
           }),
           ObjectDetector.createFromOptions(vision, {
-            baseOptions: {
-              modelAssetPath:
-                "https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite0/float16/1/efficientdet_lite0.tflite",
-            },
+            baseOptions: { modelAssetPath: OBJECT_DETECTOR_MODEL },
             runningMode: "VIDEO",
-            scoreThreshold: 0.45,
+            scoreThreshold: 0.36,
             maxResults: 8,
           }),
         ]);
 
         if (cancelled) {
-          fd.close();
-          od.close();
+          if (flRes.status === "fulfilled") flRes.value.close();
+          if (odRes.status === "fulfilled") odRes.value.close();
           return;
         }
-        faceDetector = fd;
-        objectDetector = od;
-        engineMode = "mediapipe_active";
-        pushLog("MediaPipe Vision AI loaded (BlazeFace + EfficientDet-Lite0).", "info");
+
+        if (flRes.status === "fulfilled") {
+          faceLandmarker = flRes.value;
+        } else {
+          faceDetector = await FaceDetector.createFromOptions(vision, {
+            baseOptions: { modelAssetPath: FACE_DETECTOR_MODEL },
+            runningMode: "VIDEO",
+            minDetectionConfidence: 0.5,
+          }).catch(() => null);
+        }
+        if (odRes.status === "fulfilled") {
+          objectDetector = odRes.value;
+        }
+
+        if (faceLandmarker || faceDetector || objectDetector) {
+          engineMode = "mediapipe_active";
+          pushLog(
+            `MediaPipe Vision AI loaded (${faceLandmarker ? "478-pt FaceLandmarker + " : faceDetector ? "BlazeFace + " : ""}${objectDetector ? "EfficientDet-Lite0" : ""}).`,
+            "info",
+          );
+        }
       } catch (err: any) {
         pushLog(
           `MediaPipe CDN unavailable (${err?.message || "network/CSP"}); activating browser fallback detector.`,
@@ -180,7 +226,7 @@ export function useClientVisionProctor({
         const vh = video.videoHeight || 480;
         const nowWall = Date.now();
 
-        // Remote Object Detection (via backend RF-DETR proxy every 900ms)
+        // Optional backend RF-DETR Object Detection boost every 900ms
         if (yoloCtx && !yoloInFlight && nowWall - lastYoloCallMs >= 900) {
           yoloInFlight = true;
           lastYoloCallMs = nowWall;
@@ -209,7 +255,6 @@ export function useClientVisionProctor({
                   latestYoloDetections = [];
                   if (!yoloErrorLogged) {
                     yoloErrorLogged = true;
-                    pushLog(`Remote detector unavailable (${res.error || "offline"}); using local Vision AI.`, "warn");
                   }
                 }
               })
@@ -228,69 +273,57 @@ export function useClientVisionProctor({
         const persons: NormalizedBox[] = [];
         const phoneHits: NormalizedBox[] = [];
         const labels: string[] = [];
-        let headTurned = false;
+        let gazeZone: "CENTER" | "LEFT" | "RIGHT" | "UP" | "DOWN" = "CENTER";
+        let headOrientation: "CENTER" | "LEFT" | "RIGHT" | "UP" | "DOWN" = "CENTER";
+        let headYawDeg = 0;
+        let headPitchDeg = 0;
+        let eyeClosed = false;
         let noFrameFallbackZero = false;
 
-        if (faceDetector && objectDetector) {
-          const nowPerf = Math.floor(performance.now());
-          const ts = nowPerf > lastTimestamp ? nowPerf : lastTimestamp + 1;
-          lastTimestamp = ts;
+        const nowPerf = Math.floor(performance.now());
+        const ts = nowPerf > lastTimestamp ? nowPerf : lastTimestamp + 1;
+        lastTimestamp = ts;
 
-          const faceRes = faceDetector.detectForVideo(video, ts);
-          const rawFaces = faceRes.detections || [];
-          for (const rf of rawFaces) {
-            const conf = Number(rf.categories?.[0]?.score ?? 0.8);
-            const bb = rf.boundingBox;
-            if (bb) {
-              faces.push({
-                x: (bb.originX || 0) / vw,
-                y: (bb.originY || 0) / vh,
-                w: (bb.width || 0) / vw,
-                h: (bb.height || 0) / vh,
-                confidence: conf,
-              });
+        if (faceLandmarker) {
+          try {
+            const lmRes = faceLandmarker.detectForVideo(video, ts);
+            const allFaces: Array<Array<{ x: number; y: number; z?: number }>> = lmRes?.faceLandmarks || [];
+            for (let idx = 0; idx < allFaces.length; idx++) {
+              const metrics = extractGazeAndHeadFromLandmarks(allFaces[idx]!, calibration);
+              if (metrics) {
+                faces.push(metrics.bbox);
+                if (idx === 0) {
+                  gazeZone = metrics.gazeZone;
+                  headOrientation = metrics.headOrientation;
+                  headYawDeg = metrics.yaw;
+                  headPitchDeg = metrics.pitch;
+                  eyeClosed = metrics.eyeClosed;
+                }
+              }
             }
-          }
-          if (rawFaces.length === 1 && detectHeadTurnFromKeypoints(rawFaces[0]?.keypoints)) {
-            headTurned = true;
-          }
-
-          // Fuse BOTH local MediaPipe ObjectDetector AND fresh remote RF-DETR detections for fast phone catch
-          const objRes = objectDetector.detectForVideo(video, ts);
-          for (const d of objRes.detections || []) {
-            const cat = d.categories?.[0];
-            if (!cat) continue;
-            const label = String(cat.categoryName || "").toLowerCase();
-            const score = Number(cat.score || 0);
-            const bb = d.boundingBox;
-            const box: NormalizedBox = bb
-              ? {
+          } catch {}
+        } else if (faceDetector) {
+          try {
+            const faceRes = faceDetector.detectForVideo(video, ts);
+            const rawFaces = faceRes.detections || [];
+            for (const rf of rawFaces) {
+              const conf = Number(rf.categories?.[0]?.score ?? 0.8);
+              const bb = rf.boundingBox;
+              if (bb) {
+                faces.push({
                   x: (bb.originX || 0) / vw,
                   y: (bb.originY || 0) / vh,
                   w: (bb.width || 0) / vw,
                   h: (bb.height || 0) / vh,
-                  confidence: score,
-                  label,
-                }
-              : { x: 0, y: 0, w: 0, h: 0, confidence: score, label };
-            labels.push(`${label} (${Math.round(score * 100)}%)`);
-            if (label === "person") persons.push(box);
-            else if (isPhoneLabel(label)) phoneHits.push(box);
-          }
-
-          if (yoloActive && nowWall - lastYoloSuccessMs <= 2200) {
-            for (const d of latestYoloDetections) {
-              const label = String(d.label || "").toLowerCase();
-              const score = Number(d.confidence || 0);
-              const bb = Array.isArray(d.bbox) && d.bbox.length >= 4 ? d.bbox : undefined;
-              const box: NormalizedBox = bb
-                ? { x: bb[0]!, y: bb[1]!, w: bb[2]!, h: bb[3]!, confidence: score, label }
-                : { x: 0, y: 0, w: 0, h: 0, confidence: score, label };
-              labels.push(`${label} (${Math.round(score * 100)}%)`);
-              if (label === "person") persons.push(box);
-              else if (isPhoneLabel(label)) phoneHits.push(box);
+                  confidence: conf,
+                });
+              }
             }
-          }
+            if (rawFaces.length === 1) {
+              const ht = detectHeadTurnFromKeypoints(rawFaces[0]?.keypoints);
+              if (ht.turned) headOrientation = ht.direction;
+            }
+          } catch {}
         } else if (nativeFaceDetector) {
           try {
             const rawFaces = await nativeFaceDetector.detect(video);
@@ -309,19 +342,6 @@ export function useClientVisionProctor({
               );
             }
           } catch {}
-          if (yoloActive && nowWall - lastYoloSuccessMs <= 2200) {
-            for (const d of latestYoloDetections) {
-              const label = String(d.label || "").toLowerCase();
-              const score = Number(d.confidence || 0);
-              const bb = Array.isArray(d.bbox) && d.bbox.length >= 4 ? d.bbox : undefined;
-              const box: NormalizedBox = bb
-                ? { x: bb[0]!, y: bb[1]!, w: bb[2]!, h: bb[3]!, confidence: score, label }
-                : { x: 0, y: 0, w: 0, h: 0, confidence: score, label };
-              labels.push(`${label} (${Math.round(score * 100)}%)`);
-              if (label === "person") persons.push(box);
-              else if (isPhoneLabel(label)) phoneHits.push(box);
-            }
-          }
         } else if (ctx) {
           ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
           const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
@@ -335,24 +355,62 @@ export function useClientVisionProctor({
           } else {
             faces.push({ x: 0.3, y: 0.2, w: 0.4, h: 0.5, confidence: 0.9 });
           }
-          if (yoloActive && nowWall - lastYoloSuccessMs <= 2200) {
-            for (const d of latestYoloDetections) {
-              const label = String(d.label || "").toLowerCase();
-              const score = Number(d.confidence || 0);
-              const bb = Array.isArray(d.bbox) && d.bbox.length >= 4 ? d.bbox : undefined;
+        }
+
+        // Fuse BOTH local MediaPipe ObjectDetector AND fresh remote RF-DETR detections
+        if (objectDetector) {
+          try {
+            const objRes = objectDetector.detectForVideo(video, ts);
+            for (const d of objRes.detections || []) {
+              const cat = d.categories?.[0];
+              if (!cat) continue;
+              const label = String(cat.categoryName || "").toLowerCase();
+              const score = Number(cat.score || 0);
+              const bb = d.boundingBox;
               const box: NormalizedBox = bb
-                ? { x: bb[0]!, y: bb[1]!, w: bb[2]!, h: bb[3]!, confidence: score, label }
+                ? {
+                    x: (bb.originX || 0) / vw,
+                    y: (bb.originY || 0) / vh,
+                    w: (bb.width || 0) / vw,
+                    h: (bb.height || 0) / vh,
+                    confidence: score,
+                    label,
+                  }
                 : { x: 0, y: 0, w: 0, h: 0, confidence: score, label };
               labels.push(`${label} (${Math.round(score * 100)}%)`);
               if (label === "person") persons.push(box);
               else if (isPhoneLabel(label)) phoneHits.push(box);
             }
+          } catch {}
+        }
+
+        if (yoloActive && nowWall - lastYoloSuccessMs <= 2200) {
+          for (const d of latestYoloDetections) {
+            const label = String(d.label || "").toLowerCase();
+            const score = Number(d.confidence || 0);
+            const bb = Array.isArray(d.bbox) && d.bbox.length >= 4 ? d.bbox : undefined;
+            const box: NormalizedBox = bb
+              ? { x: bb[0]!, y: bb[1]!, w: bb[2]!, h: bb[3]!, confidence: score, label }
+              : { x: 0, y: 0, w: 0, h: 0, confidence: score, label };
+            labels.push(`${label} (${Math.round(score * 100)}%)`);
+            if (label === "person") persons.push(box);
+            else if (isPhoneLabel(label)) phoneHits.push(box);
           }
         }
 
         const evalRes = evaluateClientProctorTick(
           state,
-          { faces, persons, phoneHits, headTurned, labActive: labActiveRef.current, noFrameFallbackZero },
+          {
+            faces,
+            persons,
+            phoneHits,
+            gazeZone,
+            headOrientation,
+            headYawDeg,
+            headPitchDeg,
+            eyeClosed,
+            noFrameFallbackZero,
+          },
           nowWall,
         );
 
@@ -361,8 +419,11 @@ export function useClientVisionProctor({
           onViolationRef.current(sig.eventType, sig.description, sig.severity, "VISION_AI");
         }
 
-        if (tickCount % 15 === 0 && evalRes.faceCount === 1 && phoneHits.length === 0) {
-          pushLog(`Heartbeat OK · Faces: ${evalRes.faceCount} · Objects: ${labels.slice(0, 3).join(", ") || "none"}`, "info");
+        if (tickCount % 16 === 0 && evalRes.faceCount === 1 && phoneHits.length === 0) {
+          pushLog(
+            `Heartbeat OK · Faces: ${evalRes.faceCount} · Gaze: ${gazeZone} · Head: ${headOrientation}`,
+            "info",
+          );
         }
 
         setStatus({
@@ -370,11 +431,13 @@ export function useClientVisionProctor({
           engineStatus: engineMode,
           faceCount: evalRes.faceCount,
           personCount: evalRes.personCount,
+          gazeZone,
+          headPoseStatus: headOrientation === "CENTER" ? "NORMAL" : headOrientation,
           detectedObjects: labels,
           noPersonAlert: evalRes.noPersonAlert,
           logs: [...logs],
         });
-      }, 600);
+      }, 500);
     }
 
     void init();
@@ -382,6 +445,7 @@ export function useClientVisionProctor({
     return () => {
       cancelled = true;
       if (timer !== undefined) window.clearInterval(timer);
+      faceLandmarker?.close();
       faceDetector?.close();
       objectDetector?.close();
       video.pause();

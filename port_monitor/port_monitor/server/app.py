@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import threading
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Optional
 from ..monitors.bus import get_high_speed_bus_state
 from ..monitors.display import get_display_state
@@ -20,7 +20,8 @@ class ProctoringRequestHandler(BaseHTTPRequestHandler):
     def _send_cors_headers(self) -> None:
         self.send_header("Access-Control-Allow-Origin", "*")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type, x-verity-csrf")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, x-verity-csrf, Access-Control-Request-Private-Network")
+        self.send_header("Access-Control-Allow-Private-Network", "true")
 
     def do_OPTIONS(self) -> None:
         self.send_response(204)
@@ -185,7 +186,7 @@ class ProctoringApiServer:
         self.usb_monitor = usb_monitor
         self.host = host
         self.port = port
-        self.server: Optional[HTTPServer] = None
+        self.server: Optional[ThreadingHTTPServer] = None
         self.thread: Optional[threading.Thread] = None
 
     def start(self) -> bool:
@@ -194,7 +195,7 @@ class ProctoringApiServer:
         handler.usb_monitor = self.usb_monitor
 
         try:
-            self.server = HTTPServer((self.host, self.port), handler)
+            self.server = ThreadingHTTPServer((self.host, self.port), handler)
             self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
             self.thread.start()
             info(f"Port Monitor & Proctoring API server active at http://{self.host}:{self.port}")

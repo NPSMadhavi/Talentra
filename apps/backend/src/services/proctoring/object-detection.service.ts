@@ -266,8 +266,8 @@ export async function runObjectDetection(
   const prohibitedSet = new Set(policy.prohibitedClasses.map((s) => s.toLowerCase()));
   const permittedSet = new Set(policy.permittedClasses.map((s) => s.toLowerCase()));
 
-  const rawRes = await detectRemoteObjectsRfDetr(jpegBuf, activeModelId, 0.42);
-  const cellPhoneThresh = Math.max(0.50, policy.classConfidenceThresholds["cell phone"] ?? 0.50);
+  const rawRes = await detectRemoteObjectsRfDetr(jpegBuf, activeModelId, 0.35);
+  const cellPhoneThresh = Math.max(0.40, policy.classConfidenceThresholds["cell phone"] ?? 0.40);
 
   const candidateBoxes: DetectedObject[] = [];
   for (const det of rawRes.detections) {

@@ -133,6 +133,14 @@ interface AdminApplicationRecord {
   submittedAt: string | null;
   createdAt: string;
   screeningResult: any;
+  interviewRounds?: Array<{
+    id: string;
+    sequence: number;
+    title: string;
+    status: string;
+    scheduledStart?: string | null;
+    scheduledEnd?: string | null;
+  }>;
   assessmentInvites?: Array<{
     id: string;
     status: string;
@@ -267,6 +275,16 @@ function mapAdminApplication(application: AdminApplicationRecord): ApplicationIt
   const resolvedResumeUrl = application.resumeFileId ? `/api/files/${application.resumeFileId}` : undefined;
   const resolvedResumeName = application.resumeFile?.originalName || undefined;
 
+  const roundsList = Array.isArray(application.interviewRounds) ? application.interviewRounds : [];
+  const r2Round = roundsList.find((r) => r.sequence === 2);
+  const r3Round = roundsList.find((r) => r.sequence >= 3);
+  const activeRoundSequence =
+    r3Round && r3Round.status !== "CANCELLED"
+      ? 3
+      : r2Round && r2Round.status !== "COMPLETED" && r2Round.status !== "CANCELLED"
+        ? 2
+        : undefined;
+
   return {
     id: application.id,
     candidateName: candidateName || application.user.email,
@@ -278,6 +296,8 @@ function mapAdminApplication(application: AdminApplicationRecord): ApplicationIt
     jobTitle: application.job.title,
     department: application.job.department || undefined,
     stage: application.stage,
+    activeRoundSequence,
+    round2Completed: r2Round?.status === "COMPLETED",
     holdReason: application.holdReason || undefined,
     resumeName: resolvedResumeName,
     resumeUrl: resolvedResumeUrl,
@@ -4125,13 +4145,14 @@ export function AdminDashboard() {
                               { key: "HIRED", label: "Hired", badge: "dot" as const },
                             ];
                             const stageUpper = String(activeReviewApp.stage || "").toUpperCase();
+                            const activeSeq = (activeReviewApp as any).activeRoundSequence as number | undefined;
                             const isRejected = stageUpper === "REJECTED" || stageUpper === "DISQUALIFIED" || stageUpper === "WITHDRAWN";
                             const isOnHold = stageUpper === "ON_HOLD";
                             const normalizedIdx =
                               stageUpper === "APPLIED" || stageUpper === "SUBMITTED" || stageUpper === "DRAFT" ? 0
                                 : stageUpper === "IN_REVIEW" || stageUpper === "ON_HOLD" || stageUpper === "SHORTLISTED" || stageUpper === "SCREENING" ? 1
                                   : stageUpper === "ASSESSMENT" || stageUpper === "BRUTALLY_SCORE" || stageUpper === "ROUND_1" ? 2
-                                    : stageUpper === "ROUND_2" || stageUpper === "LIVE_TASK" ? 3
+                                    : stageUpper === "ROUND_2" || stageUpper === "LIVE_TASK" || (stageUpper === "INTERVIEW" && activeSeq === 2) ? 3
                                       : stageUpper === "ROUND_3" || stageUpper === "INTERVIEW" || stageUpper === "INTERVIEWING" ? 4
                                         : stageUpper === "OFFER" || stageUpper === "OFFER_SENT" ? 5
                                           : stageUpper === "ONBOARDING" ? 6

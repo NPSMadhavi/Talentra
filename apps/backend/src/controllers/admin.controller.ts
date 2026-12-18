@@ -408,6 +408,10 @@ export const listApplications = ah(async (req, res) => {
         },
       },
       scores: { orderBy: { createdAt: "desc" }, take: 1 },
+      interviewRounds: {
+        orderBy: { sequence: "asc" },
+        select: { id: true, sequence: true, title: true, status: true, scheduledStart: true, scheduledEnd: true },
+      },
       assessmentInvites: {
         orderBy: { createdAt: "desc" },
         take: 1,

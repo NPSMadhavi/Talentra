@@ -200,12 +200,18 @@ export function OverviewPage() {
   const canWithdraw = !o.closed && !["DRAFT", "HIRED"].includes(o.stage);
 
   const st = o.stage.toUpperCase().replace(/[\s-]+/g, "_");
+  const actionIsRound2 =
+    (action?.type === "BOOK_INTERVIEW" || action?.type === "ATTEND_INTERVIEW") &&
+    /round\s*2|live\s*task/i.test(action.title || "");
+  const queryIsRound2 =
+    interviewQuery.data?.sequence === 2 ||
+    /round\s*2|live\s*task/i.test(interviewQuery.data?.title || "");
   const currentIdx = (() => {
     if (st === "HIRED") return 7;
     if (st === "ONBOARDING") return 6;
     if (st === "OFFER" || st === "SELECTED") return 5;
+    if (st.includes("ROUND_2") || st.includes("LIVE_TASK") || st === "ROUND_1_PASSED" || (st === "INTERVIEW" && (actionIsRound2 || queryIsRound2))) return 3;
     if (st.includes("FINAL") || st.includes("ROUND_3") || st === "INTERVIEW") return 4;
-    if (st.includes("ROUND_2") || st.includes("LIVE_TASK") || st === "ROUND_1_PASSED") return 3;
     if (
       st === "ASSESSMENT" ||
       st === "SCREENING_TEST" ||
@@ -280,15 +286,23 @@ export function OverviewPage() {
       pillLabel = "Booked";
       pillTone = "ok";
       nextTitle = "Your live task is booked";
-    } else {
+      nextHref = `${base}/assessments/round-2?round=2`;
+      nextCta = "Open live task";
+    } else if (slotDays.length > 0) {
       pillLabel = "";
       pillTone = "primary";
       nextTitle = "Choose a time for your live task";
+      nextHref = null;
+      nextCta = "";
+    } else {
+      pillLabel = "";
+      pillTone = "primary";
+      nextTitle = "Your live task is ready";
+      nextHref = `${base}/assessments/round-2?round=2`;
+      nextCta = "Open live task";
     }
     nextSub = "Round 2. Solve a real engineering problem in the proctored coding workspace.";
     chips = ["60 min", "Proctored", "Live coding"];
-    nextHref = `${base}/assessments/round-2?round=2`;
-    nextCta = "Open live task";
     bottomLeft = "";
     afterText = "";
   } else if (o.stage === "ASSESSMENT" || action?.type === "AWAIT_ASSESSMENT_REVIEW") {

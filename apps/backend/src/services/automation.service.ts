@@ -727,9 +727,11 @@ export async function onRound1SubmittedAuto(attemptId: string) {
     });
   }
 
-  // Create default bookable slots for the next 3 days on Round 2
-  const existingSlotsCount = await prisma.interviewSlot.count({ where: { roundId: round2.id } });
-  if (existingSlotsCount === 0) {
+  // Create default bookable slots for the next 3 days on Round 2 if no future unbooked slots exist
+  const futureSlotsCount = await prisma.interviewSlot.count({
+    where: { roundId: round2.id, bookedAt: null, startsAt: { gt: new Date(Date.now() + 60 * 60_000) } },
+  });
+  if (futureSlotsCount === 0) {
     const now = new Date();
     const slotHours = [10, 12, 15, 17];
     const slotRows: Array<{ roundId: string; startsAt: Date; endsAt: Date }> = [];
@@ -767,7 +769,7 @@ export async function onRound1SubmittedAuto(attemptId: string) {
 
   await internalEvent(app.id, "round1_passed", { score: attempt.autoScore }, app.userId);
 
-  const slotBookingPath = `/applications/${app.id}/interviews`;
+  const slotBookingPath = `/applications/${app.id}`;
   await sendTrackedTemplate({
     tenantId: app.tenantId,
     applicationId: app.id,

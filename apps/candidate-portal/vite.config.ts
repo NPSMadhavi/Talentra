@@ -34,7 +34,6 @@ export default defineConfig(({ mode }) => {
           target: apiTarget,
           changeOrigin: true,
           secure: false,
-          rewrite: (p) => p.replace(/^\/proctor-lab/, "/api/lab"),
           configure: (proxy) => {
             proxy.on("error", (_err, _req, res) => {
               if (res && "writeHead" in res && !res.headersSent) {

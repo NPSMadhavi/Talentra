@@ -303,14 +303,12 @@ export function AssessmentRunner({
     candidateName,
     initialSessionId: labSessionId,
     initialCalibrated: labCalibrated,
-    onViolation: recordViolation,
   });
 
   const clientVision = useClientVisionProctor({
     enabled: Boolean(proctor.camera) && !isDisqualified,
     stream: proctor.camera,
     tenantSlug: tenant.slug,
-    labActive: proctoringLab.telemetry.online && proctoringLab.telemetry.active,
     onViolation: recordViolation,
   });
 
@@ -340,7 +338,7 @@ export function AssessmentRunner({
       if (finished.current || isDisqualified) return;
       const track = proctor.camera?.getVideoTracks()?.[0];
       const trackDead = !proctor.camera || !track || track.readyState !== "live" || track.muted;
-      const noFace = proctoringLab.telemetry.active && proctoringLab.telemetry.faceCount === 0;
+      const noFace = clientVision.ready && clientVision.faceCount === 0;
       const now = Date.now();
       if (trackDead || noFace) {
         if (!absenceStartRef.current) absenceStartRef.current = now;
@@ -359,7 +357,7 @@ export function AssessmentRunner({
       }
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [isDisqualified, proctor.camera, proctoringLab.telemetry.active, proctoringLab.telemetry.faceCount, recordViolation]);
+  }, [isDisqualified, proctor.camera, clientVision.ready, clientVision.faceCount, recordViolation]);
 
   useEffect(() => {
     if (isDisqualified || violationReports.length >= 5) {
@@ -407,7 +405,7 @@ export function AssessmentRunner({
     let active = true;
     const checkPortMonitor = async () => {
       try {
-        const res = await fetch("http://127.0.0.1:4899/status");
+        const res = await fetch("http://127.0.0.1:4899/status", { signal: AbortSignal.timeout(1500) });
         if (res.ok && active) {
           const data = await res.json();
           setHardwareState({
@@ -427,7 +425,7 @@ export function AssessmentRunner({
             Boolean(data.power?.dataCapable) ||
             Boolean(data.displays?.multiDisplayDetected);
 
-          if (hasDataPort && Date.now() - lastHwAlertAtRef.current > 8000) {
+          if (hasDataPort && Date.now() - lastHwAlertAtRef.current > 15000) {
             lastHwAlertAtRef.current = Date.now();
             const firstLabel =
               externalPorts[0]?.label ||
@@ -448,11 +446,39 @@ export function AssessmentRunner({
               "PORT_MONITOR"
             );
           }
+          return;
         }
       } catch {
-        if (active) {
-          setHardwareState((prev) => ({ ...prev, isOnline: false }));
-        }
+        // Fall through to browser-native display/USB port check
+      }
+
+      if (!active) return;
+      const extendedDisplay = Boolean((window.screen as any)?.isExtended);
+      let browserUsbCount = 0;
+      try {
+        const usbDevices = (navigator as any).usb?.getDevices ? await (navigator as any).usb.getDevices() : [];
+        const hidDevices = (navigator as any).hid?.getDevices ? await (navigator as any).hid.getDevices() : [];
+        const serialPorts = (navigator as any).serial?.getPorts ? await (navigator as any).serial.getPorts() : [];
+        browserUsbCount = (usbDevices?.length || 0) + (hidDevices?.length || 0) + (serialPorts?.length || 0);
+      } catch {}
+
+      setHardwareState((prev) => ({
+        ...prev,
+        isOnline: false,
+        displaysCount: extendedDisplay ? 2 : 1,
+        usbCount: browserUsbCount,
+      }));
+
+      if ((extendedDisplay || browserUsbCount > 0) && Date.now() - lastHwAlertAtRef.current > 15000) {
+        lastHwAlertAtRef.current = Date.now();
+        void recordViolation(
+          extendedDisplay ? "multi_display_detected" : "external_data_port_detected",
+          extendedDisplay
+            ? "Hardware Port Alert: Extended / secondary display detected. Disconnect external monitors immediately."
+            : `Hardware Port Alert: ${browserUsbCount} external USB/Serial device(s) detected.`,
+          "CRITICAL",
+          extendedDisplay ? "DISPLAY_GUARD" : "PORT_MONITOR",
+        );
       }
     };
 

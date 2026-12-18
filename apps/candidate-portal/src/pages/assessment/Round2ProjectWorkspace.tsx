@@ -302,19 +302,18 @@ export function Round2ProjectWorkspace({
     [appId, candidateEmail, candidateName, jobTitle, tenant.slug],
   );
 
-  // Browser focus & visibility proctoring
+  // Unified Client Vision AI + Optional Lab Session Telemetry
   const proctoringLab = useProctoringLab({
     roundLabel: "Round 2 (Coding)",
     candidateName,
     initialSessionId: labSessionId,
     initialCalibrated: labCalibrated,
-    onViolation: recordViolation,
   });
 
   const clientVision = useClientVisionProctor({
     enabled: Boolean(proctor.camera) && !isDisqualified,
     stream: proctor.camera,
-    labActive: proctoringLab.telemetry.online && proctoringLab.telemetry.active,
+    tenantSlug: tenant.slug,
     onViolation: recordViolation,
   });
 

@@ -262,43 +262,58 @@ export function AssessmentPage() {
   }, [appId, isRound2, tenant.slug]);
 
   useEffect(() => {
-    const host = window.location.hostname;
-    if (host !== "localhost" && host !== "127.0.0.1") return;
     let active = true;
     let timer: number | undefined;
-    const pollPorts = () => {
-      fetch("http://127.0.0.1:4899/status")
-        .then((r) => r.json())
-        .then((data) => {
-          if (!active || data?.status !== "ONLINE") return;
-          const externalPorts: Array<{ category: string; label: string }> = Array.isArray(data.externalDataPorts)
-            ? data.externalDataPorts
-            : [
+    const pollPorts = async () => {
+      try {
+        const res = await fetch("http://127.0.0.1:4899/status", { signal: AbortSignal.timeout(1500) });
+        if (!res.ok) throw new Error("port_monitor_offline");
+        const data = await res.json();
+        if (!active || data?.status !== "ONLINE") return;
+        const externalPorts: Array<{ category: string; label: string }> = Array.isArray(data.externalDataPorts)
+          ? data.externalDataPorts
+          : [
               ...((data.usb?.devices || []).map((d: any) => ({ category: "USB", label: d.label || "USB Device" }))),
               ...((data.displays?.externalDisplays || []).map((d: any) => ({ category: "DISPLAY", label: `External Display (${d.type || "Monitor"})` }))),
               ...(data.power?.dataCapable ? [{ category: "POWER_USBC", label: "USB Type-C Power Cable (Data-Capable)" }] : []),
             ];
-          const portsClear = typeof data.portsClear === "boolean" ? data.portsClear : externalPorts.length === 0;
-          setPortMonitorStatus({
-            connected: true,
-            devicesCount: data.usb?.count || 0,
-            displaysCount: data.displays?.count || 0,
-            power: data.power?.label || "AC Power",
-            powerDataCapable: Boolean(data.power?.dataCapable),
-            portsClear,
-            externalDataPorts: externalPorts,
-          });
-        })
-        .catch(() => {
-          // Stop polling if the optional local port-monitor agent is not running
-          if (timer !== undefined) {
-            window.clearInterval(timer);
-            timer = undefined;
-          }
+        const portsClear = typeof data.portsClear === "boolean" ? data.portsClear : externalPorts.length === 0;
+        setPortMonitorStatus({
+          connected: true,
+          devicesCount: data.usb?.count || 0,
+          displaysCount: data.displays?.count || 0,
+          power: data.power?.label || "AC Power",
+          powerDataCapable: Boolean(data.power?.dataCapable),
+          portsClear,
+          externalDataPorts: externalPorts,
         });
+      } catch {
+        if (!active) return;
+        // Browser-native fallback when Python Port Monitor (127.0.0.1:4899) is not running locally
+        const extendedDisplay = Boolean((window.screen as any)?.isExtended);
+        let browserUsbCount = 0;
+        try {
+          const usbDevices = (navigator as any).usb?.getDevices ? await (navigator as any).usb.getDevices() : [];
+          const hidDevices = (navigator as any).hid?.getDevices ? await (navigator as any).hid.getDevices() : [];
+          const serialPorts = (navigator as any).serial?.getPorts ? await (navigator as any).serial.getPorts() : [];
+          browserUsbCount = (usbDevices?.length || 0) + (hidDevices?.length || 0) + (serialPorts?.length || 0);
+        } catch {}
+        const fallbackPorts: Array<{ category: string; label: string }> = [];
+        if (extendedDisplay) fallbackPorts.push({ category: "DISPLAY", label: "Extended / Secondary Display Detected" });
+        if (browserUsbCount > 0) fallbackPorts.push({ category: "USB", label: `${browserUsbCount} External USB/Serial Device(s)` });
+        setPortMonitorStatus({
+          connected: false,
+          devicesCount: browserUsbCount,
+          displaysCount: extendedDisplay ? 2 : 1,
+          power: "Browser Check",
+          powerDataCapable: false,
+          portsClear: fallbackPorts.length === 0,
+          externalDataPorts: fallbackPorts,
+        });
+      }
     };
-    pollPorts();
-    timer = window.setInterval(pollPorts, 2000);
+    void pollPorts();
+    timer = window.setInterval(() => void pollPorts(), 3000);
     return () => {
       active = false;
       if (timer !== undefined) window.clearInterval(timer);
@@ -686,25 +701,30 @@ export function AssessmentPage() {
   };
 
   return (
-    <div className="w-full space-y-4">
+    <div className="mx-auto w-full max-w-[1060px] space-y-6">
       {/* Header */}
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="space-y-2">
+        <div className="space-y-2.5">
           {back}
-          <h1 className="text-2xl sm:text-[28px] font-bold tracking-tight text-ink">{inv.title}</h1>
-          <div className="flex flex-wrap items-center gap-2 text-xs text-ink-muted">
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-3 py-1 font-medium text-ink">
-              <Clipboard size={13} className="text-ink-muted" />
+          <h1 className="font-display text-2xl sm:text-[26px] font-bold tracking-tight text-[#0f1b3d]">{inv.title}</h1>
+          <div className="flex flex-wrap items-center gap-2 text-[12.5px] text-[#5d6985]">
+            <span className="inline-flex items-center rounded-full border border-[#e3e8ef] bg-white px-3.5 py-1 font-medium text-[#1d2a4a]">
+              {isRound2 ? "Round 2 · Live task" : "Round 1 · Assessment"}
+            </span>
+            <span className="inline-flex items-center rounded-full border border-[#e3e8ef] bg-white px-3.5 py-1 font-medium text-[#1d2a4a]">
               {inv.questionCount} questions
             </span>
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-3 py-1 font-medium text-ink">
-              <Clock size={13} className="text-ink-muted" />
+            <span className="inline-flex items-center rounded-full border border-[#e3e8ef] bg-white px-3.5 py-1 font-medium text-[#1d2a4a]">
               {inv.durationMinutes} min
             </span>
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-3 py-1 font-medium text-ink">
-              <Shield size={13} className="text-ink-muted" />
-              {inv.proctored ? "Proctored" : "Standard"}
+            <span className="inline-flex items-center rounded-full border border-[#e3e8ef] bg-white px-3.5 py-1 font-medium text-[#1d2a4a]">
+              {inv.proctored ? "Proctored: camera and screen are recorded" : "Standard"}
             </span>
+            {inv.dueAt && (
+              <span className="inline-flex items-center rounded-full border border-[#e3e8ef] bg-white px-3.5 py-1 font-medium text-[#1d2a4a]">
+                Closes {f.dateTime(inv.dueAt)}
+              </span>
+            )}
           </div>
         </div>
 
@@ -715,247 +735,189 @@ export function AssessmentPage() {
         )}
       </div>
 
-      {/* 4-Step Horizontal Stepper */}
       {open && (
-        <div className="flex items-center justify-between max-w-2xl mx-auto py-1 px-2">
-          {[
-            { num: 1, label: "Camera", done: cameraOn },
-            { num: 2, label: "Screen", done: screenShared },
-            { num: 3, label: "Look check", done: lookDone },
-            { num: 4, label: "Start", done: false },
-          ].map((s, idx, arr) => {
-            const isCurrent = activeWizardStep === s.num;
-            return (
-              <div key={s.num} className="flex items-center flex-1 last:flex-none">
-                <div className="flex flex-col items-center gap-1.5">
-                  <span
-                    className={clsx(
-                      "flex h-8 w-8 items-center justify-center rounded-full text-xs font-bold border transition-all",
-                      s.done
-                        ? "bg-[#007EA7] border-[#007EA7] text-white"
-                        : isCurrent
-                          ? "bg-white border-2 border-[#007EA7] text-[#007EA7]"
-                          : "bg-white border-line text-ink-muted"
-                    )}
-                  >
-                    {s.done ? <Check size={14} /> : s.num}
-                  </span>
-                  <span
-                    className={clsx(
-                      "text-[11px]",
-                      isCurrent || s.done ? "font-bold text-ink" : "font-medium text-ink-muted"
-                    )}
-                  >
-                    {s.label}
-                  </span>
-                </div>
-                {idx < arr.length - 1 && (
-                  <div
-                    className={clsx(
-                      "h-[2px] flex-1 mx-2 -mt-5 transition-colors",
-                      s.done ? "bg-[#007EA7]" : "bg-line"
-                    )}
-                  />
-                )}
-              </div>
-            );
-          })}
-        </div>
-      )}
-
-      {open && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+        <div className="grid grid-cols-1 lg:grid-cols-[1fr_220px] gap-6 items-start">
           {/* Left Main Step Card */}
-          <section className="lg:col-span-8 card bg-white border border-line rounded-2xl p-4 sm:p-5 space-y-3.5">
-            {inv.proctored && (
-              <div className="relative aspect-video md:aspect-[1.95/1] max-h-[440px] w-full overflow-hidden rounded-[20px] bg-[#0f1b3d] border border-[#e3e8ef] flex items-center justify-center">
-                {cameraOn ? (
-                  <>
-                    <video
-                      ref={video}
-                      autoPlay
-                      muted
-                      playsInline
-                      className="h-full w-full object-cover scale-x-[-1]"
-                    />
-                    <span className="absolute top-3 left-3 rounded-full bg-black/65 px-2.5 py-0.5 text-[10px] font-bold text-rose-400">
-                      ● Live
-                    </span>
-                    <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
-                      <div className="w-36 h-48 rounded-[50%] border-2 border-emerald-400/80 shadow-[0_0_20px_rgba(16,185,129,0.25)]" />
-                      <span className="mt-2 rounded-full bg-emerald-500 px-3 py-0.5 text-[11px] font-bold text-white shadow">
-                        Face in frame
-                      </span>
-                    </div>
-                  </>
-                ) : (
-                  <div className="text-center space-y-2 text-slate-400">
-                    <Video size={26} className="mx-auto text-slate-500" />
-                    <p className="text-xs font-medium">Camera is off</p>
-                  </div>
-                )}
+          <section className="overflow-hidden rounded-[22px] border border-[#e3e8ef] bg-white shadow-[0_1px_3px_rgba(15,27,61,0.05)]">
+            {/* Step Header */}
+            <div className="border-b border-[#e3e8ef] px-7 py-5">
+              <div className="flex items-center gap-2 text-[13px] font-semibold text-[#1a77a7]">
+                <span className="h-2 w-2 rounded-full bg-[#1a77a7]" />
+                <span>Step {inv.proctored ? activeWizardStep : 4} of 4</span>
               </div>
-            )}
+              <h2 className="mt-1 font-display text-[21px] font-bold tracking-tight text-[#0f1b3d]">
+                {!inv.proctored || activeWizardStep === 4
+                  ? "Ready to begin"
+                  : activeWizardStep === 1
+                    ? "Turn on your camera"
+                    : activeWizardStep === 2
+                      ? "Share your entire screen"
+                      : "Follow the dot with your eyes"}
+              </h2>
+              <p className="mt-0.5 text-[13.5px] text-[#5d6985]">
+                {!inv.proctored || activeWizardStep === 4
+                  ? "You're set. Keep your face in view until you submit."
+                  : activeWizardStep === 1
+                    ? "Sit facing a light, with your face and shoulders in the frame."
+                    : activeWizardStep === 2
+                      ? 'When asked, pick "Entire screen". Only this test should be open.'
+                      : "This confirms it's really you taking the test. About 15 seconds."}
+              </p>
+            </div>
 
-            {/* Step Instructions & Primary Action */}
-            {activeWizardStep === 1 && inv.proctored && (
-              <div className="space-y-3">
-                <div>
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-ink-muted block">
-                    STEP 1 OF 4
-                  </span>
-                  <p className="text-sm text-ink mt-0.5">
-                    Sit facing a light, with your face and shoulders in the frame.
-                  </p>
+            {/* Step Body */}
+            <div className="px-7 py-7 space-y-5">
+              {inv.proctored && activeWizardStep !== 3 && (
+                <div className="mx-auto flex aspect-[16/9] w-full max-w-[540px] items-center justify-center overflow-hidden rounded-[16px] bg-[#0b1b42] relative">
+                  {cameraOn ? (
+                    <>
+                      <video
+                        ref={video}
+                        autoPlay
+                        muted
+                        playsInline
+                        className="h-full w-full object-cover scale-x-[-1]"
+                      />
+                      <span className="absolute top-3 left-3 rounded-full bg-black/65 px-2.5 py-0.5 text-[11px] font-bold text-rose-400">
+                        ● Live
+                      </span>
+                      <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
+                        <div className="w-36 h-48 rounded-[50%] border-2 border-emerald-400/80 shadow-[0_0_20px_rgba(16,185,129,0.25)]" />
+                        <span className="mt-2 rounded-full bg-emerald-500 px-3 py-0.5 text-[11px] font-bold text-white shadow">
+                          Face in frame
+                        </span>
+                      </div>
+                    </>
+                  ) : (
+                    <p className="text-[14px] font-medium text-white/85">Camera is off</p>
+                  )}
                 </div>
+              )}
+
+              {activeWizardStep === 2 && inv.proctored && proctor.screenWarning && (
+                <Notice tone="warn">{t("assessment.shareWholeScreen")}</Notice>
+              )}
+
+              {activeWizardStep === 3 && inv.proctored && (
+                <div className="space-y-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center rounded-2xl border border-[#e3e8ef] bg-[#f5f7f9] p-4">
+                    <svg viewBox="0 0 280 170" className="w-full h-auto rounded-xl bg-white border border-[#e3e8ef]" role="img" aria-label="Dots appear in the centre, top, right, bottom and left">
+                      <path d="M140 85 L140 24 L252 85 L140 146 L28 85 Z" fill="none" stroke="#8b95ad" strokeWidth="2" strokeDasharray="6 6" />
+                      {([[140, 85], [140, 24], [252, 85], [140, 146], [28, 85]] as const).map(([cx, cy], idx) => (
+                        <g key={idx}>
+                          <circle cx={cx} cy={cy} r="12" fill="#1a77a7" />
+                          <text x={cx} y={cy + 4.5} textAnchor="middle" fontSize="12" fontWeight="700" fill="#fff">
+                            {idx + 1}
+                          </text>
+                        </g>
+                      ))}
+                    </svg>
+                    <ol className="space-y-2.5 text-[13.5px] text-[#1d2a4a]">
+                      <li className="flex items-start gap-2.5">
+                        <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-[#eaf4f9] text-[#146592] text-xs font-bold">1</span>
+                        <span>Keep your head still and move only your eyes.</span>
+                      </li>
+                      <li className="flex items-start gap-2.5">
+                        <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-[#eaf4f9] text-[#146592] text-xs font-bold">2</span>
+                        <span>Look at each dot, then click it or press Space.</span>
+                      </li>
+                      <li className="flex items-start gap-2.5">
+                        <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-[#eaf4f9] text-[#146592] text-xs font-bold">3</span>
+                        <span>Press Esc at any time to cancel.</span>
+                      </li>
+                    </ol>
+                  </div>
+                  {precheckLab.calibrationError && (
+                    <p className="text-xs font-medium text-rose-600">{precheckLab.calibrationError}</p>
+                  )}
+                </div>
+              )}
+
+              {(activeWizardStep === 4 || !inv.proctored) && (
+                <div className="space-y-3.5">
+                  {inv.proctored && (
+                    <Checkbox
+                      label="I agree to camera and screen recording during the test, and I'll complete it on my own."
+                      checked={agreed}
+                      onChange={(e) => setAgreed(e.target.checked)}
+                    />
+                  )}
+                  {inv.proctored && isRound2 && !adminAdmitted && !round2UnlockedByAdmin && (
+                    <Notice tone="warn">
+                      Waiting for Admin / Examiner to enter &amp; admit you from the Interviews module before you can start the assessment.
+                    </Notice>
+                  )}
+                </div>
+              )}
+
+              {!portMonitorStatus.portsClear && (
+                <div className="rounded-xl border border-rose-300 bg-rose-50 p-3.5 text-xs text-rose-900 space-y-1.5">
+                  <div className="flex items-center gap-2 font-bold text-rose-800">
+                    <Alert size={15} className="shrink-0 text-rose-600" />
+                    <span>External Screen or Data Port Detected — Unplug Before Starting</span>
+                  </div>
+                  <ul className="list-disc pl-5 space-y-0.5 font-medium">
+                    {portMonitorStatus.externalDataPorts.map((p, idx) => (
+                      <li key={`${p.category}-${idx}`}>{p.label}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              <InlineError error={start.error} />
+            </div>
+
+            {/* Step Footer */}
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#e3e8ef] px-7 py-4">
+              <span className="text-[12.5px] text-[#5d6985]">
+                {activeWizardStep === 4 || !inv.proctored ? "The timer starts now and can't be paused." : ""}
+              </span>
+              {activeWizardStep === 1 && inv.proctored && (
                 <button
                   type="button"
                   onClick={() => void handleTurnOnCamera()}
-                  className="w-full rounded-xl bg-[#007EA7] hover:opacity-95 text-white font-bold py-3 text-xs flex items-center justify-center gap-2 transition-opacity cursor-pointer"
+                  className="rounded-full bg-[#1a77a7] hover:bg-[#146592] text-white font-semibold px-6 py-2.5 text-[14px] transition-colors cursor-pointer"
                 >
-                  <Video size={15} />
-                  <span>Turn on camera</span>
+                  Turn on camera
                 </button>
-              </div>
-            )}
-
-            {activeWizardStep === 2 && inv.proctored && (
-              <div className="space-y-3">
-                <div>
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-ink-muted block">
-                    STEP 2 OF 4
-                  </span>
-                  <p className="text-sm text-ink mt-0.5">
-                    When asked, pick &ldquo;Entire screen&rdquo;. Only this test should be open.
-                  </p>
-                </div>
-                {proctor.screenWarning && <Notice tone="warn">{t("assessment.shareWholeScreen")}</Notice>}
+              )}
+              {activeWizardStep === 2 && inv.proctored && (
                 <button
                   type="button"
                   onClick={() => void handleShareEntireScreen()}
-                  className="w-full rounded-xl bg-[#007EA7] hover:opacity-95 text-white font-bold py-3 text-xs flex items-center justify-center gap-2 transition-opacity cursor-pointer"
+                  className="rounded-full bg-[#1a77a7] hover:bg-[#146592] text-white font-semibold px-6 py-2.5 text-[14px] transition-colors cursor-pointer"
                 >
-                  <Monitor size={15} />
-                  <span>Share entire screen</span>
+                  Share entire screen
                 </button>
-              </div>
-            )}
-
-            {activeWizardStep === 3 && inv.proctored && (
-              <div className="space-y-4">
-                <div>
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-[#146592] block">
-                    STEP 3 OF 4 · LOOK CHECK
-                  </span>
-                  <h2 className="font-display text-lg font-bold text-[#0f1b3d] mt-0.5">
-                    Follow the dot with your eyes
-                  </h2>
-                  <p className="text-sm text-[#5d6985] mt-0.5">
-                    This confirms it&apos;s really you taking the test. About 15 seconds.
-                  </p>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center rounded-2xl border border-[#e3e8ef] bg-[#f5f7f9] p-4">
-                  <svg viewBox="0 0 280 170" className="w-full h-auto rounded-xl bg-white border border-[#e3e8ef]" role="img" aria-label="Dots appear in the centre, then top left, top right, bottom right and bottom left">
-                    <path d="M140 85 L30 28 L250 28 L250 142 L30 142" fill="none" stroke="#8b95ad" strokeWidth="2" strokeDasharray="6 6" />
-                    {([[140, 85], [30, 28], [250, 28], [250, 142], [30, 142]] as const).map(([cx, cy], idx) => (
-                      <g key={idx}>
-                        <circle cx={cx} cy={cy} r="12" fill="#1a77a7" />
-                        <text x={cx} y={cy + 4.5} textAnchor="middle" fontSize="12" fontWeight="700" fill="#fff">
-                          {idx + 1}
-                        </text>
-                      </g>
-                    ))}
-                  </svg>
-                  <ol className="space-y-2.5 text-[13.5px] text-[#1d2a4a]">
-                    <li className="flex items-start gap-2.5">
-                      <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-[#eaf4f9] text-[#146592] text-xs font-bold">1</span>
-                      <span>Keep your head still and move only your eyes.</span>
-                    </li>
-                    <li className="flex items-start gap-2.5">
-                      <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-[#eaf4f9] text-[#146592] text-xs font-bold">2</span>
-                      <span>Look at each dot, then click it or press Space.</span>
-                    </li>
-                    <li className="flex items-start gap-2.5">
-                      <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-[#eaf4f9] text-[#146592] text-xs font-bold">3</span>
-                      <span>Press Esc at any time to cancel.</span>
-                    </li>
-                  </ol>
-                </div>
-                {precheckLab.calibrationError && (
-                  <p className="text-xs font-medium text-rose-600">{precheckLab.calibrationError}</p>
-                )}
+              )}
+              {activeWizardStep === 3 && inv.proctored && (
                 <button
                   type="button"
                   onClick={() => void precheckLab.startCalibration()}
-                  className="w-full rounded-full bg-gradient-to-r from-[#1a77a7] to-[#146592] hover:opacity-95 text-white font-bold py-3 text-xs flex items-center justify-center gap-2 shadow-[0_6px_16px_rgba(26,119,167,0.28)] transition-opacity cursor-pointer"
+                  className="rounded-full bg-[#1a77a7] hover:bg-[#146592] text-white font-semibold px-6 py-2.5 text-[14px] transition-colors cursor-pointer"
                 >
-                  <span>Start look check</span>
+                  Start look check
                 </button>
-              </div>
-            )}
-
-            {(activeWizardStep === 4 || !inv.proctored) && (
-              <div className="space-y-3.5">
-                <div>
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-ink-muted block">
-                    STEP 4 OF 4
-                  </span>
-                  <p className="text-sm text-ink mt-0.5">
-                    You&apos;re set. Keep your face in view until you submit.
-                  </p>
-                </div>
-
-                {inv.proctored && (
-                  <Checkbox
-                    label="I agree to camera and screen recording during the test, and I'll complete it on my own."
-                    checked={agreed}
-                    onChange={(e) => setAgreed(e.target.checked)}
-                  />
-                )}
-
-                {inv.proctored && isRound2 && !adminAdmitted && !round2UnlockedByAdmin && (
-                  <Notice tone="warn">
-                    Waiting for Admin / Examiner to enter &amp; admit you from the Interviews module before you can start the assessment.
-                  </Notice>
-                )}
-
-                <div className="flex flex-wrap items-center gap-3">
-                  <button
-                    type="button"
-                    disabled={
-                      !online ||
-                      start.isPending ||
-                      (inv.proctored &&
-                        (!ready ||
-                          !agreed ||
-                          !singleDisplay ||
-                          (isRound2 && !adminAdmitted && !round2UnlockedByAdmin)))
-                    }
-                    onClick={() => void begin()}
-                    className="rounded-xl bg-[#007EA7] hover:opacity-95 disabled:opacity-50 text-white font-bold px-6 py-3 text-xs flex items-center gap-2 transition-opacity cursor-pointer"
-                  >
-                    <span>→ {inv.status === "IN_PROGRESS" ? t("assessment.resume") : "Start assessment"}</span>
-                  </button>
-                  <span className="text-xs text-ink-muted">The timer starts now and can&apos;t be paused.</span>
-                </div>
-              </div>
-            )}
-
-            {portMonitorStatus.connected && !portMonitorStatus.portsClear && (
-              <div className="rounded-xl border border-rose-300 bg-rose-50 p-3.5 text-xs text-rose-900 space-y-1.5">
-                <div className="flex items-center gap-2 font-bold text-rose-800">
-                  <Alert size={15} className="shrink-0 text-rose-600" />
-                  <span>External Screen or Data Port Detected — Unplug Before Starting</span>
-                </div>
-                <ul className="list-disc pl-5 space-y-0.5 font-medium">
-                  {portMonitorStatus.externalDataPorts.map((p, idx) => (
-                    <li key={`${p.category}-${idx}`}>{p.label}</li>
-                  ))}
-                </ul>
-              </div>
-            )}
-
-            <InlineError error={start.error} />
+              )}
+              {(activeWizardStep === 4 || !inv.proctored) && (
+                <button
+                  type="button"
+                  disabled={
+                    !online ||
+                    start.isPending ||
+                    (inv.proctored &&
+                      (!ready ||
+                        !agreed ||
+                        !singleDisplay ||
+                        (isRound2 && !adminAdmitted && !round2UnlockedByAdmin)))
+                  }
+                  onClick={() => void begin()}
+                  className="rounded-full bg-[#1a77a7] hover:bg-[#146592] disabled:opacity-50 text-white font-semibold px-6 py-2.5 text-[14px] transition-colors cursor-pointer"
+                >
+                  {inv.status === "IN_PROGRESS" ? t("assessment.resume") : "Start assessment"}
+                </button>
+              )}
+            </div>
 
             <GazeCalibrationModal
               open={precheckLab.calibrating}
@@ -972,37 +934,40 @@ export function AssessmentPage() {
             />
           </section>
 
-          {/* Right Sidebar */}
-          <aside className="lg:col-span-4 space-y-4">
-            <section className="card bg-white border border-line rounded-2xl p-5 space-y-3.5">
-              <h2 className="text-sm font-bold text-ink">System check</h2>
-              <div className="space-y-2.5 text-xs">
-                {[
-                  { label: "Camera on", ok: cameraOn, icon: <Video size={14} /> },
-                  { label: "Face in frame", ok: faceOk, icon: <Check size={14} /> },
-                  { label: "Entire screen shared", ok: screenShared, icon: <Monitor size={14} /> },
-                  { label: "One display", ok: singleDisplay, icon: <Monitor size={14} /> },
-                  { label: "Look check", ok: lookDone, icon: <Check size={14} /> },
-                ].map((row) => (
-                  <div key={row.label} className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2.5 text-ink">
-                      <span className="flex h-6 w-6 items-center justify-center rounded-md bg-canvas text-ink-muted">
-                        {row.icon}
-                      </span>
-                      <span className="font-medium">{row.label}</span>
-                    </div>
+          {/* Right Vertical Steps Card */}
+          <aside className="rounded-[20px] border border-[#e3e8ef] bg-white p-5 shadow-[0_1px_3px_rgba(15,27,61,0.05)]">
+            <ol className="space-y-4">
+              {[
+                { num: 1, label: "Camera", done: cameraOn },
+                { num: 2, label: "Screen", done: screenShared },
+                { num: 3, label: "Look check", done: lookDone },
+                { num: 4, label: "Start", done: false },
+              ].map((s) => {
+                const isCurrent = activeWizardStep === s.num;
+                return (
+                  <li key={s.num} className="flex items-center gap-3">
                     <span
                       className={clsx(
-                        "flex h-4 w-4 items-center justify-center rounded-full text-[10px]",
-                        row.ok ? "bg-[#007EA7] text-white" : "bg-line text-transparent"
+                        "flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[12px] font-bold transition-colors",
+                        s.done || isCurrent
+                          ? "bg-[#1a77a7] text-white"
+                          : "border border-[#d3dae5] bg-white text-[#5d6985]",
                       )}
                     >
-                      ✓
+                      {s.done ? <Check size={13} /> : s.num}
                     </span>
-                  </div>
-                ))}
-              </div>
-            </section>
+                    <span
+                      className={clsx(
+                        "text-[13.5px]",
+                        isCurrent || s.done ? "font-semibold text-[#0f1b3d]" : "font-medium text-[#5d6985]",
+                      )}
+                    >
+                      {s.label}
+                    </span>
+                  </li>
+                );
+              })}
+            </ol>
           </aside>
         </div>
       )}
