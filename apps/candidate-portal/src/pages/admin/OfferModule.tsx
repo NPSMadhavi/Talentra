@@ -153,16 +153,49 @@ export function OfferModule({
     return [];
   });
 
-  // Shortlisted / Selected Candidates from Pipeline (only after passing all rounds)
+  // Only candidates who completed the final round AND have an Admin-set CTC appear in Offer Management
   const shortlistedCandidates = useMemo(() => {
     return applications.filter((app) => {
       const s = (app.stage || "").toUpperCase();
+      const hasFinalCtc = Boolean(app.finalCtc && String(app.finalCtc).trim());
+      if (!hasFinalCtc) return false;
       return (
         s === "SELECTED" ||
         s === "OFFER" ||
         s === "ONBOARDING" ||
-        s === "HIRED"
+        s === "HIRED" ||
+        (s === "INTERVIEW" && Boolean((app as any).round3Completed))
       );
+    });
+  }, [applications]);
+
+  // Automatically purge cached offers for deleted candidates or candidates without final-round + CTC
+  useEffect(() => {
+    setOffers((prev) => {
+      const filtered = prev.filter((o) => {
+        const matchingApp = applications.find(
+          (a) =>
+            a.id === o.candidateId ||
+            (o.candidateEmail && a.email?.toLowerCase() === o.candidateEmail.toLowerCase()),
+        );
+        if (!matchingApp) return false;
+        const s = (matchingApp.stage || "").toUpperCase();
+        const finalDone =
+          s === "SELECTED" ||
+          s === "OFFER" ||
+          s === "ONBOARDING" ||
+          s === "HIRED" ||
+          (s === "INTERVIEW" && Boolean((matchingApp as any).round3Completed));
+        const hasCtc = Boolean(matchingApp.finalCtc && String(matchingApp.finalCtc).trim());
+        return (finalDone && hasCtc) || o.status === "PENDING_SIGNATURE" || o.status === "ACCEPTED";
+      });
+      if (filtered.length !== prev.length) {
+        try {
+          localStorage.setItem("bh_offers_list", JSON.stringify(filtered));
+        } catch {}
+        return filtered;
+      }
+      return prev;
     });
   }, [applications]);
 
@@ -712,15 +745,21 @@ export function OfferModule({
               const offerOnlyRows = offers
                 .filter((o) => {
                   if (shortlistedCandidates.some((c) => c.id === o.candidateId)) return false;
-                  if (o.id === "offer-101" && o.candidateEmail === "amit.patel@example.com") return false;
-                  const matchingApp = applications.find((a) => a.id === o.candidateId);
-                  if (matchingApp) {
-                    const s = (matchingApp.stage || "").toUpperCase();
-                    if (!["SELECTED", "OFFER", "ONBOARDING", "HIRED"].includes(s)) {
-                      return o.status === "PENDING_SIGNATURE" || o.status === "ACCEPTED";
-                    }
-                  }
-                  return true;
+                  const matchingApp = applications.find(
+                    (a) =>
+                      a.id === o.candidateId ||
+                      (o.candidateEmail && a.email?.toLowerCase() === o.candidateEmail.toLowerCase()),
+                  );
+                  if (!matchingApp) return false;
+                  const s = (matchingApp.stage || "").toUpperCase();
+                  const finalDone =
+                    s === "SELECTED" ||
+                    s === "OFFER" ||
+                    s === "ONBOARDING" ||
+                    s === "HIRED" ||
+                    (s === "INTERVIEW" && Boolean((matchingApp as any).round3Completed));
+                  const hasCtc = Boolean(matchingApp.finalCtc && String(matchingApp.finalCtc).trim());
+                  return (finalDone && hasCtc) || o.status === "PENDING_SIGNATURE" || o.status === "ACCEPTED";
                 })
                 .map((o) => ({
                   id: o.candidateId,

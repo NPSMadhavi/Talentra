@@ -62,6 +62,9 @@ async function captureJpegFromStream(
       targetVideo = document.createElement("video");
       targetVideo.muted = true;
       targetVideo.playsInline = true;
+      targetVideo.autoplay = true;
+      targetVideo.style.cssText = "position:fixed;width:1px;height:1px;opacity:0;pointer-events:none;bottom:0;left:0;";
+      document.body.appendChild(targetVideo);
       videoRef.current = targetVideo;
     }
     if (targetVideo.srcObject !== stream) {
@@ -448,6 +451,7 @@ export function useProctoringLab({
     if (hiddenVideoRef.current) {
       hiddenVideoRef.current.pause();
       hiddenVideoRef.current.srcObject = null;
+      hiddenVideoRef.current.remove();
       hiddenVideoRef.current = null;
     }
     const id = sessionIdRef.current;

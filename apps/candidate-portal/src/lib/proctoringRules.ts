@@ -242,14 +242,14 @@ export function extractGazeAndHeadFromLandmarks(
   const lRotX = (lIris.x - lMidX) * cosR - (lIris.y - lMidY) * sinR;
   const lRotY = (lIris.x - lMidX) * sinR + (lIris.y - lMidY) * cosR;
   const hLeft = lH > 0 ? 0.5 + lRotX / lH : 0.5;
-  const vLeft = lH > 0 ? 0.5 + lRotY / (lH * 0.5) : 0.5;
+  const vLeft = lH > 0 ? 0.5 + lRotY / (lH * 0.35) : 0.5;
 
   const rMidX = (rInner.x + rOuter.x) / 2;
   const rMidY = (rInner.y + rOuter.y) / 2;
   const rRotX = (rIris.x - rMidX) * cosR - (rIris.y - rMidY) * sinR;
   const rRotY = (rIris.x - rMidX) * sinR + (rIris.y - rMidY) * cosR;
   const hRight = rH > 0 ? 0.5 + rRotX / rH : 0.5;
-  const vRight = rH > 0 ? 0.5 + rRotY / (rH * 0.5) : 0.5;
+  const vRight = rH > 0 ? 0.5 + rRotY / (rH * 0.35) : 0.5;
 
   const irisH = (hLeft + hRight) / 2;
   const irisV = (vLeft + vRight) / 2;

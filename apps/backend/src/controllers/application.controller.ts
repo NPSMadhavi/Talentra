@@ -257,11 +257,10 @@ export const submitApplication = ah(async (req, res) => {
   });
   await internalEvent(app.id, "stage_changed", { from: "DRAFT", to: "IN_REVIEW" }, app.userId);
   await publishMilestone({ applicationId: app.id, type: "application_submitted", data: { reference: app.reference } });
-  try {
-    await onApplicationSubmittedAuto(app.id);
-  } catch (err) {
+  // Run AI resume + screening evaluation and Round 1 dispatch asynchronously so Submit returns immediately
+  void onApplicationSubmittedAuto(app.id).catch((err) => {
     logger.error({ err, applicationId: app.id }, "auto resume+screening evaluation failed");
-  }
+  });
   res.json(await buildOverview(app.id));
 });
 

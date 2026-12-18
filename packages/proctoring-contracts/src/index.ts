@@ -31,7 +31,7 @@ export interface ObjectDetectionPolicy {
 }
 
 export const DEFAULT_OBJECT_DETECTION_POLICY: ObjectDetectionPolicy = {
-  prohibitedClasses: ["cell phone", "laptop", "remote"],
+  prohibitedClasses: ["cell phone"],
   permittedClasses: [
     "bottle",
     "cup",
@@ -99,8 +99,8 @@ export const DEFAULT_PROCTORING_POLICY: ProctoringPolicy = {
   sameBrowserTestMode: false,
   objectPolicy: DEFAULT_OBJECT_DETECTION_POLICY,
   headPoseDeviationThresholdDeg: 22,
-  gazeDwellThresholdMs: 2500,
-  headPoseDwellThresholdMs: 2500,
+  gazeDwellThresholdMs: 1000,
+  headPoseDwellThresholdMs: 1000,
   enableHardwareMonitoring: true,
 };
 

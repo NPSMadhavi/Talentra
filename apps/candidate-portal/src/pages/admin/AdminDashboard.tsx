@@ -2836,7 +2836,14 @@ export function AdminDashboard() {
         try {
           const matchesCandidate = (entry: any) => {
             if (!entry || typeof entry !== "object") return false;
-            if (entry.id === app.id || entry.appId === app.id || entry.applicationId === app.id) return true;
+            if (
+              entry.id === app.id ||
+              entry.appId === app.id ||
+              entry.applicationId === app.id ||
+              entry.candidateId === app.id
+            ) {
+              return true;
+            }
             if (app.email) {
               const targetEmail = app.email.toLowerCase();
               if (
@@ -2857,6 +2864,7 @@ export function AdminDashboard() {
             "bh_assessment_sessions",
             "bh_application_events",
             "bh_assignment_submissions",
+            "bh_offers_list",
           ];
           for (const storageKey of listKeys) {
             const raw = localStorage.getItem(storageKey);
@@ -4305,13 +4313,6 @@ export function AdminDashboard() {
                             {reviewTalentraScoreOpen && (
                               <div className="border-t border-line px-4 py-4 space-y-4">
 
-                            {activeReviewApp.screeningAiReason && (
-                              <div className="rounded-xl border border-teal-200 bg-teal-50/50 p-3 text-xs text-teal-950">
-                                <span className="font-bold">AI Evaluation: </span>
-                                <span>{activeReviewApp.screeningAiReason}</span>
-                              </div>
-                            )}
-
                             {Array.isArray(activeReviewApp.screeningAnswers) && activeReviewApp.screeningAnswers.length > 0 ? (
                               <div className="grid gap-2">
                                 {activeReviewApp.screeningAnswers.map((ans, idx) => (
@@ -4352,7 +4353,7 @@ export function AdminDashboard() {
                                   <strong className="block mb-1">
                                     {isScreeningOnHold
                                       ? "Application ON HOLD — Screening Review"
-                                      : "AI Automated Evaluation: Shortlisted"}
+                                      : "AI Screening: Passed"}
                                   </strong>
                                   <p className="leading-relaxed">
                                     {(activeReviewApp as any).holdReason ||
