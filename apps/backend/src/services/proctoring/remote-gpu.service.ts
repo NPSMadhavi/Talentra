@@ -9,8 +9,141 @@
  */
 
 import { createCanvas, loadImage, type Canvas, type Image } from "canvas";
+import dns from "node:dns/promises";
+import https from "node:https";
 import { logger } from "../../utils/logger.js";
 import { buildAiGatewayHeaders, getAiGatewayConfig, maskApiKey } from "../ai.service.js";
+
+const workingIpByHost = new Map<string, string>();
+
+async function httpsRequestToIp(
+  parsed: URL,
+  ip: string,
+  init: RequestInit & { timeoutMs?: number },
+): Promise<Response> {
+  const timeoutMs = init.timeoutMs ?? 15_000;
+  const method = (init.method || "GET").toUpperCase();
+  const rawHeaders = new Headers(init.headers);
+  rawHeaders.set("Host", parsed.host);
+
+  let bodyBuf: Buffer | undefined;
+  if (init.body !== undefined && init.body !== null) {
+    if (typeof init.body === "string") bodyBuf = Buffer.from(init.body, "utf-8");
+    else if (Buffer.isBuffer(init.body)) bodyBuf = init.body;
+    else if (init.body instanceof FormData) {
+      const req = new Request(parsed.toString(), { method, headers: rawHeaders, body: init.body });
+      rawHeaders.set("Content-Type", req.headers.get("content-type") || "");
+      bodyBuf = Buffer.from(await req.arrayBuffer());
+    } else if (init.body instanceof ArrayBuffer || ArrayBuffer.isView(init.body)) {
+      bodyBuf = Buffer.from(init.body as any);
+    }
+    if (bodyBuf && !rawHeaders.has("Content-Length")) {
+      rawHeaders.set("Content-Length", String(bodyBuf.length));
+    }
+  }
+
+  const headerObj: Record<string, string> = {};
+  rawHeaders.forEach((v, k) => {
+    headerObj[k] = v;
+  });
+
+  return new Promise<Response>((resolve, reject) => {
+    let settled = false;
+    const done = (fn: () => void) => {
+      if (settled) return;
+      settled = true;
+      fn();
+    };
+    const req = https.request(
+      {
+        host: ip,
+        port: parsed.port ? Number(parsed.port) : 443,
+        servername: parsed.hostname,
+        path: `${parsed.pathname}${parsed.search}`,
+        method,
+        headers: headerObj,
+        timeout: timeoutMs,
+      },
+      (res) => {
+        const chunks: Buffer[] = [];
+        res.on("data", (c) => chunks.push(Buffer.isBuffer(c) ? c : Buffer.from(c)));
+        res.on("end", () => {
+          const outHeaders = new Headers();
+          for (const [k, v] of Object.entries(res.headers)) {
+            if (typeof v === "string") outHeaders.set(k, v);
+            else if (Array.isArray(v)) outHeaders.set(k, v.join(", "));
+          }
+          done(() =>
+            resolve(
+              new Response(Buffer.concat(chunks), {
+                status: res.statusCode ?? 502,
+                statusText: res.statusMessage ?? "",
+                headers: outHeaders,
+              }),
+            ),
+          );
+        });
+      },
+    );
+    req.on("error", (err) => done(() => reject(err)));
+    req.setTimeout(timeoutMs, () => {
+      req.destroy(new Error(`HTTPS request to ${ip} timed out after ${timeoutMs}ms`));
+    });
+    if (init.signal) {
+      if (init.signal.aborted) {
+        req.destroy(new Error("Request aborted"));
+        return;
+      }
+      init.signal.addEventListener("abort", () => req.destroy(new Error("Request aborted")), { once: true });
+    }
+    if (bodyBuf) req.write(bodyBuf);
+    req.end();
+  });
+}
+
+/**
+ * Resilient fetch that falls back across all resolved IPv4 addresses when a Tailscale/CDN edge IP
+ * fails with UND_ERR_CONNECT_TIMEOUT, caching the working IP for fast subsequent calls.
+ */
+export async function resilientFetch(
+  url: string,
+  init: RequestInit & { timeoutMs?: number } = {},
+): Promise<Response> {
+  const parsed = new URL(url);
+  if (parsed.protocol === "https:") {
+    const cachedIp = workingIpByHost.get(parsed.hostname);
+    if (cachedIp) {
+      try {
+        return await httpsRequestToIp(parsed, cachedIp, init);
+      } catch {
+        workingIpByHost.delete(parsed.hostname);
+      }
+    }
+  }
+
+  try {
+    return await fetch(url, init);
+  } catch (err: any) {
+    if (parsed.protocol !== "https:") throw err;
+    const records = await dns.lookup(parsed.hostname, { all: true, family: 4 }).catch(() => []);
+    const ips = Array.from(new Set(records.map((r) => r.address)));
+    if (ips.length === 0) throw err;
+
+    // Race all resolved IPv4 addresses in parallel with a fresh per-attempt timeout
+    const { signal: _ignoredSignal, ...restInit } = init;
+    const perIpTimeout = Math.min(init.timeoutMs ?? 12_000, 12_000);
+    return await Promise.any(
+      ips.map(async (ip) => {
+        const res = await httpsRequestToIp(parsed, ip, { ...restInit, timeoutMs: perIpTimeout });
+        workingIpByHost.set(parsed.hostname, ip);
+        logger.info({ hostname: parsed.hostname, ip }, "Pinned working IPv4 route for remote AI gateway");
+        return res;
+      }),
+    ).catch((aggErr) => {
+      throw aggErr?.errors?.[0] ?? err;
+    });
+  }
+}
 
 /** Standard COCO 2017 91-class ID map used by DETR / RF-DETR models. */
 export const COCO_91_CLASSES: Record<number, string> = {
@@ -212,17 +345,21 @@ export async function checkRemoteProctoringHealth(force = false): Promise<Remote
 
   inflightHealthPromise = (async () => {
     const headers = buildAiGatewayHeaders();
-    try {
-      const [healthRes, modelsRes] = await Promise.all([
-        fetch(`${baseUrl}/api/v1/proctoring/health`, {
-          headers,
-          signal: AbortSignal.timeout(20_000),
-        }),
-        fetch(`${baseUrl}/api/v1/proctoring/models`, {
-          headers,
-          signal: AbortSignal.timeout(20_000),
-        }),
-      ]);
+    const maxAttempts = 2;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        const [healthRes, modelsRes] = await Promise.all([
+          resilientFetch(`${baseUrl}/api/v1/proctoring/health`, {
+            headers,
+            signal: AbortSignal.timeout(30_000),
+            timeoutMs: 10_000,
+          }),
+          resilientFetch(`${baseUrl}/api/v1/proctoring/models`, {
+            headers,
+            signal: AbortSignal.timeout(30_000),
+            timeoutMs: 10_000,
+          }),
+        ]);
 
       if (healthRes.status === 401 || modelsRes.status === 401) {
         const failedRes = healthRes.status === 401 ? healthRes : modelsRes;
@@ -270,36 +407,46 @@ export async function checkRemoteProctoringHealth(force = false): Promise<Remote
         if (m?.id) modelsMap[String(m.id)] = m;
       }
 
-      cachedHealth = {
-        configured: true,
-        ok: healthJson?.status === "healthy",
-        service: String(healthJson?.service || "HRMS Proctoring GPU Inference"),
-        cudaAvailable: Boolean(healthJson?.cuda_available),
-        providers: Array.isArray(healthJson?.providers) ? healthJson.providers : [],
-        modelsTotal: Number(healthJson?.models_total ?? Object.keys(modelsMap).length),
-        modelsAvailable: Number(healthJson?.models_available ?? Object.keys(modelsMap).length),
-        models: modelsMap,
-        checkedAt: Date.now(),
-        httpStatus: 200,
-      };
-    } catch (err: any) {
-      cachedHealth = {
-        configured: true,
-        ok: false,
-        service: "HRMS Proctoring GPU Inference",
-        cudaAvailable: false,
-        providers: [],
-        modelsTotal: 0,
-        modelsAvailable: 0,
-        models: {},
-        checkedAt: Date.now(),
-        authError: err?.httpStatus === 401,
-        httpStatus: typeof err?.httpStatus === "number" ? err.httpStatus : undefined,
-        error: err?.message || "Failed to reach remote GPU proctoring gateway",
-      };
-    } finally {
-      inflightHealthPromise = null;
+        cachedHealth = {
+          configured: true,
+          ok: healthJson?.status === "healthy",
+          service: String(healthJson?.service || "HRMS Proctoring GPU Inference"),
+          cudaAvailable: Boolean(healthJson?.cuda_available),
+          providers: Array.isArray(healthJson?.providers) ? healthJson.providers : [],
+          modelsTotal: Number(healthJson?.models_total ?? Object.keys(modelsMap).length),
+          modelsAvailable: Number(healthJson?.models_available ?? Object.keys(modelsMap).length),
+          models: modelsMap,
+          checkedAt: Date.now(),
+          httpStatus: 200,
+        };
+        break;
+      } catch (err: any) {
+        if (attempt < maxAttempts && err?.httpStatus !== 401) {
+          await new Promise((r) => setTimeout(r, 1500));
+          continue;
+        }
+        const causeDetail = err?.cause?.code || err?.cause?.message;
+        const msg =
+          err?.message === "fetch failed" && causeDetail
+            ? `fetch failed (${causeDetail})`
+            : err?.message || "Failed to reach remote GPU proctoring gateway";
+        cachedHealth = {
+          configured: true,
+          ok: false,
+          service: "HRMS Proctoring GPU Inference",
+          cudaAvailable: false,
+          providers: [],
+          modelsTotal: 0,
+          modelsAvailable: 0,
+          models: {},
+          checkedAt: Date.now(),
+          authError: err?.httpStatus === 401,
+          httpStatus: typeof err?.httpStatus === "number" ? err.httpStatus : undefined,
+          error: msg,
+        };
+      }
     }
+    inflightHealthPromise = null;
 
     return cachedHealth!;
   })();
@@ -349,11 +496,12 @@ export async function inferRemoteOnnxModel(
   form.append("include_raw", includeRaw ? "true" : "false");
 
   const t0 = performance.now();
-  const res = await fetch(`${baseUrl}/api/v1/proctoring/infer/${encodeURIComponent(modelId)}`, {
+  const res = await resilientFetch(`${baseUrl}/api/v1/proctoring/infer/${encodeURIComponent(modelId)}`, {
     method: "POST",
     headers: buildAiGatewayHeaders(),
     body: form,
     signal: AbortSignal.timeout(timeoutMs),
+    timeoutMs,
   });
   const httpMs = Math.round(performance.now() - t0);
 
@@ -470,11 +618,12 @@ export async function detectRemoteFace(jpegBuffer: Buffer): Promise<RemoteFaceDe
   form.append("file", new Blob([jpegBuffer], { type: "image/jpeg" }), "frame.jpg");
 
   const t0 = performance.now();
-  const res = await fetch(`${baseUrl}/api/v1/face/detect`, {
+  const res = await resilientFetch(`${baseUrl}/api/v1/face/detect`, {
     method: "POST",
     headers: buildAiGatewayHeaders(),
     body: form,
     signal: AbortSignal.timeout(18_000),
+    timeoutMs: 18_000,
   });
   const inferenceMs = Math.round(performance.now() - t0);
   const body = (await res.json().catch(() => ({}))) as any;
@@ -531,11 +680,12 @@ export async function extractRemoteFaceEmbedding(jpegBuffer: Buffer): Promise<nu
   form.append("file", new Blob([jpegBuffer], { type: "image/jpeg" }), "baseline.jpg");
 
   try {
-    const res = await fetch(`${baseUrl}/api/v1/face/extract`, {
+    const res = await resilientFetch(`${baseUrl}/api/v1/face/extract`, {
       method: "POST",
       headers: buildAiGatewayHeaders(),
       body: form,
       signal: AbortSignal.timeout(18_000),
+      timeoutMs: 18_000,
     });
     if (res.status === 401) {
       logger.error({ status: 401 }, "Remote /api/v1/face/extract unauthorized (HTTP 401): Invalid or missing AI_API_KEY");
@@ -573,11 +723,12 @@ export async function compareRemoteFaceEmbedding(
 
   const t0 = performance.now();
   try {
-    const res = await fetch(`${baseUrl}/api/v1/face/compare`, {
+    const res = await resilientFetch(`${baseUrl}/api/v1/face/compare`, {
       method: "POST",
       headers: buildAiGatewayHeaders(),
       body: form,
       signal: AbortSignal.timeout(18_000),
+      timeoutMs: 18_000,
     });
     const inferenceMs = Math.round(performance.now() - t0);
     if (res.status === 401) {

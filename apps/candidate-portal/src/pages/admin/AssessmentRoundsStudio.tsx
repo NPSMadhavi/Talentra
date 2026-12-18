@@ -1001,11 +1001,11 @@ export function AssessmentRoundsStudio({ jobs, applications, tenant }: Assessmen
             prev.map((r) =>
               r.type === "TECHNICAL_MCQ"
                 ? {
-                    ...r,
-                    ...(bankDuration ? { durationMinutes: bankDuration } : {}),
-                    mcqQuestionCount: drawCount,
-                    mcqQuestions: displayQs,
-                  }
+                  ...r,
+                  ...(bankDuration ? { durationMinutes: bankDuration } : {}),
+                  mcqQuestionCount: drawCount,
+                  mcqQuestions: displayQs,
+                }
                 : r,
             ),
           );
@@ -1091,10 +1091,10 @@ export function AssessmentRoundsStudio({ jobs, applications, tenant }: Assessmen
           prev.map((r) =>
             r.id === roundId
               ? {
-                  ...r,
-                  mcqQuestionCount: drawCount,
-                  mcqQuestions: mappedAll,
-                }
+                ...r,
+                mcqQuestionCount: drawCount,
+                mcqQuestions: mappedAll,
+              }
               : r,
           ),
         );
@@ -1105,6 +1105,34 @@ export function AssessmentRoundsStudio({ jobs, applications, tenant }: Assessmen
     } finally {
       setBankGenerating(false);
     }
+  };
+
+  const syncMcqBankToServer = async (
+    nextQuestions: McqQuestion[],
+    drawCountOverride?: number,
+    durationOverride?: number,
+  ) => {
+    if (!effectiveJobId) return;
+    const drawCount = Math.max(5, Math.min(nextQuestions.length || 70, (drawCountOverride ?? Number(currentRound?.mcqQuestionCount)) || 30));
+    await api(`/t/${tenant.slug}/jobs/${effectiveJobId}/mcq-bank/curate`, {
+      method: "PUT",
+      json: {
+        selectedIds: nextQuestions.map((q) => q.id),
+        curatedTargetCount: nextQuestions.length,
+        candidateDrawCount: drawCount,
+        durationMinutes: (durationOverride ?? Number(currentRound?.durationMinutes)) || 60,
+        confirmed: true,
+        questions: nextQuestions.map((q) => ({
+          id: q.id,
+          prompt: q.prompt,
+          options: q.options,
+          correctOptionIndex: q.correctOptionIndex,
+          category: q.category || "Technical",
+          points: q.points || 10,
+          selected: true,
+        })),
+      },
+    }).catch(() => undefined);
   };
 
   const handleConfirmMcqSelection = async (roundId: string) => {
@@ -1207,8 +1235,8 @@ export function AssessmentRoundsStudio({ jobs, applications, tenant }: Assessmen
     const newRoundId = `round-${Date.now()}`;
     const roundName =
       type === "TECHNICAL_MCQ" ? "Assessment" :
-      type === "LIVE_CODING" ? "Live Task" :
-      type === "MANAGERIAL" ? "Interview" : `Round ${nextNum}`;
+        type === "LIVE_CODING" ? "Live Task" :
+          type === "MANAGERIAL" ? "Interview" : `Round ${nextNum}`;
     const newRound: AssessmentRoundItem = {
       id: newRoundId,
       roundNumber: nextNum,
@@ -1575,6 +1603,7 @@ export function AssessmentRoundsStudio({ jobs, applications, tenant }: Assessmen
       hrReviewStatus: "PENDING_HR_REVIEW",
     });
     setCurrentPage(Math.ceil(nextList.length / PAGE_SIZE));
+    void syncMcqBankToServer(nextList, nextList.length);
   };
 
   const handleDeleteMcqQuestion = (roundId: string, qId: string) => {
@@ -1586,6 +1615,7 @@ export function AssessmentRoundsStudio({ jobs, applications, tenant }: Assessmen
       mcqQuestionCount: filtered.length,
       hrReviewStatus: "PENDING_HR_REVIEW",
     });
+    void syncMcqBankToServer(filtered, filtered.length);
   };
 
   // Round 2 Practical Task Updater
@@ -1671,7 +1701,7 @@ export function AssessmentRoundsStudio({ jobs, applications, tenant }: Assessmen
 
   const handleCopyLivekitLink = (link: string) => {
     if (!link) return;
-    navigator.clipboard?.writeText(link).catch(() => {});
+    navigator.clipboard?.writeText(link).catch(() => { });
     setStatusNotice("📋 LiveKit meeting link copied to clipboard!");
     setTimeout(() => setStatusNotice(""), 3500);
   };
@@ -1706,7 +1736,7 @@ SESSION DETAILS:
 • Recommendation: Join 5 minutes early to test microphone and camera setup.
 =====================================================`;
 
-    navigator.clipboard?.writeText(inviteText).catch(() => {});
+    navigator.clipboard?.writeText(inviteText).catch(() => { });
     setStatusNotice("📋 Complete LiveKit interview invitation copied to clipboard!");
     setTimeout(() => setStatusNotice(""), 4000);
   };
@@ -1807,93 +1837,89 @@ SESSION DETAILS:
             {rounds.length > 1 && (
               <span aria-hidden="true" className="absolute bottom-8 left-[27px] top-8 z-0 w-px bg-[#D9E3DE]" />
             )}
-          {rounds.map((round) => {
-            const isActive = activeRoundTab === round.id;
-            const roundSummary = round.type === "TECHNICAL_MCQ"
-              ? `${round.mcqQuestionCount || round.mcqQuestions?.length || 30} questions · ${round.durationMinutes} min`
-              : round.type === "LIVE_CODING"
-                ? `Live Task · ${round.durationMinutes} min`
-                : `${round.durationMinutes} min · Video call`;
+            {rounds.map((round) => {
+              const isActive = activeRoundTab === round.id;
+              const roundSummary = round.type === "TECHNICAL_MCQ"
+                ? `${round.mcqQuestionCount || round.mcqQuestions?.length || 30} questions · ${round.durationMinutes} min`
+                : round.type === "LIVE_CODING"
+                  ? `Live Task · ${round.durationMinutes} min`
+                  : `${round.durationMinutes} min · Video call`;
 
-            return (
-              <div
-                key={round.id}
-                className={`relative z-10 flex min-h-[70px] w-full items-center gap-2 rounded-2xl border bg-white px-3 py-3 text-left transition-colors ${
-                  round.enabled === false ? "opacity-60 " : ""
-                }${
-                  isActive
-                    ? "border-[#007EA7] ring-2 ring-[#007EA7]/15 shadow-sm"
-                    : "border-[#E0E9E5] hover:border-brand/40"
-                }`}
-              >
-                <button
-                  type="button"
-                  aria-current={isActive ? "step" : undefined}
-                  onClick={() => {
-                    setActiveRoundTab(round.id);
-                    setCurrentPage(1);
-                    setProctoringInfoOpen(false);
-                  }}
-                  className="flex min-w-0 flex-1 items-center gap-3 text-left"
+              return (
+                <div
+                  key={round.id}
+                  className={`relative z-10 flex min-h-[70px] w-full items-center gap-2 rounded-2xl border bg-white px-3 py-3 text-left transition-colors ${round.enabled === false ? "opacity-60 " : ""
+                    }${isActive
+                      ? "border-[#007EA7] ring-2 ring-[#007EA7]/15 shadow-sm"
+                      : "border-[#E0E9E5] hover:border-brand/40"
+                    }`}
                 >
-                <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-sm font-bold ${
-                  isActive ? "bg-brand text-white" : "bg-[#EEF3F0] text-ink-2"
-                }`}>
-                  {round.roundNumber}
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="flex items-center gap-1.5">
-                    <span className="truncate text-sm font-semibold text-ink">{getRoundDisplayName(round)}</span>
-                    {round.enabled === false && (
-                      <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-ink-muted">Disabled</span>
-                    )}
-                    {round.isFinalRound && (
-                      <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">Final</span>
-                    )}
-                  </span>
-                  <span className="flex items-center gap-1.5 truncate text-xs text-ink-muted">
-                    <span className={`inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-sm ${
-                      round.type === "TECHNICAL_MCQ" ? "bg-indigo-50 text-indigo-600" :
-                      round.type === "LIVE_CODING" ? "bg-orange-50 text-orange-600" :
-                      "bg-emerald-50 text-emerald-700"
-                    }`}>
-                      {round.type === "TECHNICAL_MCQ" ? <Clipboard size={10} /> : round.type === "LIVE_CODING" ? <span className="font-mono text-[8px] font-bold">&lt;&gt;</span> : <Video size={10} />}
+                  <button
+                    type="button"
+                    aria-current={isActive ? "step" : undefined}
+                    onClick={() => {
+                      setActiveRoundTab(round.id);
+                      setCurrentPage(1);
+                      setProctoringInfoOpen(false);
+                    }}
+                    className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                  >
+                    <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-sm font-bold ${isActive ? "bg-brand text-white" : "bg-[#EEF3F0] text-ink-2"
+                      }`}>
+                      {round.roundNumber}
                     </span>
-                    <span className="truncate">{roundSummary}</span>
-                  </span>
-                </span>
-                </button>
-                {isActive && !round.isFinalRound && (
-                  <span className="flex shrink-0 flex-col">
-                    <button
-                      type="button"
-                      aria-label="Move round up"
-                      title="Move up"
-                      disabled={round.roundNumber === 1}
-                      onClick={() => handleMoveRound(round.id, -1)}
-                      className="flex h-4 w-5 items-center justify-center text-slate-400 hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
-                    >
-                      <svg aria-hidden="true" viewBox="0 0 12 8" className="h-2 w-3" fill="none">
-                        <path d="m2 6 4-4 4 4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-                      </svg>
-                    </button>
-                    <button
-                      type="button"
-                      aria-label="Move round down"
-                      title="Move down"
-                      disabled={round.roundNumber >= rounds.filter((r) => !r.isFinalRound).length}
-                      onClick={() => handleMoveRound(round.id, 1)}
-                      className="flex h-4 w-5 items-center justify-center text-slate-400 hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
-                    >
-                      <svg aria-hidden="true" viewBox="0 0 12 8" className="h-2 w-3" fill="none">
-                        <path d="m2 2 4 4 4-4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-                      </svg>
-                    </button>
-                  </span>
-                )}
-              </div>
-            );
-          })}
+                    <span className="min-w-0 flex-1">
+                      <span className="flex items-center gap-1.5">
+                        <span className="truncate text-sm font-semibold text-ink">{getRoundDisplayName(round)}</span>
+                        {round.enabled === false && (
+                          <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-ink-muted">Disabled</span>
+                        )}
+                        {round.isFinalRound && (
+                          <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">Final</span>
+                        )}
+                      </span>
+                      <span className="flex items-center gap-1.5 truncate text-xs text-ink-muted">
+                        <span className={`inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-sm ${round.type === "TECHNICAL_MCQ" ? "bg-indigo-50 text-indigo-600" :
+                          round.type === "LIVE_CODING" ? "bg-orange-50 text-orange-600" :
+                            "bg-emerald-50 text-emerald-700"
+                          }`}>
+                          {round.type === "TECHNICAL_MCQ" ? <Clipboard size={10} /> : round.type === "LIVE_CODING" ? <span className="font-mono text-[8px] font-bold">&lt;&gt;</span> : <Video size={10} />}
+                        </span>
+                        <span className="truncate">{roundSummary}</span>
+                      </span>
+                    </span>
+                  </button>
+                  {isActive && !round.isFinalRound && (
+                    <span className="flex shrink-0 flex-col">
+                      <button
+                        type="button"
+                        aria-label="Move round up"
+                        title="Move up"
+                        disabled={round.roundNumber === 1}
+                        onClick={() => handleMoveRound(round.id, -1)}
+                        className="flex h-4 w-5 items-center justify-center text-slate-400 hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
+                      >
+                        <svg aria-hidden="true" viewBox="0 0 12 8" className="h-2 w-3" fill="none">
+                          <path d="m2 6 4-4 4 4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+                        </svg>
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="Move round down"
+                        title="Move down"
+                        disabled={round.roundNumber >= rounds.filter((r) => !r.isFinalRound).length}
+                        onClick={() => handleMoveRound(round.id, 1)}
+                        className="flex h-4 w-5 items-center justify-center text-slate-400 hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
+                      >
+                        <svg aria-hidden="true" viewBox="0 0 12 8" className="h-2 w-3" fill="none">
+                          <path d="m2 2 4 4 4-4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+                        </svg>
+                      </button>
+                    </span>
+                  )}
+                </div>
+              );
+            })}
           </div>
 
           <div className="relative">
@@ -2111,7 +2137,12 @@ SESSION DETAILS:
                           </div>
                           <button
                             type="button"
-                            onClick={() => setQuestionsModalOpen(false)}
+                            onClick={() => {
+                              if (!selectionMode && currentRound?.mcqQuestions?.length) {
+                                void syncMcqBankToServer(currentRound.mcqQuestions);
+                              }
+                              setQuestionsModalOpen(false);
+                            }}
                             aria-label="Close modal"
                             title="Close"
                             className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-line bg-white text-lg font-bold text-ink-muted hover:bg-canvas hover:text-ink transition cursor-pointer"
@@ -2121,165 +2152,169 @@ SESSION DETAILS:
                         </div>
 
                         <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-line bg-slate-50/70 px-6 py-3">
-                        <input
-                          type="text"
-                          value={modalQuestionSearch}
-                          onChange={(e) => setModalQuestionSearch(e.target.value)}
-                          placeholder="Search questions or options..."
-                          className="w-full sm:w-72 rounded-xl border border-line bg-white px-3 py-1.5 text-xs text-ink focus:border-brand focus:outline-none"
-                        />
-                        <div className="flex flex-wrap items-center gap-3">
-                          {selectionMode ? (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setSelectedBankIds(
-                                    (allBankQuestions.length > 0 ? allBankQuestions : currentRound.mcqQuestions || [])
-                                      .slice(0, 70)
-                                      .map((q) => q.id),
-                                  )
-                                }
-                                className="text-xs font-semibold text-ink-muted hover:text-ink"
-                              >
-                                Select top 70
-                              </button>
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="primary"
-                                onClick={() => void handleConfirmMcqSelection(currentRound.id)}
-                                className="text-xs font-bold"
-                              >
-                                Confirm Selection ({selectedBankIds.length})
-                              </Button>
-                            </>
-                          ) : (
-                            <>
-                              {allBankQuestions.length > (currentRound.mcqQuestions?.length || 0) && (
+                          <input
+                            type="text"
+                            value={modalQuestionSearch}
+                            onChange={(e) => setModalQuestionSearch(e.target.value)}
+                            placeholder="Search questions or options..."
+                            className="w-full sm:w-72 rounded-xl border border-line bg-white px-3 py-1.5 text-xs text-ink focus:border-brand focus:outline-none"
+                          />
+                          <div className="flex flex-wrap items-center gap-3">
+                            {selectionMode ? (
+                              <>
                                 <button
                                   type="button"
-                                  onClick={() => {
-                                    setSelectionMode(true);
-                                    handleUpdateRound(currentRound.id, { mcqQuestions: allBankQuestions });
-                                  }}
+                                  onClick={() =>
+                                    setSelectedBankIds(
+                                      (allBankQuestions.length > 0 ? allBankQuestions : currentRound.mcqQuestions || [])
+                                        .slice(0, 70)
+                                        .map((q) => q.id),
+                                    )
+                                  }
                                   className="text-xs font-semibold text-ink-muted hover:text-ink"
                                 >
-                                  Edit selection ({currentRound.mcqQuestions?.length || 0}/{allBankQuestions.length})
+                                  Select top 70
                                 </button>
-                              )}
-                              <button
-                                type="button"
-                                onClick={() => handleAddMcqQuestion(currentRound.id)}
-                                className="text-xs font-semibold text-brand hover:underline"
-                              >
-                                + Add question
-                              </button>
-                            </>
-                          )}
-                        </div>
-                      </div>
-
-                      <div className="flex-1 min-h-0 space-y-3 overflow-y-scroll p-6">
-                        {(currentRound.mcqQuestions || [])
-                          .map((q, qIdx) => ({ q, qIdx }))
-                          .filter(({ q }) => {
-                            const needle = modalQuestionSearch.trim().toLowerCase();
-                            if (!needle) return true;
-                            return (
-                              q.prompt.toLowerCase().includes(needle) ||
-                              (q.options || []).some((o) => o.toLowerCase().includes(needle))
-                            );
-                          })
-                          .map(({ q, qIdx }) => {
-                            const isChecked = selectedBankIds.includes(q.id);
-                            return (
-                              <div
-                                key={q.id || qIdx}
-                                className={`rounded-xl border p-3.5 space-y-2 text-xs ${
-                                  selectionMode && isChecked
-                                    ? "border-[#008EC4]/40 bg-sky-50/30"
-                                    : "border-line bg-canvas"
-                                }`}
-                              >
-                                <div className="flex items-center justify-between gap-2">
-                                  <div className="flex items-center gap-2">
-                                    {selectionMode && (
-                                      <input
-                                        type="checkbox"
-                                        checked={isChecked}
-                                        onChange={() =>
-                                          setSelectedBankIds((prev) =>
-                                            prev.includes(q.id) ? prev.filter((id) => id !== q.id) : [...prev, q.id],
-                                          )
-                                        }
-                                        className="h-4 w-4 rounded border-line text-[#008EC4] cursor-pointer"
-                                      />
-                                    )}
-                                    <span className="font-bold text-ink">Q{qIdx + 1}</span>
-                                  </div>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="primary"
+                                  onClick={() => void handleConfirmMcqSelection(currentRound.id)}
+                                  className="text-xs font-bold"
+                                >
+                                  Confirm Selection ({selectedBankIds.length})
+                                </Button>
+                              </>
+                            ) : (
+                              <>
+                                {allBankQuestions.length > (currentRound.mcqQuestions?.length || 0) && (
                                   <button
                                     type="button"
-                                    onClick={() =>
-                                      handleUpdateRound(currentRound.id, {
-                                        mcqQuestions: (currentRound.mcqQuestions || []).filter((_, i) => i !== qIdx),
-                                      })
-                                    }
-                                    className="text-[11px] font-semibold text-rose-600 hover:underline"
+                                    onClick={() => {
+                                      setSelectionMode(true);
+                                      handleUpdateRound(currentRound.id, { mcqQuestions: allBankQuestions });
+                                    }}
+                                    className="text-xs font-semibold text-ink-muted hover:text-ink"
                                   >
-                                    Remove
+                                    Edit selection ({currentRound.mcqQuestions?.length || 0}/{allBankQuestions.length})
                                   </button>
-                                </div>
-                                <input
-                                  type="text"
-                                  value={q.prompt}
-                                  onChange={(e) => {
-                                    const next = [...(currentRound.mcqQuestions || [])];
-                                    next[qIdx] = { ...q, prompt: e.target.value };
-                                    handleUpdateRound(currentRound.id, { mcqQuestions: next });
-                                  }}
-                                  className="w-full rounded-lg border border-line bg-white px-2.5 py-1.5 text-xs font-medium text-ink focus:border-brand focus:outline-none"
-                                />
-                                <div className="grid gap-1.5 sm:grid-cols-2">
-                                  {(q.options || []).map((opt, oIdx) => (
-                                    <div key={oIdx} className="flex items-center gap-1.5">
-                                      <input
-                                        type="radio"
-                                        name={`correct-modal-${currentRound.id}-${q.id || qIdx}`}
-                                        checked={q.correctOptionIndex === oIdx}
-                                        onChange={() => {
-                                          const next = [...(currentRound.mcqQuestions || [])];
-                                          next[qIdx] = { ...q, correctOptionIndex: oIdx };
-                                          handleUpdateRound(currentRound.id, { mcqQuestions: next });
-                                        }}
-                                        title="Mark as correct answer"
-                                      />
-                                      <input
-                                        type="text"
-                                        value={opt}
-                                        onChange={(e) => {
-                                          const nextOpts = [...(q.options || [])];
-                                          nextOpts[oIdx] = e.target.value;
-                                          const next = [...(currentRound.mcqQuestions || [])];
-                                          next[qIdx] = { ...q, options: nextOpts };
-                                          handleUpdateRound(currentRound.id, { mcqQuestions: next });
-                                        }}
-                                        className="w-full rounded-md border border-line bg-white px-2 py-1 text-[11px] text-ink focus:border-brand focus:outline-none"
-                                      />
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => handleAddMcqQuestion(currentRound.id)}
+                                  className="text-xs font-semibold text-brand hover:underline"
+                                >
+                                  + Add question
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex-1 min-h-0 space-y-3 overflow-y-scroll p-6">
+                          {(currentRound.mcqQuestions || [])
+                            .map((q, qIdx) => ({ q, qIdx }))
+                            .filter(({ q }) => {
+                              const needle = modalQuestionSearch.trim().toLowerCase();
+                              if (!needle) return true;
+                              return (
+                                q.prompt.toLowerCase().includes(needle) ||
+                                (q.options || []).some((o) => o.toLowerCase().includes(needle))
+                              );
+                            })
+                            .map(({ q, qIdx }) => {
+                              const isChecked = selectedBankIds.includes(q.id);
+                              return (
+                                <div
+                                  key={q.id || qIdx}
+                                  className={`rounded-xl border p-3.5 space-y-2 text-xs ${selectionMode && isChecked
+                                    ? "border-[#008EC4]/40 bg-sky-50/30"
+                                    : "border-line bg-canvas"
+                                    }`}
+                                >
+                                  <div className="flex items-center justify-between gap-2">
+                                    <div className="flex items-center gap-2">
+                                      {selectionMode && (
+                                        <input
+                                          type="checkbox"
+                                          checked={isChecked}
+                                          onChange={() =>
+                                            setSelectedBankIds((prev) =>
+                                              prev.includes(q.id) ? prev.filter((id) => id !== q.id) : [...prev, q.id],
+                                            )
+                                          }
+                                          className="h-4 w-4 rounded border-line text-[#008EC4] cursor-pointer"
+                                        />
+                                      )}
+                                      <span className="font-bold text-ink">Q{qIdx + 1}</span>
                                     </div>
-                                  ))}
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        const filtered = (currentRound.mcqQuestions || []).filter((_, i) => i !== qIdx);
+                                        handleUpdateRound(currentRound.id, { mcqQuestions: filtered });
+                                        if (!selectionMode) void syncMcqBankToServer(filtered);
+                                      }}
+                                      className="text-[11px] font-semibold text-rose-600 hover:underline"
+                                    >
+                                      Remove
+                                    </button>
+                                  </div>
+                                  <input
+                                    type="text"
+                                    value={q.prompt}
+                                    onChange={(e) => {
+                                      const next = [...(currentRound.mcqQuestions || [])];
+                                      next[qIdx] = { ...q, prompt: e.target.value };
+                                      handleUpdateRound(currentRound.id, { mcqQuestions: next });
+                                    }}
+                                    className="w-full rounded-lg border border-line bg-white px-2.5 py-1.5 text-xs font-medium text-ink focus:border-brand focus:outline-none"
+                                  />
+                                  <div className="grid gap-1.5 sm:grid-cols-2">
+                                    {(q.options || []).map((opt, oIdx) => (
+                                      <div key={oIdx} className="flex items-center gap-1.5">
+                                        <input
+                                          type="radio"
+                                          name={`correct-modal-${currentRound.id}-${q.id || qIdx}`}
+                                          checked={q.correctOptionIndex === oIdx}
+                                          onChange={() => {
+                                            const next = [...(currentRound.mcqQuestions || [])];
+                                            next[qIdx] = { ...q, correctOptionIndex: oIdx };
+                                            handleUpdateRound(currentRound.id, { mcqQuestions: next });
+                                          }}
+                                          title="Mark as correct answer"
+                                        />
+                                        <input
+                                          type="text"
+                                          value={opt}
+                                          onChange={(e) => {
+                                            const nextOpts = [...(q.options || [])];
+                                            nextOpts[oIdx] = e.target.value;
+                                            const next = [...(currentRound.mcqQuestions || [])];
+                                            next[qIdx] = { ...q, options: nextOpts };
+                                            handleUpdateRound(currentRound.id, { mcqQuestions: next });
+                                          }}
+                                          className="w-full rounded-md border border-line bg-white px-2 py-1 text-[11px] text-ink focus:border-brand focus:outline-none"
+                                        />
+                                      </div>
+                                    ))}
+                                  </div>
                                 </div>
-                              </div>
-                            );
-                          })}
-                      </div>
+                              );
+                            })}
+                        </div>
 
                         <div className="flex shrink-0 items-center justify-end gap-2.5 border-t border-line bg-slate-50 px-6 py-3.5">
                           <Button
                             type="button"
                             variant="ghost"
                             size="sm"
-                            onClick={() => setQuestionsModalOpen(false)}
+                            onClick={() => {
+                              if (!selectionMode && currentRound?.mcqQuestions?.length) {
+                                void syncMcqBankToServer(currentRound.mcqQuestions);
+                              }
+                              setQuestionsModalOpen(false);
+                            }}
                           >
                             Close
                           </Button>
@@ -2315,9 +2350,8 @@ SESSION DETAILS:
                           type="button"
                           aria-pressed={selected}
                           onClick={() => handleUpdateRound(currentRound.id, { selectedDifficulty: level })}
-                          className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
-                            selected ? "bg-white text-ink shadow-sm" : "text-ink-muted hover:text-ink"
-                          }`}
+                          className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${selected ? "bg-white text-ink shadow-sm" : "text-ink-muted hover:text-ink"
+                            }`}
                         >
                           {level === "EASY" ? "Easy" : level === "MEDIUM" ? "Medium" : "Hard"}
                         </button>
@@ -2442,8 +2476,8 @@ SESSION DETAILS:
         </Modal>
       )}
 
-          {showDetailedLegacyStudio && (
-          <>
+      {showDetailedLegacyStudio && (
+        <>
           {/* Round Header & Editable Name */}
           <Card className="p-4 sm:p-5 space-y-4">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-line pb-3">
@@ -2597,15 +2631,14 @@ SESSION DETAILS:
                                   selectedDifficulty: lvl,
                                 })
                               }
-                              className={`px-2.5 py-1 text-xs font-bold rounded-md transition-all ${
-                                isSelected
-                                  ? lvl === "EASY"
-                                    ? "bg-emerald-600 text-white shadow-sm"
-                                    : lvl === "MEDIUM"
+                              className={`px-2.5 py-1 text-xs font-bold rounded-md transition-all ${isSelected
+                                ? lvl === "EASY"
+                                  ? "bg-emerald-600 text-white shadow-sm"
+                                  : lvl === "MEDIUM"
                                     ? "bg-amber-600 text-white shadow-sm"
                                     : "bg-rose-600 text-white shadow-sm"
-                                  : "text-ink-muted hover:text-ink hover:bg-canvas"
-                              }`}
+                                : "text-ink-muted hover:text-ink hover:bg-canvas"
+                                }`}
                             >
                               {lvl === "EASY" ? "Easy" : lvl === "MEDIUM" ? "Medium" : "Hard"}
                             </button>
@@ -2640,13 +2673,12 @@ SESSION DETAILS:
             <div className="space-y-5">
               {/* HR Review Banner */}
               <Card
-                className={`p-4 sm:p-5 transition-all border ${
-                  currentRound.hrReviewStatus === "APPROVED"
-                    ? "border-emerald-300 bg-gradient-to-r from-emerald-50/70 via-white to-emerald-50/30"
-                    : currentRound.hrReviewStatus === "PENDING_HR_REVIEW"
+                className={`p-4 sm:p-5 transition-all border ${currentRound.hrReviewStatus === "APPROVED"
+                  ? "border-emerald-300 bg-gradient-to-r from-emerald-50/70 via-white to-emerald-50/30"
+                  : currentRound.hrReviewStatus === "PENDING_HR_REVIEW"
                     ? "border-amber-300 bg-gradient-to-r from-amber-50/70 via-white to-amber-50/30"
                     : "border-line bg-surface"
-                }`}
+                  }`}
               >
                 <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
                   <div className="space-y-1.5">
@@ -2851,11 +2883,10 @@ SESSION DETAILS:
                             key={pageNum}
                             type="button"
                             onClick={() => setCurrentPage(pageNum)}
-                            className={`h-6 w-6 rounded-md text-xs font-bold transition-all ${
-                              safeCurrentPage === pageNum
-                                ? "bg-brand text-brand-fg shadow-sm"
-                                : "text-ink-muted hover:text-ink hover:bg-canvas"
-                            }`}
+                            className={`h-6 w-6 rounded-md text-xs font-bold transition-all ${safeCurrentPage === pageNum
+                              ? "bg-brand text-brand-fg shadow-sm"
+                              : "text-ink-muted hover:text-ink hover:bg-canvas"
+                              }`}
                           >
                             {pageNum}
                           </button>
@@ -2958,11 +2989,10 @@ SESSION DETAILS:
                             return (
                               <div
                                 key={optIdx}
-                                className={`flex items-center gap-2 rounded-xl border p-2 text-xs transition-colors ${
-                                  isCorrect
-                                    ? "border-emerald-300 bg-emerald-50/70"
-                                    : "border-line bg-canvas/40 hover:bg-canvas"
-                                }`}
+                                className={`flex items-center gap-2 rounded-xl border p-2 text-xs transition-colors ${isCorrect
+                                  ? "border-emerald-300 bg-emerald-50/70"
+                                  : "border-line bg-canvas/40 hover:bg-canvas"
+                                  }`}
                               >
                                 <button
                                   type="button"
@@ -2971,11 +3001,10 @@ SESSION DETAILS:
                                       correctOptionIndex: optIdx,
                                     })
                                   }
-                                  className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border text-[11px] font-bold transition-all ${
-                                    isCorrect
-                                      ? "border-emerald-600 bg-emerald-600 text-white"
-                                      : "border-line-2 bg-surface text-ink-muted hover:border-brand"
-                                  }`}
+                                  className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border text-[11px] font-bold transition-all ${isCorrect
+                                    ? "border-emerald-600 bg-emerald-600 text-white"
+                                    : "border-line-2 bg-surface text-ink-muted hover:border-brand"
+                                    }`}
                                   title={isCorrect ? "Correct" : "Mark correct"}
                                 >
                                   {isCorrect ? "✓" : String.fromCharCode(65 + optIdx)}
@@ -3023,11 +3052,10 @@ SESSION DETAILS:
                           key={pageNum}
                           type="button"
                           onClick={() => setCurrentPage(pageNum)}
-                          className={`h-7 w-7 rounded-lg text-xs font-bold transition-all ${
-                            safeCurrentPage === pageNum
-                              ? "bg-brand text-brand-fg shadow-sm"
-                              : "text-ink-muted hover:text-ink hover:bg-canvas"
-                          }`}
+                          className={`h-7 w-7 rounded-lg text-xs font-bold transition-all ${safeCurrentPage === pageNum
+                            ? "bg-brand text-brand-fg shadow-sm"
+                            : "text-ink-muted hover:text-ink hover:bg-canvas"
+                            }`}
                         >
                           {pageNum}
                         </button>
@@ -3056,13 +3084,12 @@ SESSION DETAILS:
             <div className="space-y-5">
               {/* ── HR REVIEW & DISPATCH MANAGEMENT BANNER ── */}
               <Card
-                className={`p-4 sm:p-5 transition-all border ${
-                  currentRound.hrReviewStatus === "APPROVED"
-                    ? "border-emerald-300 bg-gradient-to-r from-emerald-50/70 via-white to-emerald-50/30"
-                    : currentRound.hrReviewStatus === "PENDING_HR_REVIEW"
+                className={`p-4 sm:p-5 transition-all border ${currentRound.hrReviewStatus === "APPROVED"
+                  ? "border-emerald-300 bg-gradient-to-r from-emerald-50/70 via-white to-emerald-50/30"
+                  : currentRound.hrReviewStatus === "PENDING_HR_REVIEW"
                     ? "border-amber-300 bg-gradient-to-r from-amber-50/70 via-white to-amber-50/30"
                     : "border-line bg-surface"
-                }`}
+                  }`}
               >
                 <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
                   <div className="space-y-1.5">
@@ -3086,13 +3113,12 @@ SESSION DETAILS:
                         </span>
                       )}
                       <span
-                        className={`rounded-full px-2.5 py-0.5 text-[11px] font-extrabold uppercase ${
-                          (currentRound.selectedDifficulty || "MEDIUM") === "EASY"
-                            ? "bg-emerald-100 text-emerald-800"
-                            : (currentRound.selectedDifficulty || "MEDIUM") === "MEDIUM"
+                        className={`rounded-full px-2.5 py-0.5 text-[11px] font-extrabold uppercase ${(currentRound.selectedDifficulty || "MEDIUM") === "EASY"
+                          ? "bg-emerald-100 text-emerald-800"
+                          : (currentRound.selectedDifficulty || "MEDIUM") === "MEDIUM"
                             ? "bg-amber-100 text-amber-800"
                             : "bg-rose-100 text-rose-800"
-                        }`}
+                          }`}
                       >
                         Difficulty: {currentRound.selectedDifficulty || "MEDIUM"}
                       </span>
@@ -3287,13 +3313,12 @@ SESSION DETAILS:
                       <span>Download PDF</span>
                     </Button>
                     <span
-                      className={`rounded-full px-3 py-1 text-xs font-extrabold uppercase ${
-                        activeRound2Task.difficulty === "EASY"
-                          ? "bg-emerald-100 text-emerald-800"
-                          : activeRound2Task.difficulty === "MEDIUM"
+                      className={`rounded-full px-3 py-1 text-xs font-extrabold uppercase ${activeRound2Task.difficulty === "EASY"
+                        ? "bg-emerald-100 text-emerald-800"
+                        : activeRound2Task.difficulty === "MEDIUM"
                           ? "bg-amber-100 text-amber-800"
                           : "bg-rose-100 text-rose-800"
-                      }`}
+                        }`}
                     >
                       {activeRound2Task.difficulty}
                     </span>
@@ -3667,17 +3692,16 @@ SESSION DETAILS:
                                   onClick={() =>
                                     handleUpdateLivekitRoom(currentRound.id, { recommendation: rec })
                                   }
-                                  className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition-all ${
-                                    isSelected
-                                      ? rec === "STRONG_HIRE"
-                                        ? "bg-emerald-600 text-white"
-                                        : rec === "HIRE"
+                                  className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition-all ${isSelected
+                                    ? rec === "STRONG_HIRE"
+                                      ? "bg-emerald-600 text-white"
+                                      : rec === "HIRE"
                                         ? "bg-blue-600 text-white"
                                         : rec === "HOLD"
-                                        ? "bg-amber-600 text-white"
-                                        : "bg-rose-600 text-white"
-                                      : "bg-surface border border-line text-ink-muted hover:text-ink"
-                                  }`}
+                                          ? "bg-amber-600 text-white"
+                                          : "bg-rose-600 text-white"
+                                    : "bg-surface border border-line text-ink-muted hover:text-ink"
+                                    }`}
                                 >
                                   {rec.replace("_", " ")}
                                 </button>
@@ -3800,8 +3824,8 @@ SESSION DETAILS:
               </Button>
             </div>
           </div>
-          </>
-          )}
+        </>
+      )}
     </div>
   );
 }

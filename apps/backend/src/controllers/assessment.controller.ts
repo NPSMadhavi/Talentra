@@ -108,7 +108,7 @@ export const startAttempt = ah(async (req, res) => {
     throw new HttpError(425, "join_not_open_yet");
   }
   if (invite.template.questions.length === 0) {
-    await ensureRound1QuestionsGenerated(invite.id, 20);
+    await ensureRound1QuestionsGenerated(invite.id, 30);
   }
   const now = new Date();
   const attempt = await prisma.$transaction(async (tx) => {

@@ -414,7 +414,6 @@ export const listApplications = ah(async (req, res) => {
       },
       assessmentInvites: {
         orderBy: { createdAt: "desc" },
-        take: 1,
         include: {
           template: {
             include: {

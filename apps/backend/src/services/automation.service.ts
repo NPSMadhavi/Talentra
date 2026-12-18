@@ -10,7 +10,7 @@ import { sendTrackedTemplate } from "./email.service.js";
 import { internalEvent, publishMilestone } from "./notification.service.js";
 import { evaluateScreeningAnswersWithAi, readJobScreeningPolicy, toUiQuestionType, type PerQuestionEvaluation } from "./screeningAi.service.js";
 import { scoreApplication } from "./scoring.service.js";
-import { drawRandomizedCandidateMcqs, getJobMcqBank } from "./mcqBank.service.js";
+import { curateJobMcqBank, drawRandomizedCandidateMcqs, generateMcqBank100, getJobMcqBank } from "./mcqBank.service.js";
 
 function getTenantSlotsFilePath(tenantSlug: string) {
   const safe = tenantSlug.replace(/[^a-zA-Z0-9_-]/g, "_");
@@ -508,8 +508,8 @@ export async function bookRound1SlotAndSchedule(
     },
   });
 
-  // 4. Immediately pre-generate 20 Round 1 questions before the exam starts, and dispatch email if within 1 hour
-  void ensureRound1QuestionsGenerated(invite.id, 20).catch((err) =>
+  // 4. Immediately pre-generate Round 1 questions before the exam starts, and dispatch email if within 1 hour
+  void ensureRound1QuestionsGenerated(invite.id, 30).catch((err) =>
     logger.warn({ err, inviteId: invite.id }, "Background Round 1 question pre-generation failed"),
   );
   const dispatchedNow = await dispatchRound1IfWithinWindow(invite.id);
@@ -538,9 +538,18 @@ export async function ensureRound1QuestionsGenerated(inviteId: string, count = 3
 
   const app = invite.application;
 
-  // Prefer randomized draw (N) from the job's 70 selected MCQ bank + configured duration
-  const bankConfig = await getJobMcqBank(app.tenant.slug, app.jobId).catch(() => null);
-  const bankDraw = await drawRandomizedCandidateMcqs(app.tenant.slug, app.jobId).catch(() => null);
+  // Prefer randomized draw (N) from the job's curated MCQ bank + configured duration
+  let bankConfig = await getJobMcqBank(app.tenant.slug, app.jobId).catch(() => null);
+  let bankDraw = await drawRandomizedCandidateMcqs(app.tenant.slug, app.jobId).catch(() => null);
+
+  // If the job does not have an MCQ bank yet (e.g. background generation still running or not started),
+  // generate and persist the job's MCQ bank first so Admin & Candidate share the exact same question pool.
+  if (!bankDraw || bankDraw.length === 0) {
+    await generateMcqBank100(app.tenant.slug, app.jobId, 70, count).catch(() => null);
+    bankConfig = await getJobMcqBank(app.tenant.slug, app.jobId).catch(() => null);
+    bankDraw = await drawRandomizedCandidateMcqs(app.tenant.slug, app.jobId).catch(() => null);
+  }
+
   if (bankDraw && bankDraw.length > 0) {
     await prisma.assessmentTemplate.update({
       where: { id: invite.templateId },
@@ -574,6 +583,27 @@ export async function ensureRound1QuestionsGenerated(inviteId: string, count = 3
   });
 
   if (generated && generated.questions.length > 0) {
+    // Also persist fallback-generated questions into the job's MCQ bank so Admin Assessments & Candidate stay in sync
+    if (!bankConfig || bankConfig.questions.length === 0) {
+      const bankItems = generated.questions.map((q, idx) => ({
+        id: `mcq-auto-${app.jobId.slice(-5)}-${idx}-${Date.now()}`,
+        prompt: q.prompt,
+        options: q.options,
+        correctOptionIndex: q.correctOptionIndex,
+        category: generated.topics[0] || "Technical",
+        points: q.points || 10,
+        selected: true,
+      }));
+      await curateJobMcqBank(app.tenant.slug, app.jobId, {
+        selectedIds: bankItems.map((q) => q.id),
+        curatedTargetCount: bankItems.length,
+        candidateDrawCount: bankItems.length,
+        durationMinutes: generated.durationMinutes || 60,
+        confirmed: true,
+        questions: bankItems,
+      }).catch(() => undefined);
+    }
+
     await prisma.assessmentTemplate.update({
       where: { id: invite.templateId },
       data: {
@@ -623,7 +653,7 @@ export async function dispatchRound1IfWithinWindow(inviteId: string): Promise<bo
   const app = invite.application;
 
   // Ensure questions are generated before sending/starting exam
-  await ensureRound1QuestionsGenerated(invite.id, 20);
+  await ensureRound1QuestionsGenerated(invite.id, 30);
 
   await prisma.application.update({
     where: { id: app.id },

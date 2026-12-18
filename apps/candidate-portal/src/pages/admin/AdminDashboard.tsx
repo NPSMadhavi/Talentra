@@ -242,7 +242,9 @@ function mapAdminApplication(application: AdminApplicationRecord): ApplicationIt
   const score = application.scores[0]?.total ?? 0;
   const candidateName = application.user.displayName || [profile?.firstName, profile?.lastName].filter(Boolean).join(" ");
   const sr = application.screeningResult && typeof application.screeningResult === "object" ? application.screeningResult : null;
-  const latestInvite = application.assessmentInvites?.[0];
+  const latestInvite =
+    application.assessmentInvites?.find((i: any) => i.roundNumber === 1 || i.attempt?.round1Report) ??
+    application.assessmentInvites?.[0];
   const isInProgress =
     application.stage === "ASSESSMENT" &&
     (latestInvite?.status === "IN_PROGRESS" || Boolean(latestInvite?.attempt && !latestInvite.attempt.submittedAt));

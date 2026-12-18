@@ -194,6 +194,8 @@ export async function getJobMcqBank(_tenantSlug: string, jobId: string): Promise
   return loadBankFromDb(jobId);
 }
 
+const inFlightBankGeneration = new Map<string, Promise<JobMcqBankConfig>>();
+
 /**
  * Generates 100 role-specific MCQs rapidly via 5 parallel AI batches of 20 questions each,
  * deduplicates, and runs a parallel top-up if any batch came up short.
@@ -201,6 +203,26 @@ export async function getJobMcqBank(_tenantSlug: string, jobId: string): Promise
  */
 export async function generateMcqBank100(
   tenantSlug: string,
+  jobId: string,
+  curatedTargetCount = 70,
+  candidateDrawCount = 30,
+): Promise<JobMcqBankConfig> {
+  const existingPromise = inFlightBankGeneration.get(jobId);
+  if (existingPromise) return existingPromise;
+
+  const task = (async () => {
+    try {
+      return await _generateMcqBank100Internal(tenantSlug, jobId, curatedTargetCount, candidateDrawCount);
+    } finally {
+      inFlightBankGeneration.delete(jobId);
+    }
+  })();
+  inFlightBankGeneration.set(jobId, task);
+  return task;
+}
+
+async function _generateMcqBank100Internal(
+  _tenantSlug: string,
   jobId: string,
   curatedTargetCount = 70,
   candidateDrawCount = 30,
