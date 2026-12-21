@@ -569,3 +569,26 @@
     transition: none !important;
   }
 }
+
+/* Talentra logo at the top of the sign-in page (white chip so it reads on the photo). */
+.cl-brand {
+  display: inline-flex;
+  align-items: center;
+  margin-bottom: clamp(18px, 3vh, 32px);
+  padding: 8px 14px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.96);
+  box-shadow: 0 10px 28px rgba(8, 15, 40, 0.28);
+}
+.cl-brand img {
+  display: block;
+  height: clamp(26px, 2.4vw, 36px);
+  width: auto;
+}
+.cl-form.cl-reg img.cl-logo {
+  margin: 0 auto 18px;
+}
+.cl-form.cl-reg h3,
+.cl-form.cl-reg .cl-lead {
+  text-align: center;
+}

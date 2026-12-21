@@ -18,7 +18,6 @@ import type { RequestHandler } from "express";
 import { z } from "zod";
 import { env } from "../config/env.js";
 import { resolveEmailLogin, resolveOidcLogin } from "../services/account.service.js";
-import { candidateProfileData } from "../services/candidateProfile.service.js";
 import { sendTemplate } from "../services/email.service.js";
 import { hashPassword, verifyPassword } from "../services/password.service.js";
 import { authorizationUrl, enabledOidcProviders, exchangeCode, providerDef } from "../services/oidc.service.js";
@@ -469,7 +468,11 @@ export const registerCandidate = ah(async (req, res) => {
   }
 
   const passwordHash = await hashPassword(input.password);
-  const { data, fullName } = candidateProfileData(input);
+  const firstName = input.firstName.trim();
+  const lastName = input.lastName.trim();
+  const fullName = `${firstName} ${lastName}`.trim();
+  // Only the name for now; the rest of the profile is completed on the profile page.
+  const data = { firstName, lastName, displayName: fullName };
   const now = new Date();
   let userId: string;
   try {
