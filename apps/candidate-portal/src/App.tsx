@@ -30,6 +30,7 @@ import { OfferPage } from "@/pages/offer/OfferPage";
 import { OnboardingPage } from "@/pages/onboarding/OnboardingPage";
 import { ProfilePage } from "@/pages/profile/ProfilePage";
 import { LandingPage } from "@/pages/LandingPage";
+import { LegalPage } from "@/pages/LegalPage";
 import { NotFoundPage } from "@/pages/RootPages";
 
 // The video room pulls in LiveKit; load it only when someone joins.
@@ -54,6 +55,9 @@ const router = createBrowserRouter([
   { path: "/how", element: <LandingPage /> },
   { path: "/why", element: <LandingPage /> },
   { path: "/contact", element: <LandingPage /> },
+  { path: "/privacy-policy", element: <LegalPage doc="privacy" /> },
+  { path: "/terms-and-conditions", element: <LegalPage doc="terms" /> },
+  { path: "/terms-of-service", element: <LegalPage doc="service" /> },
   { path: "/signin", element: <SignInPage /> },
   { path: "/register", element: <Navigate to="/signin?mode=register" replace /> },
   { path: "/reset-password", element: <CandidateResetPasswordPage /> },

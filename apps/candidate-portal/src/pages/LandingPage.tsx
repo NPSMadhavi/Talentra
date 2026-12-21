@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
+import { InfiniteGridBackground } from "@/components/ui/infinite-grid-background";
 import {
   ABOUT_SCREENING_PHOTO,
   HERO_DECK_PHOTOS,
@@ -464,8 +465,10 @@ function ScrollDeck3D({
       const cols = isMobile ? 1 : Math.min(width < 1000 ? 2 : 3, count);
       const rows = Math.ceil(count / cols);
       const gap = isMobile ? 14 : Math.min(22, Math.max(12, width * 0.014));
-      const maxW = Math.min(width * 0.9, 1100);
-      const availH = height * (1 - 0.25 - 0.14);
+      const maxW = Math.min(width * 0.94, 1520);
+      const topOffset = isMobile ? height * 0.25 : Math.max(175, height * 0.25);
+      const bottomPad = Math.max(32, height * 0.14);
+      const availH = Math.max(200, height - topOffset - bottomPad);
       const cw = isMobile
         ? Math.min(maxW, 520)
         : Math.min((maxW - gap * (cols - 1)) / cols, (availH - gap * (rows - 1)) / rows / 0.62);
@@ -474,7 +477,7 @@ function ScrollDeck3D({
       const totalW = cols * cw + (cols - 1) * gap;
       const totalH = rows * ch + (rows - 1) * gap;
       panMax = Math.max(0, totalH - availH);
-      const topY = height * 0.25 + Math.max(0, (availH - totalH) / 2) - height / 2;
+      const topY = topOffset + Math.max(0, (availH - totalH) / 2) - height / 2;
 
       sides = cardEls.map((_, idx) => (cols === 1 ? (idx % 2 ? 1 : -1) : idx % cols < cols / 2 ? -1 : 1));
       targets = cardEls.map((_, idx) => {
@@ -487,9 +490,8 @@ function ScrollDeck3D({
       });
 
       cardEls.forEach((el) => {
-        el.style.width = `${cw}px`;
-        el.style.height = `${ch}px`;
-        el.style.margin = `${-ch / 2}px 0 0 ${-cw / 2}px`;
+        el.style.width = `${cardSize.w.toFixed(1)}px`;
+        el.style.height = `${cardSize.h.toFixed(1)}px`;
       });
       stage.style.perspective = `${Math.max(900, width * 1.1)}px`;
       outer.style.height = `calc(3.4 * 100svh + ${Math.round(panMax * 1.6)}px)`;
@@ -513,7 +515,7 @@ function ScrollDeck3D({
         stage.style.bottom = "auto";
       }
       const rawP = reduced ? 1 : clamp01(-(rect.top - 74) / Math.max(1, rect.height - height));
-      smoothedP = smoothedP < 0 ? rawP : smoothedP + (rawP - smoothedP) * (1 - Math.exp(-dt * 7));
+      smoothedP = smoothedP < 0 ? rawP : smoothedP + (rawP - smoothedP) * (1 - Math.exp(-dt * 14));
       stage.style.setProperty("--p", smoothedP.toFixed(4));
 
       const startP = 0.04;
@@ -524,12 +526,18 @@ function ScrollDeck3D({
       stage.style.setProperty("--pan", pan.toFixed(1));
 
       let formedSum = 0;
+      const cardsPhaseStart = 0.14;
+      const cardsPhaseEnd = 0.96;
+      const seg = (cardsPhaseEnd - cardsPhaseStart) / Math.max(1, count);
+
       cardEls.forEach((el, idx) => {
         const tgt = targets[idx] || { x: 0, y: 0 };
-        const endPos = { x: tgt.x, y: tgt.y - pan };
+        const endPos = { x: tgt.x - cardSize.w / 2, y: tgt.y - pan - cardSize.h / 2 };
         const side = sides[idx] || 1;
-        const localRaw = reduced ? 9 : (smoothedP - startP - idx * stepOffset) / span;
-        const t = clamp01(localRaw);
+        const start = cardsPhaseStart + idx * seg;
+        const end = start + seg;
+        const localP = reduced ? 1 : clamp01((smoothedP - start) / (end - start));
+        const t = reduced ? 1 : clamp01(localP / 0.55);
         const easeT = 1 - (1 - t) ** 1.45;
         const inv = 1 - easeT;
 
@@ -547,7 +555,8 @@ function ScrollDeck3D({
         el.style.transform = `translate3d(${bx.toFixed(1)}px, ${by.toFixed(1)}px, ${bz.toFixed(
           1,
         )}px) rotateX(${rx.toFixed(2)}deg) rotateY(${ry.toFixed(2)}deg) rotateZ(${rz.toFixed(2)}deg)`;
-        el.style.visibility = t <= 0 ? "hidden" : "visible";
+        el.style.opacity = "1";
+        el.style.visibility = t <= 0.01 ? "hidden" : "visible";
         const blueLayer = el.querySelector<HTMLElement>("[data-blue-layer]");
         if (blueLayer) {
           if (t < 0.35) {
@@ -575,7 +584,7 @@ function ScrollDeck3D({
       const fadeOut = Math.min(1, Math.max(0, smoothedP * 4));
       if (introEl) {
         introEl.style.opacity = String(1 - fadeOut);
-        introEl.style.filter = `blur(${fadeOut * 10}px)`;
+        introEl.style.filter = "none";
       }
       if (overlayEl) {
         const fadeIn = Math.min(1, Math.max(0, (smoothedP - 0.2) * 5));
@@ -635,7 +644,7 @@ function ScrollDeck3D({
   }, [cards.length]);
 
   return (
-    <section id="why" ref={outerRef} className="relative min-h-[350vh] scroll-mt-[74px] bg-[#0B1233]">
+    <section id="why" ref={outerRef} data-no-grid className="relative min-h-[350vh] scroll-mt-[74px] bg-[#0B1233]">
       <div
         ref={stageRef}
         onMouseMove={(e) => {
@@ -917,7 +926,7 @@ export function LandingPage() {
     <div id="top" className="tl2-page min-h-screen overflow-x-clip">
       {/* Header */}
       <header className="fixed left-0 right-0 top-0 z-40 border-b border-[#E5E7EB]/80 bg-white/95 backdrop-blur-md">
-        <div className="mx-auto flex h-[74px] w-full max-w-[1200px] items-center justify-between gap-4 px-5 sm:px-8">
+        <div className="mx-auto flex h-[74px] w-full max-w-[1800px] items-center justify-between gap-4 px-6 sm:px-8 lg:px-12 xl:px-16">
           <a href="#top" className="flex items-center no-underline">
             <img src={LANDING_LOGO} alt="Talentra AI" className="h-9 w-auto" />
           </a>
@@ -981,7 +990,7 @@ export function LandingPage() {
 
         {mobileOpen && (
           <div className="border-t border-[#E3E7EF] bg-white lg:hidden">
-            <div className="mx-auto flex max-w-[1200px] flex-col gap-1 px-5 py-4">
+            <div className="mx-auto flex max-w-[1800px] flex-col gap-1 px-5 py-4">
               {NAV_LINKS.map((item) => (
                 <Link
                   key={item.to}
@@ -1016,8 +1025,9 @@ export function LandingPage() {
       <main className="pt-[74px]">
         {/* Hero */}
         <section className="tl2-hero relative overflow-hidden">
-          <div className="relative mx-auto flex w-full max-w-[1200px] flex-col items-center px-5 pb-20 pt-14 text-center sm:px-8 sm:pt-16">
-            <h1 className="max-w-[1080px] font-display text-[34px] font-semibold leading-[1.08] tracking-[-0.035em] text-[#0B1233] sm:text-[48px] lg:text-[60px]">
+          <InfiniteGridBackground />
+          <div className="relative mx-auto flex w-full max-w-[1800px] flex-col items-center px-6 pb-20 pt-14 text-center sm:px-8 lg:px-12 xl:px-16 sm:pt-16">
+            <h1 className="max-w-[1320px] font-display text-[34px] font-semibold leading-[1.08] tracking-[-0.035em] text-[#0B1233] sm:text-[48px] lg:text-[60px]">
               {heroLines.map((item, idx) =>
                 item.br ? (
                   <br key={idx} />
@@ -1062,7 +1072,7 @@ export function LandingPage() {
                       src={photo.src}
                       alt={photo.alt}
                       draggable={false}
-                      className={`deck-card absolute left-0 top-0 h-[250px] w-[200px] max-w-none rounded-[14px] object-cover ${visible ? "opacity-100" : "opacity-0"
+                      className={`deck-card absolute left-0 top-0 h-[250px] w-[200px] max-w-[1800px] rounded-[14px] object-cover ${visible ? "opacity-100" : "opacity-0"
                         }`}
                       style={{
                         transform: `translate(calc(-50% + ${tx}px), calc(-50% + ${ty}px)) rotate(${rot}deg)`,
@@ -1120,8 +1130,9 @@ export function LandingPage() {
         </section>
 
         {/* About Us */}
-        <section id="about" className="bg-white py-14 sm:py-20">
-          <div className="mx-auto w-full max-w-[1200px] px-5 sm:px-8">
+        <section id="about" className="relative overflow-hidden bg-white py-14 sm:py-20">
+          <InfiniteGridBackground />
+          <div className="mx-auto w-full max-w-[1800px] px-6 sm:px-8 lg:px-12 xl:px-16">
             <SectionPill>About us</SectionPill>
             <p
               ref={aboutRef}
@@ -1210,7 +1221,7 @@ export function LandingPage() {
                 className="reveal reveal-right max-w-[380px] lg:justify-self-end"
                 style={delayStyle(200)}
               >
-                <p className="text-[19px] leading-relaxed text-[#334155]">
+                <p className="text-[16.5px] leading-relaxed text-[#334155]">
                   Talentra AI is designed to make recruitment simpler, faster, and more efficient.
                   From candidate discovery to final selection, our platform streamlines the hiring journey with
                   intelligent tools and seamless workflows.
@@ -1221,8 +1232,9 @@ export function LandingPage() {
         </section>
 
         {/* Features Bento Grid */}
-        <section id="features" className="tl2-bento-v1 py-14 sm:py-20">
-          <div className="mx-auto w-full max-w-[1200px] px-5 sm:px-8">
+        <section id="features" className="tl2-bento-v1 relative overflow-hidden py-14 sm:py-20">
+          <InfiniteGridBackground />
+          <div className="mx-auto w-full max-w-[1800px] px-6 sm:px-8 lg:px-12 xl:px-16">
             <div className="reveal mx-auto max-w-[720px] text-center">
               <SectionPill>Our features</SectionPill>
               <h2 className="tl2-sec-title">
@@ -1256,7 +1268,8 @@ export function LandingPage() {
 
         {/* 5-Step Hiring Journey */}
         <section id="how" className="relative overflow-hidden bg-white pb-16 pt-14 sm:pb-20 sm:pt-20">
-          <div className="relative mx-auto w-full max-w-[1200px] px-5 sm:px-8">
+          <InfiniteGridBackground />
+          <div className="relative mx-auto w-full max-w-[1800px] px-6 sm:px-8 lg:px-12 xl:px-16">
             <div className="reveal mx-auto max-w-[760px] text-center">
               <SectionPill>How it works</SectionPill>
               <h2 className="tl2-sec-title">
@@ -1405,8 +1418,9 @@ export function LandingPage() {
         </ScrollDeck3D>
 
         {/* FAQ */}
-        <section id="faq" className="bg-white py-14 sm:py-20">
-          <div className="mx-auto w-full max-w-[840px] px-5 sm:px-8">
+        <section id="faq" className="relative overflow-hidden bg-white py-14 sm:py-20">
+          <InfiniteGridBackground />
+          <div className="mx-auto w-full max-w-[1400px] px-6 sm:px-8 lg:px-12 xl:px-16">
             <div className="reveal text-center">
               <SectionPill>FAQ</SectionPill>
               <h2 className="tl2-sec-title">Frequently asked questions</h2>
@@ -1462,9 +1476,10 @@ export function LandingPage() {
         </section>
 
         {/* Bottom CTA Band */}
-        <section className="px-5 pb-16 sm:px-8">
+        <section className="relative overflow-hidden px-6 pb-16 sm:px-8 lg:px-12 xl:px-16">
+          <InfiniteGridBackground />
           <div
-            className="relative mx-auto max-w-[1080px] overflow-hidden rounded-[28px] text-white/75"
+            className="relative mx-auto max-w-[1400px] overflow-hidden rounded-[28px] text-white/75"
             style={{
               background:
                 "radial-gradient(55% 75% at 92% 10%, rgba(20, 119, 168, 0.32) 0%, transparent 72%), radial-gradient(48% 68% at 8% 92%, rgba(20, 119, 168, 0.22) 0%, transparent 72%), #051640",
@@ -1506,7 +1521,7 @@ export function LandingPage() {
 
       {/* Footer */}
       <footer id="contact" className="bg-white">
-        <div className="mx-auto w-full max-w-[1200px] px-5 sm:px-8">
+        <div className="mx-auto w-full max-w-[1800px] px-6 sm:px-8 lg:px-12 xl:px-16">
           <div className="grid gap-12 pb-14 pt-10 sm:pt-12 md:grid-cols-[minmax(0,1.4fr)_repeat(3,minmax(0,1fr))]">
             <div>
               <img src={LANDING_LOGO} alt="Talentra AI" className="h-9 w-auto" />
@@ -1540,18 +1555,27 @@ export function LandingPage() {
 
             <div className="flex flex-col gap-3">
               <span className="text-[15px] font-semibold text-[#0B1233]">Legal</span>
-              <a href="#contact" className="inline-block text-[14px] text-[#5B6478] no-underline transition-all duration-200 hover:translate-x-1.5 hover:text-[#1477A8]">
+              <Link to="/privacy-policy" className="inline-block text-[14px] text-[#5B6478] no-underline transition-all duration-200 hover:translate-x-1.5 hover:text-[#1477A8]">
                 Privacy Policy
-              </a>
-              <a href="#contact" className="inline-block text-[14px] text-[#5B6478] no-underline transition-all duration-200 hover:translate-x-1.5 hover:text-[#1477A8]">
+              </Link>
+              <Link to="/terms-and-conditions" className="inline-block text-[14px] text-[#5B6478] no-underline transition-all duration-200 hover:translate-x-1.5 hover:text-[#1477A8]">
                 Terms &amp; Conditions
-              </a>
+              </Link>
             </div>
           </div>
 
-          <p className="border-t border-[#E3E7EF] py-6 text-center text-[13px] text-[#64748B]">
-            © 2026 Talentra AI. All Rights Reserved.
-          </p>
+          <div className="flex flex-col items-center justify-between gap-3 border-t border-[#E3E7EF] py-6 text-[14px] text-[#5B6478] sm:flex-row">
+            <p>© 2026 RSV Infotech Pte Ltd. All rights reserved.</p>
+            <div className="flex flex-wrap items-center gap-6">
+              <span>Singapore • Since 2008</span>
+              <Link to="/privacy-policy" className="text-[#5B6478] no-underline transition-colors hover:text-[#1477A8]">
+                Privacy Policy
+              </Link>
+              <Link to="/terms-and-conditions" className="text-[#5B6478] no-underline transition-colors hover:text-[#1477A8]">
+                Terms &amp; Conditions
+              </Link>
+            </div>
+          </div>
         </div>
       </footer>
 
