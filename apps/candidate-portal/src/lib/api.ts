@@ -7,6 +7,8 @@ export class ApiError extends Error {
     public code: string,
     public fields?: Record<string, string[] | undefined>,
     public companies?: AdminCompanyChoice[],
+    /** Human-readable explanation from the server, when it sent one. */
+    public serverMessage?: string,
   ) {
     super(code);
   }
@@ -123,7 +125,8 @@ export async function api<T>(path: string, opts: Options = {}): Promise<T> {
     const companies = Array.isArray(body?.companies)
       ? body.companies.filter((company) => company && typeof company.id === "string" && typeof company.name === "string" && typeof company.slug === "string")
       : undefined;
-    throw new ApiError(res.status, code, body?.error?.fields, companies);
+    const message = typeof body?.error?.message === "string" && body.error.message !== code ? body.error.message : undefined;
+    throw new ApiError(res.status, code, body?.error?.fields, companies, message);
   }
   if (text && data === undefined) throw new ApiError(res.status, "invalid_response");
   return data as T;

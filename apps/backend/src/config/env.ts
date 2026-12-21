@@ -34,6 +34,9 @@ const schema = z.object({
   DATABASE_URL: z.string().min(1),
   MASTER_DATABASE_URL: optional,
   POSTGRES_ADMIN_URL: optional,
+  /** First-run only: creates the initial Super Admin when none exists. */
+  SUPER_ADMIN_EMAIL: optional,
+  SUPER_ADMIN_PASSWORD: optional,
 
   GOOGLE_CLIENT_ID: optional,
   GOOGLE_CLIENT_SECRET: optional,

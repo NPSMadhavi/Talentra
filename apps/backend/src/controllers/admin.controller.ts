@@ -25,7 +25,7 @@ import { ensureRound1InviteAndSendForApplication } from "../services/automation.
 import { sendTemplate } from "../services/email.service.js";
 import { storeUpload } from "../services/file.service.js";
 import { interviewToken } from "../services/livekit.service.js";
-import { clearProctoringCache, purgeCandidateFromSharedState } from "./tenant.controller.js";
+import { purgeCandidateFromSharedState } from "./tenant.controller.js";
 import { internalEvent, publishMilestone } from "../services/notification.service.js";
 import { hashPassword } from "../services/password.service.js";
 import { scoreApplication } from "../services/scoring.service.js";
@@ -596,7 +596,6 @@ export const deleteCandidate = ah(async (req, res) => {
       await tx.user.deleteMany({ where: { id: candidate.userId } });
     }
   });
-  clearProctoringCache([...deletedAppIds, candidate.id]);
   await purgeCandidateFromSharedState(tenant.slug, {
     appIds: deletedAppIds,
     candidateId: candidate.id,
@@ -693,7 +692,6 @@ export const deleteApplication = ah(async (req, res) => {
       await tx.user.deleteMany({ where: { id: application.userId } });
     }
   });
-  clearProctoringCache([application.id, application.candidateId || ""]);
   await purgeCandidateFromSharedState(tenant.slug, {
     appIds: [application.id],
     candidateId: application.candidateId || undefined,

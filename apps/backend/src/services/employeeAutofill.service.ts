@@ -183,10 +183,11 @@ export async function autoPopulateEmployeePayroll(
   }
 
   const structuredResume = (app.resumeSummary as any)?.structuredResume || null;
+  // The name on the candidate's profile (and signed offer) is authoritative; the résumé is a fallback.
   const baseFullName =
-    structuredResume?.fullName ||
-    app.user.displayName ||
     [app.candidate?.firstName, app.candidate?.lastName].filter(Boolean).join(" ") ||
+    app.user.displayName ||
+    structuredResume?.fullName ||
     app.user.email.split("@")[0];
 
   const baseEmail = app.user.email || app.candidate?.email || structuredResume?.email || "";
@@ -281,7 +282,7 @@ Return ONLY valid JSON:
     salaryType: aiFields?.salaryType || "Monthly",
   });
 
-  const finalFullName = (aiFields?.fullName && String(aiFields.fullName).trim()) || baseFullName;
+  const finalFullName = baseFullName;
   const finalDepartment = (aiFields?.department && String(aiFields.department).trim()) || app.job.department || "Engineering";
   const finalDesignation = (aiFields?.designation && String(aiFields.designation).trim()) || app.job.title;
   const finalEmploymentType = normalizeEmploymentType(aiFields?.employmentType || app.job.employmentType);

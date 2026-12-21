@@ -116,46 +116,16 @@ export const bookSlot = ah(async (req, res) => {
   const updated = await ownedRound(req, round.id);
   const tenant = tenantOf(req);
   const slotEnd = addMs(slot.startsAt, minutes(round.durationMinutes));
-  const threeDaysDue = addMs(slot.startsAt, 72 * 60 * 60_000);
 
-  let invite = await prisma.assessmentInvite.findFirst({
-    where: { applicationId: round.applicationId, roundNumber: round.sequence },
-    orderBy: { createdAt: "desc" },
-  });
-  if (!invite) {
-    const tmpl = await prisma.assessmentTemplate.create({
-      data: {
-        tenantId: tenant.id,
-        title: round.title,
-        description: round.description || "AI-evaluated assessment for your scheduled slot.",
-        durationMinutes: round.durationMinutes,
-        proctored: true,
-        topics: [updated.application.job.title],
-      },
-    });
-    invite = await prisma.assessmentInvite.create({
-      data: {
-        applicationId: round.applicationId,
-        templateId: tmpl.id,
-        roundNumber: round.sequence,
-        scheduledSlotStart: slot.startsAt,
-        scheduledSlotEnd: slotEnd,
-        dueAt: threeDaysDue,
-        status: "INVITED",
-      },
-    });
-  } else {
-    invite = await prisma.assessmentInvite.update({
-      where: { id: invite.id },
-      data: {
-        scheduledSlotStart: slot.startsAt,
-        scheduledSlotEnd: slotEnd,
-        dueAt: threeDaysDue,
-        emailSentAt: null,
-      },
+  // Only the Round 1 slot is tied to an online assessment; later rounds are live interviews.
+  if (round.sequence === 1) await ensureSlotAssessment(round, updated, slot.startsAt, slotEnd, tenant.id);
+  // Round 2 is the live task: it opens for the booked slot only.
+  if (round.sequence === 2) {
+    await prisma.technicalProjectAssessment.updateMany({
+      where: { applicationId: round.applicationId, status: "INVITED", submittedAt: null },
+      data: { scheduledSlotStart: slot.startsAt, scheduledSlotEnd: slotEnd, dueAt: slotEnd },
     });
   }
-  void dispatchRound1IfWithinWindow(invite.id).catch(() => {});
 
   await publishMilestone({
     applicationId: round.applicationId,
@@ -165,7 +135,10 @@ export const bookSlot = ah(async (req, res) => {
       vars: { roundTitle: round.title, startsAt: formatInTimeZone(updated.scheduledStart!, tenant.timezone) },
       attachments: [{ filename: "interview.ics", content: icsFor(updated, tenant.name, tenant.slug), contentType: "text/calendar" }],
     },
-    path: `/applications/${round.applicationId}/interviews/${round.id}`,
+    path:
+      round.sequence === 2
+        ? `/${tenant.slug}/applications/${round.applicationId}/assessments/round-2?round=2`
+        : `/${tenant.slug}/applications/${round.applicationId}/interviews/${round.id}`,
   });
   res.json(interviewDto(updated, await total(round.applicationId)));
 });
@@ -217,3 +190,54 @@ export const createJoinToken = ah(async (req, res) => {
   await internalEvent(round.applicationId, "interview_joined", { roundId: round.id }, user.id);
   res.json(token);
 });
+
+async function ensureSlotAssessment(
+  round: Awaited<ReturnType<typeof ownedRound>>,
+  updated: Awaited<ReturnType<typeof ownedRound>>,
+  slotStart: Date,
+  slotEnd: Date,
+  tenantId: string,
+) {
+  const slot = { startsAt: slotStart };
+  const tenant = { id: tenantId };
+  const threeDaysDue = addMs(slotStart, 72 * 60 * 60_000);
+  let invite = await prisma.assessmentInvite.findFirst({
+    where: { applicationId: round.applicationId, roundNumber: round.sequence },
+    orderBy: { createdAt: "desc" },
+  });
+  if (!invite) {
+    const tmpl = await prisma.assessmentTemplate.create({
+      data: {
+        tenantId: tenant.id,
+        title: round.title,
+        description: round.description || "AI-evaluated assessment for your scheduled slot.",
+        durationMinutes: round.durationMinutes,
+        proctored: true,
+        topics: [updated.application.job.title],
+      },
+    });
+    invite = await prisma.assessmentInvite.create({
+      data: {
+        applicationId: round.applicationId,
+        templateId: tmpl.id,
+        roundNumber: round.sequence,
+        scheduledSlotStart: slot.startsAt,
+        scheduledSlotEnd: slotEnd,
+        dueAt: threeDaysDue,
+        status: "INVITED",
+      },
+    });
+  } else {
+    invite = await prisma.assessmentInvite.update({
+      where: { id: invite.id },
+      data: {
+        scheduledSlotStart: slot.startsAt,
+        scheduledSlotEnd: slotEnd,
+        dueAt: threeDaysDue,
+        emailSentAt: null,
+      },
+    });
+  }
+  void dispatchRound1IfWithinWindow(invite.id).catch(() => {});
+
+}

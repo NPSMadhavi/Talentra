@@ -1,0 +1,284 @@
+/**
+ * Hands-free hand-offs around the Round 2 live task:
+ *   Round 1 passed  → generate the live task, open Round 2 slots and email the
+ *                     candidate to book; the task opens during the booked slot.
+ *   Round 2 passed  → open the final round with bookable slots and email a
+ *                     congratulations message asking the candidate to book.
+ *   Round 2 failed  → result email, application closed.
+ */
+import crypto from "node:crypto";
+import { prisma, type Prisma, type Tenant } from "@verity/db";
+import { resumeSummarySchema } from "@verity/shared";
+import { sendTrackedTemplate } from "./email.service.js";
+import { internalEvent } from "./notification.service.js";
+import { generateRound2TechnicalProject, type Round2AiReport } from "./round2Ai.service.js";
+import { logger } from "../utils/logger.js";
+import { formatInTimeZone } from "../utils/time.js";
+
+const FINAL_ROUND_BOOK_WITHIN_DAYS = 5;
+const FINAL_ROUND_SLOT_TIMES: Array<[number, number]> = [[10, 0], [11, 30], [14, 0], [16, 0]];
+const FINAL_ROUND_MINUTES = 45;
+
+type TenantLite = Pick<Tenant, "id" | "slug" | "name" | "timezone" | "brandColor" | "logoUrl">;
+
+function tzOffsetMs(at: Date, timeZone: string): number {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat("en-US", {
+      timeZone,
+      hourCycle: "h23",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+    })
+      .formatToParts(at)
+      .map((p) => [p.type, p.value]),
+  );
+  return Date.UTC(+parts.year!, +parts.month! - 1, +parts.day!, +parts.hour!, +parts.minute!, +parts.second!) - at.getTime();
+}
+
+/** Wall-clock time in a time zone → UTC instant. */
+function zonedTime(y: number, m: number, d: number, h: number, min: number, timeZone: string): Date {
+  const guess = Date.UTC(y, m, d, h, min);
+  return new Date(guess - tzOffsetMs(new Date(guess), timeZone));
+}
+
+function safeZone(tz: string | null | undefined): string {
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: tz || "Asia/Kolkata" });
+    return tz || "Asia/Kolkata";
+  } catch {
+    return "Asia/Kolkata";
+  }
+}
+
+/** Weekday interview slots over the next few working days, in the tenant's time zone. */
+export function finalRoundSlotTimes(now: Date, timeZone: string | null | undefined, days = FINAL_ROUND_BOOK_WITHIN_DAYS): Date[] {
+  const tz = safeZone(timeZone);
+  const local = new Date(now.getTime() + tzOffsetMs(now, tz));
+  const out: Date[] = [];
+  for (let offset = 1; out.length < days * FINAL_ROUND_SLOT_TIMES.length && offset <= days + 4; offset++) {
+    const day = new Date(Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate() + offset));
+    const dow = day.getUTCDay();
+    if (dow === 0 || dow === 6) continue;
+    for (const [h, m] of FINAL_ROUND_SLOT_TIMES) {
+      const at = zonedTime(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate(), h, m, tz);
+      if (at.getTime() > now.getTime() + 12 * 3600_000) out.push(at);
+    }
+  }
+  return out;
+}
+
+/**
+ * Round 1 passed: create (or refresh) the Round 2 live task and email the link.
+ * Safe to call more than once: a task already sent, started or finished is left alone.
+ */
+export async function inviteRound2LiveTask(applicationId: string): Promise<{ invited: boolean; projectId?: string }> {
+  const app = await prisma.application.findUnique({
+    where: { id: applicationId },
+    include: { user: true, tenant: true, job: { include: { requirements: true } }, technicalProject: true },
+  });
+  if (!app) return { invited: false };
+  const existing = app.technicalProject;
+  if (existing && !["PENDING_GENERATION", "GENERATED", "HR_APPROVED"].includes(existing.status)) {
+    return { invited: false, projectId: existing.id };
+  }
+
+  // Placeholder first so the portal can show "preparing" while the task is generated.
+  const placeholder = existing
+    ? existing
+    : await prisma.technicalProjectAssessment.create({
+        data: { applicationId: app.id, tenantId: app.tenantId, jobId: app.jobId, status: "PENDING_GENERATION", taskSpec: {}, durationMinutes: 60 },
+      });
+  await prisma.application.update({ where: { id: app.id }, data: { stage: "ASSESSMENT", holdReason: null } });
+
+  const summary = resumeSummarySchema.safeParse(app.resumeSummary ?? {});
+  const spec = await generateRound2TechnicalProject({
+    seed: `${app.id}:${Date.now()}`,
+    jobTitle: app.job.title,
+    jobDescription: app.job.summary,
+    requiredSkills: app.job.requirements.filter((r) => r.kind === "HARD").map((r) => r.label),
+    preferredSkills: app.job.requirements.filter((r) => r.kind === "PREFERRED").map((r) => r.label),
+    responsibilities: app.job.summary,
+    resumeText: app.resumeText,
+    resumeSummary: summary.success ? summary.data : null,
+  });
+
+  const now = new Date();
+  const bookingRound = await openBookableRound(app.id, app.tenant, {
+    sequence: 2,
+    title: "Round 2: Live Task",
+    description:
+      spec.domain === "CHEMICAL"
+        ? "A proctored process-control simulation, checked automatically. Book the time you want to take it."
+        : "A proctored live coding task, checked automatically by test cases. Book the time you want to take it.",
+    minutes: spec.durationMinutes + ROUND2_SETUP_MINUTES,
+    roomPrefix: "bh-r2",
+  });
+  const lastSlotEnd = bookingRound.slots.reduce((m, sl) => (sl.endsAt > m ? sl.endsAt : m), now);
+  const project = await prisma.technicalProjectAssessment.update({
+    where: { id: placeholder.id },
+    data: {
+      status: "INVITED",
+      taskSpec: spec as unknown as Prisma.InputJsonValue,
+      durationMinutes: spec.durationMinutes,
+      totalMarks: spec.totalMarks,
+      hrTaskApproved: true,
+      hrTaskReviewedBy: "automation",
+      hrTaskReviewedAt: now,
+      // Opens only once the candidate books a slot (see bookSlot).
+      scheduledSlotStart: null,
+      scheduledSlotEnd: null,
+      dueAt: lastSlotEnd,
+      candidateOpenedAt: null,
+      startedAt: null,
+      submittedAt: null,
+    },
+  });
+
+  const tz = app.tenant.timezone;
+  await sendTrackedTemplate({
+    tenantId: app.tenantId,
+    applicationId: app.id,
+    to: app.user.email,
+    template: "round2_invited",
+    tenant: app.tenant,
+    vars: {
+      jobTitle: app.job.title,
+      projectTitle: spec.title,
+      bookBy: formatInTimeZone(bookingRound.bookByAt ?? lastSlotEnd, tz),
+      durationMinutes: spec.durationMinutes,
+      taskKind: spec.domain === "CHEMICAL" ? "process-control simulation" : "live coding task",
+    },
+    path: `/${app.tenant.slug}/applications/${app.id}`,
+    buttonLabel: "Book your live task slot",
+    dedupKey: `r2-live-invite-${project.id}`,
+  }).catch((err) => logger.warn({ err, applicationId: app.id }, "Round 2 invite email failed"));
+
+  await internalEvent(app.id, "round2_invited", { projectId: project.id, roundId: bookingRound.id, title: spec.title, domain: spec.domain }, app.userId);
+  return { invited: true, projectId: project.id };
+}
+
+/** Creates (once) an interview round with open weekday slots for the candidate to book. */
+async function openBookableRound(
+  applicationId: string,
+  tenant: TenantLite,
+  opts: { sequence: number; title: string; description: string; minutes: number; roomPrefix: string; panel?: { name: string; title: string } },
+) {
+  let round = await prisma.interviewRound.findFirst({ where: { applicationId, sequence: opts.sequence }, include: { slots: true } });
+  const now = new Date();
+  const times = finalRoundSlotTimes(now, tenant.timezone);
+  // Booking stays open until the last offered slot.
+  const bookByAt = times[times.length - 1] ?? new Date(now.getTime() + FINAL_ROUND_BOOK_WITHIN_DAYS * 86_400_000);
+  if (!round) {
+    round = await prisma.interviewRound.create({
+      data: {
+        applicationId,
+        sequence: opts.sequence,
+        title: opts.title,
+        description: opts.description,
+        durationMinutes: opts.minutes,
+        status: "AWAITING_BOOKING",
+        bookByAt,
+        hrDecision: "PENDING",
+        roomName: `${opts.roomPrefix}-${applicationId.slice(-8)}-${crypto.randomBytes(3).toString("hex")}`,
+        panelists: { create: [opts.panel ?? { name: `${tenant.name} hiring team`, title: "Hiring panel" }] },
+      },
+      include: { slots: true },
+    });
+  }
+  const open = round.slots.filter((s) => !s.bookedAt && s.startsAt.getTime() > now.getTime() + 3600_000);
+  if (open.length === 0) {
+    if (round.status === "AWAITING_BOOKING") await prisma.interviewRound.update({ where: { id: round.id }, data: { bookByAt } });
+    await prisma.interviewSlot.createMany({
+      data: times.map((startsAt) => ({ roundId: round!.id, startsAt, endsAt: new Date(startsAt.getTime() + opts.minutes * 60_000) })),
+      skipDuplicates: true,
+    });
+  }
+  return prisma.interviewRound.findUniqueOrThrow({ where: { id: round.id }, include: { slots: true, panelists: true } });
+}
+
+/** Round 2 passed: create the final round with open weekday slots. */
+export async function openFinalRound(applicationId: string, tenant: TenantLite, panel?: { name: string; title: string; staffUserId?: string | null }) {
+  return openBookableRound(applicationId, tenant, {
+    sequence: 3,
+    title: "Final Round: HR & Leadership Interview",
+    description: "A live video interview with the hiring team about your experience, the role and next steps.",
+    minutes: FINAL_ROUND_MINUTES,
+    roomPrefix: "bh-r3",
+    panel: panel ? { name: panel.name, title: panel.title } : undefined,
+  });
+}
+
+/** Minutes reserved for a Round 2 slot: the task itself plus time for the system check. */
+export const ROUND2_SETUP_MINUTES = 15;
+/** The live task opens this long before the booked slot starts. */
+export const ROUND2_EARLY_OPEN_MINUTES = 10;
+
+/** Apply the automatic Round 2 outcome: stage, final round, and the result email. */
+export async function applyRound2Outcome(params: {
+  applicationId: string;
+  tenant: TenantLite;
+  report: Round2AiReport;
+  disqualified: boolean;
+}) {
+  const { applicationId, tenant, report, disqualified } = params;
+  const app = await prisma.application.findUniqueOrThrow({ where: { id: applicationId }, include: { user: true, job: true } });
+  const tests = `${report.testSummary.passed}/${report.testSummary.total} test cases passed`;
+  // The booked Round 2 slot is used up once the task is submitted.
+  await prisma.interviewRound.updateMany({
+    where: { applicationId, sequence: 2, status: { in: ["SCHEDULED", "AWAITING_BOOKING"] } },
+    data: { status: "COMPLETED" },
+  });
+
+  if (disqualified) {
+    // Proctoring already put the application on hold and emailed the candidate.
+    return { outcome: "ON_HOLD" as const, finalRound: null };
+  }
+
+  if (report.passed) {
+    const finalRound = await openFinalRound(app.id, tenant);
+    await prisma.application.update({ where: { id: app.id }, data: { stage: "INTERVIEW", holdReason: null } });
+    await sendTrackedTemplate({
+      tenantId: tenant.id,
+      applicationId: app.id,
+      to: app.user.email,
+      template: "round2_passed",
+      tenant,
+      vars: {
+        jobTitle: app.job.title,
+        score: String(report.overallScore),
+        tests,
+        bookBy: formatInTimeZone(finalRound.bookByAt ?? new Date(Date.now() + FINAL_ROUND_BOOK_WITHIN_DAYS * 86_400_000), tenant.timezone),
+      },
+      path: `/${tenant.slug}/applications/${app.id}/interviews`,
+      buttonLabel: "Book your final round slot",
+      dedupKey: `r2-pass-${app.id}`,
+    }).catch((err) => logger.warn({ err, applicationId: app.id }, "Round 2 pass email failed"));
+    await internalEvent(app.id, "round2_passed", { score: report.overallScore, tests, finalRoundId: finalRound.id }, app.userId);
+    return { outcome: "PASSED" as const, finalRound };
+  }
+
+  await prisma.application.update({
+    where: { id: app.id },
+    data: {
+      stage: "REJECTED",
+      closedAt: new Date(),
+      holdReason: `Round 2 live task: ${tests} (${report.overallScore}%), below the ${report.passPercentage}% pass mark.`,
+    },
+  });
+  await sendTrackedTemplate({
+    tenantId: tenant.id,
+    applicationId: app.id,
+    to: app.user.email,
+    template: "round2_rejected",
+    tenant,
+    vars: { jobTitle: app.job.title, score: String(report.overallScore), tests, passMark: String(report.passPercentage) },
+    path: `/${tenant.slug}/applications/${app.id}`,
+    dedupKey: `r2-reject-${app.id}`,
+  }).catch((err) => logger.warn({ err, applicationId: app.id }, "Round 2 result email failed"));
+  await internalEvent(app.id, "application_closed", { round: 2, score: report.overallScore, tests }, app.userId);
+  return { outcome: "REJECTED" as const, finalRound: null };
+}

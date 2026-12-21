@@ -2,113 +2,109 @@ import { useRef, useState } from "react";
 import { clsx } from "clsx";
 import { Button } from "@/components/ui/Button";
 
-export type ItRuntime = "node" | "typescript" | "python" | "java" | "cpp" | "react";
+export type CodeLanguage = "javascript" | "typescript" | "python" | "java";
 
-export interface SandboxFile {
-  filename: string;
-  language: string;
-  content: string;
+export interface CodingChallengeDto {
+  source: "ai" | "bank";
+  inputFormat: string;
+  outputFormat: string;
+  constraints: string[];
+  languages: CodeLanguage[];
+  defaultLanguage: CodeLanguage;
+  starterCode: Record<string, string>;
+  samples: Array<{ id: string; input: string; output: string }>;
+  totalTests: number;
+  hiddenTestCount: number;
+  passPercentage: number;
 }
 
-interface ItRunOutput {
-  runnerMode: string;
-  syntaxValid: boolean;
-  stdout: string;
-  stderr: string;
-  durationMs: number;
-  testResults: Array<{ id: string; title: string; passed: boolean; details: string }>;
+interface TestResult {
+  id: string;
+  title: string;
+  passed: boolean;
+  status: "PASSED" | "WRONG_ANSWER" | "RUNTIME_ERROR" | "TIME_LIMIT_EXCEEDED" | "COMPILE_ERROR";
+  timeMs: number;
+  input?: string;
+  expectedOutput?: string;
+  actualOutput?: string;
+  stderr?: string;
 }
 
-const COMPILERS: Array<{ id: ItRuntime; label: string; ext: string; lang: string; starter: string }> = [
-  {
-    id: "node",
-    label: "JavaScript",
-    ext: "solution.js",
-    lang: "javascript",
-    starter: `function solve(input) {\n  // Write your JavaScript solution here\n  return input;\n}\n\nmodule.exports = { solve };\n`,
-  },
-  {
-    id: "typescript",
-    label: "TypeScript",
-    ext: "solution.ts",
-    lang: "typescript",
-    starter: `export function solve<T>(input: T): T {\n  // Write your TypeScript solution here\n  return input;\n}\n`,
-  },
-  {
-    id: "python",
-    label: "Python",
-    ext: "solution.py",
-    lang: "python",
-    starter: `def solve(data):\n    # Write your Python solution here\n    return data\n\nif __name__ == "__main__":\n    print("Ready")\n`,
-  },
-  {
-    id: "java",
-    label: "Java",
-    ext: "Solution.java",
-    lang: "java",
-    starter: `public class Solution {\n    public static String solve(String input) {\n        // Write your Java solution here\n        return input;\n    }\n    public static void main(String[] args) {\n        System.out.println("Ready");\n    }\n}\n`,
-  },
-  {
-    id: "cpp",
-    label: "C++",
-    ext: "solution.cpp",
-    lang: "cpp",
-    starter: `#include <iostream>\n#include <string>\n\nstd::string solve(const std::string& input) {\n    // Write your C++ solution here\n    return input;\n}\n\nint main() {\n    std::cout << "Ready" << std::endl;\n    return 0;\n}\n`,
-  },
-  {
-    id: "react",
-    label: "React",
-    ext: "App.tsx",
-    lang: "tsx",
-    starter: `import { useState } from "react";\n\nexport default function App() {\n  const [count, setCount] = useState(0);\n  return <button onClick={() => setCount((c) => c + 1)}>Count: {count}</button>;\n}\n`,
-  },
-];
+type RunOutput =
+  | { mode: "samples"; compiled: boolean; compileOutput: string; results: TestResult[]; passed: number; total: number }
+  | { mode: "custom"; compiled: boolean; compileOutput: string; stdout: string; stderr: string; timeMs: number; timedOut: boolean; exitCode: number | null };
+
+export const LANGUAGE_LABEL: Record<CodeLanguage, string> = {
+  javascript: "JavaScript",
+  typescript: "TypeScript",
+  python: "Python 3",
+  java: "Java",
+};
+
+export const STATUS_LABEL: Record<TestResult["status"], string> = {
+  PASSED: "Passed",
+  WRONG_ANSWER: "Wrong answer",
+  RUNTIME_ERROR: "Runtime error",
+  TIME_LIMIT_EXCEEDED: "Time limit exceeded",
+  COMPILE_ERROR: "Compile error",
+};
 
 export function ItSandboxWorkspace({
   tenantSlug,
   appId,
-  initialRuntime = "node",
-  files,
-  onChangeFiles,
+  challenge,
+  language,
+  code,
+  onChangeLanguage,
+  onChangeCode,
+  onClipboardViolation,
 }: {
   tenantSlug: string;
   appId: string;
-  initialRuntime?: ItRuntime;
-  files: SandboxFile[];
-  onChangeFiles: (next: SandboxFile[]) => void;
+  challenge: CodingChallengeDto;
+  language: CodeLanguage;
+  code: string;
+  onChangeLanguage: (lang: CodeLanguage) => void;
+  onChangeCode: (code: string) => void;
+  onClipboardViolation: (kind: "copy" | "paste", detail: string) => void;
 }) {
-  const [runtime, setRuntime] = useState<ItRuntime>(initialRuntime);
-  const [activeIdx, setActiveIdx] = useState(0);
-  const [running, setRunning] = useState(false);
-  const [runOutput, setRunOutput] = useState<ItRunOutput | null>(null);
+  const [running, setRunning] = useState<"samples" | "custom" | null>(null);
+  const [output, setOutput] = useState<RunOutput | null>(null);
   const [runError, setRunError] = useState<string | null>(null);
-  const draftsByRuntimeRef = useRef<Partial<Record<ItRuntime, SandboxFile[]>>>({
-    [initialRuntime]: files,
-  });
+  const [customInput, setCustomInput] = useState(() => challenge.samples[0]?.input ?? "");
+  const [showCustom, setShowCustom] = useState(false);
+  const internalClipboard = useRef<string>("");
   const editorRef = useRef<HTMLTextAreaElement>(null);
 
-  const handleSelectRuntime = (nextRuntime: ItRuntime) => {
-    if (nextRuntime === runtime) return;
-    draftsByRuntimeRef.current[runtime] = files;
-    const saved = draftsByRuntimeRef.current[nextRuntime];
-    if (saved && saved.length > 0) {
-      onChangeFiles(saved);
-    } else {
-      const spec = COMPILERS.find((c) => c.id === nextRuntime) ?? COMPILERS[0]!;
-      onChangeFiles([{ filename: spec.ext, language: spec.lang, content: spec.starter }]);
-    }
-    setActiveIdx(0);
-    setRuntime(nextRuntime);
+  const lineCount = Math.max(18, code.split(/\r?\n/).length);
+
+  const run = async (mode: "samples" | "custom") => {
+    setRunning(mode);
     setRunError(null);
-    requestAnimationFrame(() => editorRef.current?.focus());
-  };
-
-  const activeFile = files[activeIdx] || files[0] || { filename: "src/index.ts", language: "typescript", content: "" };
-  const lineCount = Math.max(16, activeFile.content.split(/\r?\n/).length);
-
-  const updateActiveContent = (content: string) => {
-    const next = files.map((f, idx) => (idx === activeIdx ? { ...f, content } : f));
-    onChangeFiles(next);
+    try {
+      const res = await fetch(`/api/t/${tenantSlug}/workflow/applications/${appId}/round2/run-sandbox`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json", "x-verity-csrf": "1" },
+        body: JSON.stringify({ language, code, ...(mode === "custom" ? { customInput } : {}) }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const code = typeof data?.error === "object" ? data.error?.code : data?.error;
+        throw new Error(
+          code === "run_too_fast"
+            ? "Please wait a moment between runs."
+            : code === "code_required"
+              ? "Write some code first."
+              : code || `Run failed (HTTP ${res.status}).`,
+        );
+      }
+      setOutput(data as RunOutput);
+    } catch (err) {
+      setRunError(err instanceof Error ? err.message : "Run failed.");
+    } finally {
+      setRunning(null);
+    }
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
@@ -117,168 +113,160 @@ export function ItSandboxWorkspace({
       const el = e.currentTarget;
       const start = el.selectionStart;
       const end = el.selectionEnd;
-      const updated = activeFile.content.slice(0, start) + "  " + activeFile.content.slice(end);
-      updateActiveContent(updated);
+      onChangeCode(code.slice(0, start) + "    " + code.slice(end));
       requestAnimationFrame(() => {
-        el.selectionStart = el.selectionEnd = start + 2;
+        el.selectionStart = el.selectionEnd = start + 4;
       });
+    }
+    if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+      e.preventDefault();
+      void run("samples");
     }
   };
 
-  const handleRunTests = async () => {
-    setRunning(true);
-    setRunError(null);
-    try {
-      const res = await fetch(`/api/t/${tenantSlug}/workflow/applications/${appId}/round2/run-sandbox`, {
-        method: "POST",
-        credentials: "include",
-        headers: { "Content-Type": "application/json", "x-verity-csrf": "1" },
-        body: JSON.stringify({
-          domain: "IT",
-          runtime,
-          submissionFiles: files,
-        }),
-      });
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error(err.error || `Compiler returned HTTP ${res.status}`);
-      }
-      const data = await res.json();
-      setRunOutput({
-        runnerMode: data.runnerMode || "VM_SANDBOX",
-        syntaxValid: Boolean(data.syntaxValid),
-        stdout: String(data.stdout || ""),
-        stderr: String(data.stderr || ""),
-        durationMs: Number(data.durationMs || 0),
-        testResults: Array.isArray(data.testResults) ? data.testResults : [],
-      });
-    } catch (err: any) {
-      setRunError(err?.message || "Failed to execute code.");
-    } finally {
-      setRunning(false);
-    }
+  // Copy/paste is allowed only inside the editor; text from outside is blocked and reported.
+  const onCopy = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    const el = e.currentTarget;
+    internalClipboard.current = code.slice(el.selectionStart, el.selectionEnd);
+    e.stopPropagation();
   };
+  const onPaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    e.stopPropagation();
+    const text = e.clipboardData.getData("text");
+    if (text && text === internalClipboard.current) return;
+    e.preventDefault();
+    onClipboardViolation("paste", `Pasted ${text.length} characters from outside the code editor (blocked).`);
+  };
+
+  const sampleResults = output?.mode === "samples" ? output : null;
+  const custom = output?.mode === "custom" ? output : null;
 
   return (
     <div className="flex flex-col overflow-hidden rounded-2xl border border-line bg-white shadow-sm">
-      {/* Compiler Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line bg-slate-50 px-4 py-2.5">
-        <div className="flex items-center gap-1.5 overflow-x-auto">
-          {files.map((f, idx) => (
+        <div className="flex flex-wrap items-center gap-1 rounded-lg border border-line bg-white p-0.5">
+          {challenge.languages.map((l) => (
             <button
-              key={`${f.filename}-${idx}`}
+              key={l}
               type="button"
-              onClick={() => setActiveIdx(idx)}
+              onClick={() => onChangeLanguage(l)}
               className={clsx(
-                "rounded-lg px-3 py-1.5 font-mono text-xs transition-colors cursor-pointer shrink-0",
-                idx === activeIdx
-                  ? "bg-white text-ink font-semibold border border-line shadow-xs"
-                  : "text-ink-muted hover:text-ink",
+                "cursor-pointer rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
+                language === l ? "bg-[#1a77a7] text-white" : "text-ink-2 hover:text-ink",
               )}
             >
-              {f.filename}
+              {LANGUAGE_LABEL[l]}
             </button>
           ))}
         </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex flex-wrap items-center rounded-lg border border-line bg-white p-0.5">
-            {COMPILERS.map((c) => (
-              <button
-                key={c.id}
-                type="button"
-                onClick={() => handleSelectRuntime(c.id)}
-                className={clsx(
-                  "rounded-md px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer",
-                  runtime === c.id ? "bg-[#1a77a7] text-white" : "text-ink-2 hover:text-ink",
-                )}
-              >
-                {c.label}
-              </button>
-            ))}
-          </div>
-          <Button size="sm" loading={running} onClick={() => void handleRunTests()}>
-            ▶ Run
+        <div className="flex items-center gap-2">
+          <Button size="sm" variant="ghost" onClick={() => setShowCustom((v) => !v)}>
+            {showCustom ? "Hide custom input" : "Custom input"}
+          </Button>
+          <Button size="sm" loading={running === "samples"} disabled={running !== null} onClick={() => void run("samples")}>
+            ▶ Run sample tests
           </Button>
         </div>
       </div>
 
-      {/* Code Editor */}
       <div className="relative flex bg-[#0f172a] font-mono text-xs text-slate-100">
-        <div
-          aria-hidden
-          className="select-none border-r border-slate-800 bg-[#0b1120] px-3 py-3 text-right text-slate-500 leading-6"
-        >
+        <div aria-hidden className="select-none border-r border-slate-800 bg-[#0b1120] px-3 py-3 text-right leading-6 text-slate-500">
           {Array.from({ length: lineCount }).map((_, i) => (
             <div key={i}>{i + 1}</div>
           ))}
         </div>
         <textarea
           ref={editorRef}
-          value={activeFile.content}
-          onChange={(e) => updateActiveContent(e.target.value)}
+          value={code}
+          onChange={(e) => onChangeCode(e.target.value)}
           onKeyDown={handleKeyDown}
+          onCopy={onCopy}
+          onCut={onCopy}
+          onPaste={onPaste}
           spellCheck={false}
-          rows={Math.max(16, Math.min(24, lineCount + 1))}
+          autoCapitalize="off"
+          autoCorrect="off"
+          rows={Math.max(18, Math.min(30, lineCount + 1))}
           className="w-full resize-y bg-transparent p-3 font-mono text-xs leading-6 text-slate-100 focus:outline-none"
-          placeholder={`Write your ${runtime} solution...`}
+          aria-label={`${LANGUAGE_LABEL[language]} solution`}
         />
       </div>
 
-      {/* Console & Test Results */}
-      {(runOutput || runError) && (
-        <div className="border-t border-line bg-slate-50 p-4 text-xs space-y-3">
+      {showCustom && (
+        <div className="space-y-2 border-t border-line bg-white p-4">
           <div className="flex items-center justify-between">
-            <span className="font-bold text-ink">
-              Console {runOutput ? `· ${runOutput.durationMs}ms` : ""}
-            </span>
-            {runOutput && (
-              <span
-                className={clsx(
-                  "rounded-full px-2.5 py-0.5 text-[11px] font-semibold",
-                  runOutput.syntaxValid ? "bg-emerald-100 text-emerald-800" : "bg-rose-100 text-rose-800",
-                )}
-              >
-                {runOutput.syntaxValid ? "Compiled" : "Error"}
-              </span>
-            )}
+            <label htmlFor="custom-stdin" className="text-xs font-bold text-ink">
+              Custom stdin
+            </label>
+            <Button size="sm" variant="ghost" loading={running === "custom"} disabled={running !== null} onClick={() => void run("custom")}>
+              Run with this input
+            </Button>
           </div>
+          <textarea
+            id="custom-stdin"
+            value={customInput}
+            onChange={(e) => setCustomInput(e.target.value)}
+            rows={4}
+            spellCheck={false}
+            className="w-full rounded-lg border border-line-2 bg-slate-50 p-2 font-mono text-[11px] focus:border-brand focus:outline-none"
+          />
+        </div>
+      )}
 
-          {runError && (
-            <div className="rounded-lg border border-rose-200 bg-rose-50 p-2.5 text-rose-700 font-medium">
-              {runError}
+      {(output || runError) && (
+        <div className="space-y-3 border-t border-line bg-slate-50 p-4 text-xs">
+          {runError && <div className="rounded-lg border border-rose-200 bg-rose-50 p-2.5 font-medium text-rose-700">{runError}</div>}
+
+          {output && !output.compiled && (
+            <div>
+              <p className="mb-1 font-bold text-rose-700">Compilation failed</p>
+              <pre className="overflow-x-auto whitespace-pre-wrap rounded-lg bg-rose-950 p-3 font-mono text-[11px] text-rose-200">{output.compileOutput}</pre>
             </div>
           )}
 
-          {runOutput?.stdout && (
-            <pre className="rounded-lg bg-slate-900 p-3 font-mono text-[11px] text-emerald-300 overflow-x-auto whitespace-pre-wrap">
-              {runOutput.stdout}
-            </pre>
-          )}
-          {runOutput?.stderr && (
-            <pre className="rounded-lg bg-rose-950 p-3 font-mono text-[11px] text-rose-200 overflow-x-auto whitespace-pre-wrap">
-              {runOutput.stderr}
-            </pre>
+          {custom && custom.compiled && (
+            <div className="space-y-2">
+              <p className="font-bold text-ink">
+                Output · {custom.timeMs} ms{custom.timedOut ? " · time limit exceeded" : ""}
+                {custom.exitCode !== 0 && !custom.timedOut ? ` · exit code ${custom.exitCode}` : ""}
+              </p>
+              <pre className="min-h-[2rem] overflow-x-auto whitespace-pre-wrap rounded-lg bg-slate-900 p-3 font-mono text-[11px] text-emerald-300">{custom.stdout || " "}</pre>
+              {custom.stderr && <pre className="overflow-x-auto whitespace-pre-wrap rounded-lg bg-rose-950 p-3 font-mono text-[11px] text-rose-200">{custom.stderr}</pre>}
+            </div>
           )}
 
-          {runOutput && runOutput.testResults.length > 0 && (
-            <div className="grid gap-2 sm:grid-cols-3">
-              {runOutput.testResults.map((tr) => (
-                <div
-                  key={tr.id}
-                  className={clsx(
-                    "rounded-xl border p-2.5",
-                    tr.passed ? "border-emerald-200 bg-emerald-50/70" : "border-rose-200 bg-rose-50/70",
-                  )}
-                >
-                  <div className="flex items-center justify-between gap-2 font-semibold text-ink">
-                    <span className="truncate">{tr.title}</span>
-                    <span className={tr.passed ? "text-emerald-700" : "text-rose-700"}>
-                      {tr.passed ? "PASS" : "FAIL"}
+          {sampleResults && sampleResults.compiled && (
+            <div className="space-y-2">
+              <p className="font-bold text-ink">
+                Sample tests: {sampleResults.passed}/{sampleResults.total} passed
+                <span className="ml-2 font-medium text-ink-muted">
+                  · {challenge.hiddenTestCount} hidden tests run when you submit
+                </span>
+              </p>
+              {sampleResults.results.map((r) => (
+                <details key={r.id} open={!r.passed} className={clsx("rounded-xl border p-2.5", r.passed ? "border-emerald-200 bg-emerald-50/70" : "border-rose-200 bg-rose-50/70")}>
+                  <summary className="flex cursor-pointer items-center justify-between gap-2 font-semibold text-ink">
+                    <span>{r.title}</span>
+                    <span className={r.passed ? "text-emerald-700" : "text-rose-700"}>
+                      {STATUS_LABEL[r.status]} · {r.timeMs} ms
                     </span>
+                  </summary>
+                  <div className="mt-2 grid gap-2 sm:grid-cols-3">
+                    <div>
+                      <p className="mb-0.5 text-[10px] font-bold uppercase text-ink-muted">Input</p>
+                      <pre className="max-h-40 overflow-auto whitespace-pre-wrap rounded bg-white p-2 font-mono text-[11px]">{r.input}</pre>
+                    </div>
+                    <div>
+                      <p className="mb-0.5 text-[10px] font-bold uppercase text-ink-muted">Expected</p>
+                      <pre className="max-h-40 overflow-auto whitespace-pre-wrap rounded bg-white p-2 font-mono text-[11px]">{r.expectedOutput}</pre>
+                    </div>
+                    <div>
+                      <p className="mb-0.5 text-[10px] font-bold uppercase text-ink-muted">Your output</p>
+                      <pre className="max-h-40 overflow-auto whitespace-pre-wrap rounded bg-white p-2 font-mono text-[11px]">{r.actualOutput || " "}</pre>
+                    </div>
                   </div>
-                  <p className="mt-1 text-[11px] text-ink-2">{tr.details}</p>
-                </div>
+                  {r.stderr && <pre className="mt-2 overflow-x-auto whitespace-pre-wrap rounded bg-rose-950 p-2 font-mono text-[11px] text-rose-200">{r.stderr}</pre>}
+                </details>
               ))}
             </div>
           )}

@@ -22,9 +22,10 @@ import {
   writeJobScreeningPolicy,
 } from "../services/screeningAi.service.js";
 import { curateJobMcqBank, drawRandomizedCandidateMcqs, generateMcqBank100, getJobMcqBank } from "../services/mcqBank.service.js";
-import { ah, notFound } from "../utils/errors.js";
+import { ah, HttpError, notFound } from "../utils/errors.js";
 import { logger } from "../utils/logger.js";
-import { tenantOf } from "../utils/request.js";
+import { tenantOf, userOf } from "../utils/request.js";
+import { alertsForApplication, MAX_PROCTORING_ALERTS, recordAlert, sanitizeAlert } from "../services/proctoringAlerts.service.js";
 
 /** Jobs are addressed by the company's own reference (from its careers site) or by id. */
 
@@ -876,8 +877,8 @@ Respond ONLY with valid JSON in this exact structure:
               roomUrl: `https://meet.livekit.io/${roomSlug}-${Math.random()
                 .toString(36)
                 .slice(2, 7)}`,
-              interviewerName: "Tanuja HR & Engineering Manager",
-              interviewerEmail: "hr@brutallyhired.com",
+              interviewerName: "",
+              interviewerEmail: tenantOf(req).supportEmail ?? "",
               status: "READY",
             },
           },
@@ -1006,8 +1007,8 @@ Respond ONLY with valid JSON in this exact structure:
         roomUrl: `https://meet.livekit.io/${roomSlug}-${Math.random()
           .toString(36)
           .slice(2, 7)}`,
-        interviewerName: "Tanuja HR & Engineering Manager",
-        interviewerEmail: "hr@brutallyhired.com",
+        interviewerName: "",
+        interviewerEmail: tenantOf(req).supportEmail ?? "",
         status: "READY",
       },
     },
@@ -1163,148 +1164,35 @@ Respond ONLY with a valid JSON object matching this schema:
 // PROCTORING TELEMETRY MANAGEMENT
 // ============================================================================
 
-// In-memory cache for live candidate proctoring violations and hardware reports.
-const PROCTORING_VIOLATION_CACHE: Record<
-  string,
-  {
-    candidateId: string;
-    violationCount: number;
-    isDisqualified: boolean;
-    reports: any[];
-    hardwareSnapshot: any;
-    lastUpdated: string;
-  }
-> = {};
-
+/**
+ * POST /proctoring/telemetry — the signed-in candidate reports one alert for their own live assessment.
+ * Body: { applicationId, attemptId?, eventType, description, severity, source }
+ */
 export const recordProctoringTelemetry = ah(async (req, res) => {
-  const {
-    candidateId,
-    eventType,
-    description,
-    severity,
-    evidenceData,
-    violationCount: rawCount,
-    hardwareSnapshot,
-    candidateEmail,
-    candidateName,
-    jobTitle,
-  } = req.body;
-
-  const cId = candidateId || "cmwssnj7e0003vnvsanhlfhqg";
-
-  if (!PROCTORING_VIOLATION_CACHE[cId]) {
-    PROCTORING_VIOLATION_CACHE[cId] = {
-      candidateId: cId,
-      violationCount: 0,
-      isDisqualified: false,
-      reports: [],
-      hardwareSnapshot: hardwareSnapshot || null,
-      lastUpdated: new Date().toISOString(),
-    };
-  }
-
-  const state = PROCTORING_VIOLATION_CACHE[cId]!;
-
-  if (hardwareSnapshot) {
-    state.hardwareSnapshot = hardwareSnapshot;
-  }
-
-  if (eventType) {
-    state.violationCount += 1;
-
-    const report = {
-      reportId: `rep-${state.violationCount}-${Date.now()}`,
-      incidentNumber: state.violationCount,
-      eventType,
-      description: description || `Proctoring flag: ${eventType}`,
-      timestamp: new Date().toLocaleTimeString([], {
-        hour: "2-digit",
-        minute: "2-digit",
-        second: "2-digit",
-      }),
-      severity:
-        severity || (state.violationCount >= 5 ? "CRITICAL" : "HIGH"),
-      evidenceData: evidenceData || {},
-    };
-
-    state.reports.push(report);
-  } else if (typeof rawCount === "number") {
-    state.violationCount = rawCount;
-  }
-
-  state.lastUpdated = new Date().toISOString();
-
-  // Enforce the five-report disqualification rule.
-  if (state.violationCount >= 5 && !state.isDisqualified) {
-    state.isDisqualified = true;
-
-    // Disqualify the candidate application in the database.
-    try {
-      await prisma.application.updateMany({
-        where: {
-          id: cId,
-        },
-        data: {
-          stage: "REJECTED" as any,
-        },
-      });
-    } catch {
-      // Preserve telemetry response even if the database update fails.
-    }
-
-    // Send proctoring disqualification notice email.
-    const emailTo = candidateEmail || "netopsysai@gmail.com";
-    const nameTo = candidateName || "praveen Nobi";
-
-    try {
-      const currentTenant = tenantOf(req);
-
-      await sendTemplate({
-        to: emailTo,
-        template: "offer_rejected" as TemplateKey,
-        tenant: currentTenant,
-        vars: {
-          candidateName: nameTo,
-          jobTitle: jobTitle || "Ai Ml",
-        },
-        path: `/${currentTenant.slug}/applications/${cId}`,
-        subject:
-          "Examination Integrity Disqualification Notice — Talentra AI",
-        heading: "Assessment Terminated: Integrity Policy Violation",
-        body: `Dear ${nameTo}, your proctored assessment examination has been terminated because 5 critical integrity and hardware proctoring violations were recorded by BrutalAssessAI™ (including unauthorized window changes, port connections, or secondary display events). In accordance with enterprise examination security protocols, your application has been automatically disqualified.`,
-      });
-    } catch (e) {
-      logger.warn({ e }, "Disqualification email sending note");
-    }
-  }
-
-  return res.json({
-    ok: true,
-    isDisqualified: state.isDisqualified,
-    violationCount: state.violationCount,
-    maxAllowed: 5,
-    reports: state.reports,
-    hardwareSnapshot: state.hardwareSnapshot,
+  const tenant = tenantOf(req);
+  const user = userOf(req);
+  const applicationId = String(req.body?.applicationId ?? "");
+  const app = await prisma.application.findFirst({
+    where: { id: applicationId, tenantId: tenant.id, userId: user.id },
+    select: { id: true },
   });
+  if (!app) throw notFound("application");
+  const alert = sanitizeAlert(req.body);
+  if (!alert) throw new HttpError(422, "invalid_alert");
+  const attemptId = typeof req.body?.attemptId === "string" ? req.body.attemptId : undefined;
+  const result = await recordAlert({ applicationId: app.id, attemptId, alert });
+  res.json({ ok: true, maxAllowed: MAX_PROCTORING_ALERTS, ...result });
 });
 
+/** GET /proctoring/telemetry/:applicationId — staff review of all alerts for one application. */
 export const getProctoringTelemetry = ah(async (req, res) => {
-  const cId =
-    req.params.candidateId || "cmwssnj7e0003vnvsanhlfhqg";
-
-  const state = PROCTORING_VIOLATION_CACHE[cId] || {
-    candidateId: cId,
-    violationCount: 0,
-    isDisqualified: false,
-    reports: [],
-    hardwareSnapshot: null,
-    lastUpdated: new Date().toISOString(),
-  };
-
-  return res.json({
-    ok: true,
-    data: state,
+  const tenant = tenantOf(req);
+  const app = await prisma.application.findFirst({
+    where: { id: String(req.params.applicationId ?? ""), tenantId: tenant.id },
+    select: { id: true },
   });
+  if (!app) throw notFound("application");
+  res.json({ ok: true, maxAllowed: MAX_PROCTORING_ALERTS, data: await alertsForApplication(app.id) });
 });
 
 type YoloDetection = { label: string; confidence: number; bbox?: number[] };
@@ -1405,12 +1293,6 @@ export const detectProctoringObjects = ah(async (req, res) => {
   return res.json({ ok: false, fallback: true, detections: [], error: "No remote object detector available" });
 });
 
-export function clearProctoringCache(ids: string[]): void {
-  for (const id of ids) {
-    if (id) delete PROCTORING_VIOLATION_CACHE[id];
-  }
-}
-
 export async function purgeCandidateFromSharedState(
   tenantSlug: string,
   target: { appIds: string[]; candidateId?: string; email?: string | null },
@@ -1487,6 +1369,27 @@ function getCandidateSlotsFilePaths(tenantSlug: string): string[] {
   ];
 }
 
+/**
+ * Candidates only see open slots and their own bookings; other candidates' names and emails
+ * are stripped. Staff see everything.
+ */
+async function scopeSlotsForViewer(req: Parameters<RequestHandler>[0], slots: any[]): Promise<any[]> {
+  const tenant = tenantOf(req);
+  const user = userOf(req);
+  const staffRow = await prisma.admin.findUnique({ where: { userId_tenantId: { userId: user.id, tenantId: tenant.id } } });
+  if (staffRow?.isActive) return slots;
+  const ownAppIds = new Set(
+    (await prisma.application.findMany({ where: { tenantId: tenant.id, userId: user.id }, select: { id: true } })).map((a) => a.id),
+  );
+  return slots
+    .filter((s) => s.status === "AVAILABLE" || ownAppIds.has(String(s.bookedCandidateId ?? "")))
+    .map((s) =>
+      ownAppIds.has(String(s.bookedCandidateId ?? ""))
+        ? s
+        : { ...s, bookedCandidateId: undefined, bookedCandidateName: undefined, bookedCandidateEmail: undefined },
+    );
+}
+
 export const getInterviewSlots = ah(async (req, res) => {
   const tenant = tenantOf(req);
   const possiblePaths = getCandidateSlotsFilePaths(tenant.slug);
@@ -1520,50 +1423,6 @@ export const getInterviewSlots = ah(async (req, res) => {
       return slotDt.getTime() > now.getTime() - 15 * 60 * 1000;
     });
 
-    // Check if we need to supplement with upcoming slots
-    const availableFutureCount = validSlots.filter(
-      (s: any) => s.status === "AVAILABLE" && s.roundNumber === 1
-    ).length;
-
-    if (availableFutureCount < 5) {
-      const times = [
-        { start: "10:00", end: "11:00" },
-        { start: "11:30", end: "12:30" },
-        { start: "14:00", end: "15:00" },
-        { start: "15:30", end: "16:30" },
-        { start: "17:00", end: "18:00" },
-      ];
-      for (let dOffset = 0; dOffset < 4; dOffset++) {
-        const d = new Date(now);
-        d.setDate(now.getDate() + dOffset);
-        const dateStr = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-        for (const t of times) {
-          const [hh, mm] = t.start.split(":").map(Number);
-          const slotDt = new Date(d.getFullYear(), d.getMonth(), d.getDate(), hh, mm, 0, 0);
-          if (slotDt.getTime() <= now.getTime() + 15 * 60_000) continue;
-          const slotId = `slot-r1-${tenant.slug}-${dateStr}-${t.start.replace(":", "")}`;
-          if (!validSlots.some((s: any) => s.id === slotId || (s.date === dateStr && s.startTime === t.start && s.roundNumber === 1))) {
-            validSlots.push({
-              id: slotId,
-              jobId: "default",
-              jobTitle: "Software Developer",
-              roundNumber: 1,
-              roundName: "Round 1 (Proctored Technical Assessment)",
-              date: dateStr,
-              startTime: t.start,
-              endTime: t.end,
-              durationMinutes: 60,
-              interviewerName: "Tanuja HR (Talent Acquisition Lead)",
-              interviewerEmail: "hr@brutallyhired.com",
-              mode: "PROCTORED_ASSESSMENT",
-              status: "AVAILABLE",
-              createdAt: now.toISOString(),
-            });
-          }
-        }
-      }
-    }
-
     // Sort strictly chronologically: ascending date, then ascending start time
     validSlots.sort((a: any, b: any) => {
       const aIso = `${a.date || "1970-01-01"}T${a.startTime || "00:00"}:00`;
@@ -1580,7 +1439,7 @@ export const getInterviewSlots = ah(async (req, res) => {
 
     return res.json({
       ok: true,
-      slots: validSlots,
+      slots: await scopeSlotsForViewer(req, validSlots),
       source: "database_storage",
     });
   }
@@ -1608,7 +1467,7 @@ export const getInterviewSlots = ah(async (req, res) => {
     });
 
     const slots = rounds.flatMap((r) => {
-      const interviewer = r.panelists[0]?.name || "Tanuja HR";
+      const interviewer = r.panelists[0]?.name ?? "";
       const candidateName =
         r.application.user.displayName ||
         r.application.user.email;
@@ -1652,7 +1511,7 @@ export const getInterviewSlots = ah(async (req, res) => {
           endTime: endTimeStr,
           durationMinutes: r.durationMinutes || 60,
           interviewerName: interviewer,
-          interviewerEmail: "hr@brutallyhired.com",
+          interviewerEmail: tenant.supportEmail ?? "",
           mode: "LIVEKIT_VIDEO",
           status:
             r.status === "COMPLETED"
@@ -1671,7 +1530,7 @@ export const getInterviewSlots = ah(async (req, res) => {
 
     return res.json({
       ok: true,
-      slots,
+      slots: await scopeSlotsForViewer(req, slots),
       source: "prisma_rounds",
     });
   } catch (err) {
@@ -1813,7 +1672,7 @@ export const saveInterviewSlots = ah(async (req, res) => {
                 panelists: {
                   create: [
                     {
-                      name: slot.interviewerName || "Tanuja HR",
+                      name: slot.interviewerName || "Interviewer",
                       title: "Interviewer Host",
                     },
                   ],
@@ -2269,6 +2128,14 @@ export const createInterviewRoomToken = ah(async (req, res) => {
     ttlSeconds?: number;
   };
 
+  // Only active staff may join as host/moderator.
+  if (isHost) {
+    const staffRow = await prisma.admin.findUnique({
+      where: { userId_tenantId: { userId: userOf(req).id, tenantId: tenant.id } },
+    });
+    if (!staffRow?.isActive) throw new HttpError(403, "forbidden");
+  }
+
   const sanitizedRoom = (rawRoomName || `bh-${tenant.slug}-interview`)
     .replace(/[^a-zA-Z0-9_-]/g, "-")
     .slice(0, 64);
@@ -2413,101 +2280,87 @@ function getAdminStateFilePath(tenantSlug: string): string {
   return path.join(env.STORAGE_DIR || "./storage", `admin_state_${safe}.json`);
 }
 
+/**
+ * GET /admin-state — staff UI preferences stored per tenant, with jobs and applications always
+ * rebuilt from PostgreSQL. UI-only annotations saved by the dashboard are merged onto real rows;
+ * rows that no longer exist in the database are dropped.
+ */
 export const getSharedAdminState = ah(async (req, res) => {
-  const slug = String(req.params.slug || "demo");
-  const filePath = getAdminStateFilePath(slug);
+  const tenant = tenantOf(req);
+  const filePath = getAdminStateFilePath(tenant.slug);
   let data: Record<string, unknown> = {};
   try {
-    const raw = await fs.readFile(filePath, "utf8");
-    data = (JSON.parse(raw) || {}) as Record<string, unknown>;
+    data = (JSON.parse(await fs.readFile(filePath, "utf8")) || {}) as Record<string, unknown>;
   } catch {
-    // file may not exist yet
+    // no saved UI state yet
   }
 
-  const hasApps = Array.isArray(data.bh_admin_applications) && data.bh_admin_applications.length > 0;
-  const hasJobs = Array.isArray(data.bh_admin_jobs) && data.bh_admin_jobs.length > 0;
+  const byId = (list: unknown) =>
+    new Map((Array.isArray(list) ? list : []).filter((x: any) => x && x.id).map((x: any) => [String(x.id), x]));
+  const savedJobs = byId(data.bh_admin_jobs);
+  const savedApps = byId(data.bh_admin_applications);
 
-  if (!hasApps || !hasJobs) {
-    try {
-      const tenant =
-        (await prisma.tenant.findFirst({ where: { slug } })) ??
-        (await prisma.tenant.findFirst());
-      if (tenant) {
-        if (!hasJobs) {
-          const dbJobs = await prisma.job.findMany({
-            where: { tenantId: tenant.id },
-            include: { _count: { select: { applications: true } } },
-            orderBy: { createdAt: "desc" },
-          });
-          if (dbJobs.length > 0) {
-            data.bh_admin_jobs = dbJobs.map((j) => ({
-              id: j.id,
-              externalRef: j.externalRef,
-              title: j.title,
-              department: j.department || "Engineering",
-              location: j.location,
-              experience: j.experienceText || "",
-              keywords: "",
-              workplaceType: j.workplaceType || "HYBRID",
-              status: j.status,
-              description: j.summary,
-              applicantCount: j._count.applications,
-              jdVersion: j.version,
-            }));
-          }
-        }
-        if (!hasApps) {
-          const dbApps = await prisma.application.findMany({
-            where: { tenantId: tenant.id },
-            include: {
-              user: { include: { candidates: { where: { tenantId: tenant.id }, take: 1 } } },
-              job: true,
-              scores: { orderBy: { createdAt: "desc" }, take: 1 },
-            },
-            orderBy: { createdAt: "desc" },
-          });
-          if (dbApps.length > 0) {
-            data.bh_admin_applications = dbApps.map((a) => {
-              const prof = a.user.candidates[0];
-              const sr = (a.screeningResult || {}) as Record<string, unknown>;
-              const scoreVal = a.scores[0]?.total ?? (typeof sr.score === "number" ? sr.score : 80);
-              return {
-                id: a.id,
-                reference: a.reference,
-                candidateName:
-                  a.user.displayName ||
-                  [prof?.firstName, prof?.lastName].filter(Boolean).join(" ") ||
-                  a.user.email,
-                email: a.user.email,
-                phone: prof?.phone || "",
-                city: prof?.city || "Singapore",
-                jobId: a.jobId,
-                jobTitle: a.job.title,
-                department: a.job.department || "Engineering",
-                stage: a.stage,
-                score: Math.round(Number(scoreVal) || 0),
-                resumeAiSuitable: sr.suitable !== false,
-                resumeAiSummary: typeof sr.summary === "string" ? sr.summary : "",
-                resumeMatchedSkills: Array.isArray(sr.matchedSkills) ? sr.matchedSkills : [],
-                resumeMissingSkills: Array.isArray(sr.missingSkills) ? sr.missingSkills : [],
-                submittedAt: (a.submittedAt || a.createdAt).toISOString(),
-                notes: typeof sr.summary === "string" ? sr.summary : "",
-              };
-            });
-          }
-        }
-      }
-    } catch (e) {
-      logger.warn({ e }, "Failed hydrating admin state from PostgreSQL");
-    }
-  }
+  const [dbJobs, dbApps] = await Promise.all([
+    prisma.job.findMany({
+      where: { tenantId: tenant.id },
+      include: { _count: { select: { applications: true } } },
+      orderBy: { createdAt: "desc" },
+    }),
+    prisma.application.findMany({
+      where: { tenantId: tenant.id, stage: { not: "DRAFT" } },
+      include: {
+        user: { include: { candidates: { where: { tenantId: tenant.id }, take: 1 } } },
+        job: true,
+        scores: { orderBy: { createdAt: "desc" }, take: 1 },
+      },
+      orderBy: { createdAt: "desc" },
+    }),
+  ]);
+
+  data.bh_admin_jobs = dbJobs.map((j) => ({
+    ...(savedJobs.get(j.id) ?? {}),
+    id: j.id,
+    externalRef: j.externalRef,
+    title: j.title,
+    department: j.department ?? "",
+    location: j.location,
+    experience: j.experienceText ?? "",
+    workplaceType: j.workplaceType,
+    status: j.status,
+    description: j.summary,
+    applicantCount: j._count.applications,
+    jdVersion: j.version,
+  }));
+
+  data.bh_admin_applications = dbApps.map((a) => {
+    const prof = a.user.candidates[0];
+    const sr = (a.screeningResult || {}) as Record<string, unknown>;
+    const score = a.scores[0]?.total ?? (typeof sr.score === "number" ? sr.score : null);
+    return {
+      ...(savedApps.get(a.id) ?? {}),
+      id: a.id,
+      reference: a.reference,
+      candidateName: a.user.displayName || [prof?.firstName, prof?.lastName].filter(Boolean).join(" ") || a.user.email,
+      email: a.user.email,
+      phone: prof?.phone ?? "",
+      city: prof?.city ?? "",
+      jobId: a.jobId,
+      jobTitle: a.job.title,
+      department: a.job.department ?? "",
+      stage: a.stage,
+      holdReason: a.holdReason,
+      score: score === null ? null : Math.round(Number(score) || 0),
+      screeningDecision: typeof sr.decision === "string" ? sr.decision : null,
+      screeningReason: typeof sr.reason === "string" ? sr.reason : "",
+      submittedAt: (a.submittedAt || a.createdAt).toISOString(),
+    };
+  });
 
   return res.json({ ok: true, data });
 });
 
 export const saveSharedAdminState = ah(async (req, res) => {
-  const slug = String(req.params.slug || "demo");
-  const filePath = getAdminStateFilePath(slug);
+  const filePath = getAdminStateFilePath(tenantOf(req).slug);
   const patch = (req.body || {}) as Record<string, unknown>;
   let current: Record<string, unknown> = {};
   try {

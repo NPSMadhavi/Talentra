@@ -8,8 +8,6 @@ import { useProctoringLab } from "@/hooks/useProctoringLab";
 import { useClientVisionProctor } from "@/hooks/useClientVisionProctor";
 import { shouldAcceptViolation } from "@/lib/proctoringRules";
 import { GazeCalibrationModal } from "@/components/proctoring/ProctoringLabPanel";
-import { sendEmailNotification } from "@/lib/emailService";
-import { pushSharedAdminState } from "@/lib/sharedStateSync";
 import type { AttemptDto } from "@verity/shared";
 import { clsx } from "clsx";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -23,7 +21,17 @@ export interface ProctoringViolationReport {
   description: string;
   timestamp: string;
   severity: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
-  source: "PORT_MONITOR" | "BROWSER_FOCUS" | "VISION_AI" | "DISPLAY_GUARD";
+  source: string;
+}
+
+/** Shape returned by POST /proctoring/telemetry. */
+interface ServerAlertResult {
+  ok: boolean;
+  recorded: boolean;
+  maxAllowed: number;
+  alertCount: number;
+  terminated: boolean;
+  alerts: Array<{ incidentNumber: number; eventType: string; description: string; severity: ProctoringViolationReport["severity"]; source: string; at: string }>;
 }
 
 export interface QuestionReviewItem {
@@ -57,15 +65,18 @@ export interface Round1SubmissionResult {
   disqualified?: boolean;
 }
 
-/** The timed, proctored question runner with live 5-violation auto-rejection rule. */
+const MAX_ALERTS = 5;
+
+/**
+ * The timed, proctored question runner. Every alert (tab switch, camera/mic/screen off, person or
+ * object detection, ports) is recorded on the server; after MAX_ALERTS the server stops the
+ * assessment and sends it to HR review.
+ */
 export function AssessmentRunner({
   attempt,
   onDone,
   proctor,
-  candidateId = "cmwssnj7e0003vnvsanhlfhqg",
-  candidateName = "praveen Nobi",
-  candidateEmail = "netopsysai@gmail.com",
-  jobTitle = "Ai Ml",
+  applicationId,
   portMonitorOnline = false,
   labSessionId = null,
   labCalibrated = false,
@@ -73,10 +84,7 @@ export function AssessmentRunner({
   attempt: AttemptDto;
   onDone: (result?: Round1SubmissionResult) => void;
   proctor: ReturnType<typeof useProctoring>;
-  candidateId?: string;
-  candidateName?: string;
-  candidateEmail?: string;
-  jobTitle?: string;
+  applicationId: string;
   portMonitorOnline?: boolean;
   labSessionId?: string | null;
   labCalibrated?: boolean;
@@ -111,17 +119,8 @@ export function AssessmentRunner({
   const finished = useRef(false);
 
   // Proctoring Telemetry State
-  const [violationReports, setViolationReports] = useState<ProctoringViolationReport[]>(() => {
-    try {
-      const saved = localStorage.getItem(`bh_proctoring_reports_${candidateId}`);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed)) return parsed;
-      }
-    } catch { }
-    return [];
-  });
-  const [isDisqualified, setIsDisqualified] = useState(() => violationReports.length >= 5);
+  const [violationReports, setViolationReports] = useState<ProctoringViolationReport[]>([]);
+  const [isDisqualified, setIsDisqualified] = useState(false);
   const [hardwareState, setHardwareState] = useState<{
     power: string;
     usbCount: number;
@@ -199,110 +198,63 @@ export function AssessmentRunner({
         severity = "CRITICAL";
       }
 
-      setViolationReports((prev) => {
-        if (prev.length >= 5) return prev;
-        const newIncidentNum = prev.length + 1;
-        showWarningToast(
-          `Proctoring Alert ${newIncidentNum}/5 (${eventType.replaceAll("_", " ")})`,
-          description,
-          newIncidentNum >= 5 ? "CRITICAL" : severity,
-        );
-        const newReport: ProctoringViolationReport = {
-          id: `rep-${newIncidentNum}-${Date.now()}`,
-          incidentNumber: newIncidentNum,
-          eventType,
-          description,
-          timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }),
-          severity: newIncidentNum >= 5 ? "CRITICAL" : severity,
-          source,
-        };
-
-        const updated = [...prev, newReport];
-        localStorage.setItem(`bh_proctoring_reports_${candidateId}`, JSON.stringify(updated));
-
-        // Sync with interviewer's assessment queue session in localStorage
-        try {
-          const raw = localStorage.getItem("bh_assessment_sessions");
-          let sessions: any[] = raw ? JSON.parse(raw) : [];
-          let target = sessions.find((s) => s.candidateId === candidateId || s.candidateName === candidateName);
-          const auditEvent = {
-            time: newReport.timestamp,
-            event: `[Talentra Assess AI Alert #${newIncidentNum}] ${description} (${source})`,
-            tone: (newIncidentNum >= 5 ? "danger" : "warn") as any,
-          };
-          if (target) {
-            target.auditTrail = [...(target.auditTrail || []), auditEvent];
-            target.riskScore = Math.min(100, (target.riskScore || 10) + 18);
-            target.riskLevel = newIncidentNum >= 3 ? "HIGH" : "LOW";
-            if (newIncidentNum >= 5) {
-              target.status = "FLAGGED_REVIEW";
-              target.adjudication = "FAIL";
-            }
-          } else {
-            sessions.unshift({
-              id: `assess-${Date.now()}`,
-              candidateId,
-              candidateName,
-              jobTitle,
-              assessmentTitle: "Technical Assessment (Proctored)",
-              mode: "HIGHER_ASSURANCE",
-              invitedAt: "Just now",
-              expiresIn: "48 hours remaining",
-              systemTest: { consent: true, webcam: true, screenShare: true, audio: true, networkLatency: "24ms" },
-              durationMins: 45,
-              autosaveCheckpoints: 1,
-              status: newIncidentNum >= 5 ? "FLAGGED_REVIEW" : "IN_PROGRESS",
-              adjudication: newIncidentNum >= 5 ? "FAIL" : undefined,
-              aiSignals: {
-                faceVisibilityPct: Math.max(50, 95 - newIncidentNum * 9),
-                extraPersonsCount: 0,
-                phoneDetected: false,
-                monitorCount: 1,
-                focusLossCount: newIncidentNum,
-                interruptionsCount: newIncidentNum,
-              },
-              riskScore: Math.min(100, newIncidentNum * 20),
-              riskLevel: newIncidentNum >= 3 ? "HIGH" : "LOW",
-              auditTrail: [auditEvent],
-            });
-          }
-          localStorage.setItem("bh_assessment_sessions", JSON.stringify(sessions));
-        } catch (e) {
-          console.warn("Session sync note:", e);
-        }
-
-        // Post telemetry to backend
-        void fetch(`/api/t/${tenant.slug}/proctoring/telemetry`, {
+      // Persist on the server; it owns the count and the stop rule.
+      try {
+        const res = await fetch(`/api/t/${tenant.slug}/proctoring/telemetry`, {
           method: "POST",
+          credentials: "include",
           headers: { "Content-Type": "application/json", "x-verity-csrf": "1" },
-          body: JSON.stringify({
-            candidateId,
-            candidateName,
-            candidateEmail,
-            jobTitle,
+          body: JSON.stringify({ applicationId, attemptId: attempt.id, eventType, description, severity, source }),
+        });
+        const data = (await res.json().catch(() => null)) as ServerAlertResult | null;
+        if (res.ok && data?.ok) {
+          setViolationReports(
+            data.alerts.map((a) => ({
+              id: `alert-${a.incidentNumber}`,
+              incidentNumber: a.incidentNumber,
+              eventType: a.eventType,
+              description: a.description,
+              timestamp: new Date(a.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }),
+              severity: a.severity,
+              source: a.source,
+            })),
+          );
+          if (data.recorded !== false) {
+            showWarningToast(
+              `Proctoring Alert ${data.alertCount}/${data.maxAllowed} (${eventType.replaceAll("_", " ")})`,
+              description,
+              data.terminated ? "CRITICAL" : severity,
+            );
+          }
+          if (data.terminated) setIsDisqualified(true);
+          return;
+        }
+      } catch {
+        // fall through to local display; the next successful call resyncs the server count
+      }
+      setViolationReports((prev) => {
+        if (prev.length >= MAX_ALERTS) return prev;
+        const n = prev.length + 1;
+        showWarningToast(`Proctoring Alert ${n}/${MAX_ALERTS} (${eventType.replaceAll("_", " ")})`, description, severity);
+        return [
+          ...prev,
+          {
+            id: `local-${n}-${Date.now()}`,
+            incidentNumber: n,
             eventType,
             description,
-            severity: newIncidentNum >= 5 ? "CRITICAL" : severity,
-            violationCount: newIncidentNum,
-            hardwareSnapshot: hardwareState,
-            evidenceData: { incidentNumber: newIncidentNum, source, timestamp: newReport.timestamp },
-          }),
-        }).catch(() => undefined);
-
-        // Terminate exam on 5th major proctoring alert
-        if (newIncidentNum >= 5) {
-          setIsDisqualified(true);
-        }
-
-        return updated;
+            timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }),
+            severity,
+            source,
+          },
+        ];
       });
     },
-    [candidateEmail, candidateId, candidateName, hardwareState, jobTitle, tenant.slug]
+    [applicationId, attempt.id, showWarningToast, tenant.slug]
   );
 
   const proctoringLab = useProctoringLab({
     roundLabel: "Round 1 (MCQ)",
-    candidateName,
     initialSessionId: labSessionId,
     initialCalibrated: labCalibrated,
   });
@@ -361,45 +313,40 @@ export function AssessmentRunner({
     return () => window.clearInterval(timer);
   }, [isDisqualified, proctor.camera, clientVision.ready, clientVision.faceCount, recordViolation]);
 
+  // Server stopped the assessment: release camera/screen and lock the runner.
   useEffect(() => {
-    if (isDisqualified || violationReports.length >= 5) {
-      finished.current = true;
-      const holdReasonMsg = `Assessment automatically placed ON HOLD after 5 proctoring alerts: ${violationReports.map((v) => v.description).join(" | ")}`;
-      try {
-        localStorage.setItem(`bh_assessment_disqualified_${candidateId}`, "1");
-        const rawApps = localStorage.getItem("bh_admin_applications");
-        if (rawApps) {
-          const apps = JSON.parse(rawApps);
-          if (Array.isArray(apps)) {
-            const updated = apps.map((a: any) =>
-              a.id === candidateId
-                ? {
-                    ...a,
-                    stage: "ON_HOLD",
-                    holdReason: holdReasonMsg,
-                    proctoringReports: violationReports,
-                    assessmentTerminated: true,
-                  }
-                : a
-            );
-            localStorage.setItem("bh_admin_applications", JSON.stringify(updated));
-            void pushSharedAdminState(tenant.slug, { bh_admin_applications: updated });
-          }
-        }
-      } catch { }
-      void proctoringLab.stop();
-      void proctor.stop();
-      void fetch(`/api/t/${tenant.slug}/workflow/applications/${candidateId}/round1/hold`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "x-verity-csrf": "1" },
-        credentials: "include",
-        body: JSON.stringify({
-          holdReason: holdReasonMsg,
-          proctoringReports: violationReports,
-        }),
-      }).catch(() => undefined);
+    if (!isDisqualified) return;
+    finished.current = true;
+    void proctoringLab.stop();
+    void proctor.stop();
+  }, [isDisqualified]);
+
+  // Camera, microphone and screen-share health: turning any of them off is an alert.
+  useEffect(() => {
+    if (isDisqualified) return;
+    const offs: Array<() => void> = [];
+    const watch = (track: MediaStreamTrack | undefined, eventType: string, label: string) => {
+      if (!track) return;
+      const onEnded = () =>
+        void recordViolation(eventType, `${label} was turned off or disconnected during the assessment.`, "CRITICAL", "DEVICE_MONITOR");
+      const onMute = () =>
+        void recordViolation(eventType, `${label} stopped sending data (muted, covered or blocked).`, "HIGH", "DEVICE_MONITOR");
+      track.addEventListener("ended", onEnded);
+      track.addEventListener("mute", onMute);
+      offs.push(() => {
+        track.removeEventListener("ended", onEnded);
+        track.removeEventListener("mute", onMute);
+      });
+    };
+    const cam = proctor.camera;
+    watch(cam?.getVideoTracks()[0], "camera_disconnected", "Camera");
+    watch(cam?.getAudioTracks()[0], "microphone_disconnected", "Microphone");
+    watch(proctor.screen?.getVideoTracks()[0], "screen_capture_stopped", "Screen sharing");
+    if (cam && cam.getAudioTracks().length === 0) {
+      void recordViolation("microphone_disconnected", "No microphone is active for this assessment.", "HIGH", "DEVICE_MONITOR");
     }
-  }, [isDisqualified, violationReports, candidateId, tenant.slug]);
+    return () => offs.forEach((off) => off());
+  }, [isDisqualified, proctor.camera, proctor.screen, recordViolation]);
 
   // Poll Python Port Monitor on Port 4899
   const lastHwAlertAtRef = useRef<number>(0);
@@ -522,11 +469,28 @@ export function AssessmentRunner({
       }
     };
 
+    const handleFullscreen = () => {
+      if (!document.fullscreenElement && !finished.current && !isDisqualified) {
+        void recordViolation("fullscreen_exit", "Candidate exited full-screen mode during the assessment.", "HIGH", "BROWSER_FOCUS");
+      }
+    };
+    const handleClipboard = (e: ClipboardEvent) => {
+      if (finished.current || isDisqualified) return;
+      e.preventDefault();
+      void recordViolation(e.type, `Clipboard ${e.type} was attempted during the assessment.`, "MEDIUM", "BROWSER_FOCUS");
+    };
+
     window.addEventListener("blur", handleBlur);
     document.addEventListener("visibilitychange", handleVisibility);
+    document.addEventListener("fullscreenchange", handleFullscreen);
+    document.addEventListener("copy", handleClipboard);
+    document.addEventListener("paste", handleClipboard);
     return () => {
       window.removeEventListener("blur", handleBlur);
       document.removeEventListener("visibilitychange", handleVisibility);
+      document.removeEventListener("fullscreenchange", handleFullscreen);
+      document.removeEventListener("copy", handleClipboard);
+      document.removeEventListener("paste", handleClipboard);
     };
   }, [isDisqualified, recordViolation]);
 
@@ -547,16 +511,11 @@ export function AssessmentRunner({
 
     try {
       await flushAnswers();
-      const res = await fetch(`/api/t/${tenant.slug}/workflow/applications/${candidateId}/round1/submit`, {
+      const res = await fetch(`/api/t/${tenant.slug}/workflow/applications/${applicationId}/round1/submit`, {
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json", "x-verity-csrf": "1" },
-        body: JSON.stringify({
-          attemptId: attempt.id,
-          answers,
-          proctoringReports: violationReports,
-          disqualified: isDisqualified,
-        }),
+        body: JSON.stringify({ attemptId: attempt.id, answers }),
       });
 
       const data = await res.json().catch(() => ({}));
@@ -606,7 +565,7 @@ export function AssessmentRunner({
       finished.current = false;
       setSubmitting(false);
     }
-  }, [answers, attempt.questions, candidateId, flushAnswers, isDisqualified, onDone, proctor, proctoringLab, tenant.slug, violationReports]);
+  }, [answers, applicationId, attempt.id, attempt.questions, flushAnswers, isDisqualified, onDone, proctor, proctoringLab, tenant.slug]);
 
   const finishRef = useRef(finish);
   finishRef.current = finish;
@@ -650,7 +609,7 @@ export function AssessmentRunner({
   };
 
   // DISQUALIFICATION / ON HOLD VIEW
-  if (isDisqualified || violationReports.length >= 5) {
+  if (isDisqualified) {
     const alertCount = Math.max(5, violationReports.length);
     return (
       <div className="flex min-h-[70vh] items-center justify-center px-4 py-12 animate-in fade-in duration-300">
@@ -689,7 +648,7 @@ export function AssessmentRunner({
           <div className="w-full max-w-md border-t border-slate-200/90 my-1" />
 
           <Link
-            to={`/${tenant.slug}/applications/${candidateId}`}
+            to={`/${tenant.slug}/applications/${applicationId}`}
             className="inline-flex items-center gap-2 rounded-full bg-[#0d2366] hover:bg-[#091a4d] text-white font-semibold px-7 py-3 text-sm shadow-sm no-underline transition-colors"
           >
             <ChevronLeft size={16} />

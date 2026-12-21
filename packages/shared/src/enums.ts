@@ -79,6 +79,7 @@ export const PUBLIC_EVENT_TYPES = [
   "interview_invited", "interview_booked", "interview_rescheduled", "interview_completed",
   "offer_sent", "offer_accepted", "offer_declined", "onboarding_started", "onboarding_document_verified",
   "onboarding_document_rejected", "joining_details_shared", "application_withdrawn", "application_closed", "hired",
+  "final_round_selected", "joining_date_proposed", "joining_date_confirmed",
 ] as const;
 export type PublicEventType = (typeof PUBLIC_EVENT_TYPES)[number];
 

@@ -15,6 +15,16 @@
     "heading": "Reset your password",
     "body": "A password reset was requested for your {{tenant}} account. Use the button below within {{minutes}} minutes to choose a new password. If you did not request this, you can ignore this email."
   },
+  "candidate_password_reset": {
+    "subject": "Reset your {{tenant}} candidate portal password",
+    "heading": "Reset your password",
+    "body": "We received a request to reset the password for your {{tenant}} candidate account.\n\nYour username is: {{username}}\n\nUse the button below within {{minutes}} minutes to choose a new password. If you did not ask for this, you can ignore this email and your password will stay the same."
+  },
+  "candidate_welcome": {
+    "subject": "Your {{tenant}} candidate account is ready",
+    "heading": "Welcome, {{name}}",
+    "body": "Your candidate account has been created.\n\nUsername: {{username}}\n\nSign in any time with your username and password to apply for roles, take assessments and track your progress."
+  },
   "application_submitted": {
     "subject": "We’ve received your application — {{jobTitle}}",
     "heading": "Application received",
@@ -56,24 +66,29 @@
     "body": "Thanks — your assessment for {{jobTitle}} has been submitted. The hiring team will review it."
   },
   "round2_invited": {
-    "subject": "Congratulations! Round 2 Technical Project Ready — {{jobTitle}}",
-    "heading": "You’re invited to Round 2: Technical Project Assessment",
-    "body": "Great news! You’ve passed Round 1 for {{jobTitle}}. Your personalized Round 2 technical project “{{projectTitle}}” is now ready in the candidate portal. Scheduled window: {{slotWindow}}. Duration: {{durationMinutes}} minutes."
+    "subject": "You passed Round 1 — book your Round 2 live task ({{jobTitle}})",
+    "heading": "You passed Round 1. Book your Round 2 live task",
+    "body": "Congratulations! You passed Round 1 for {{jobTitle}}.\n\nRound 2 is a {{taskKind}} (“{{projectTitle}}”) that takes {{durationMinutes}} minutes and is checked automatically against test cases. Please book a time slot in your candidate portal by {{bookBy}}. The task opens 10 minutes before your slot starts.\n\nRound 2 is proctored like Round 1: keep your camera, microphone and screen sharing on, stay in full screen and do not switch tabs."
   },
   "round2_passed": {
-    "subject": "Congratulations! You Passed Round 2 — {{jobTitle}}",
-    "heading": "Congratulations — Round 2 Cleared!",
-    "body": "We’re thrilled to let you know that HR has approved your Round 2 technical project for {{jobTitle}}. You are advancing to Round 3 (HR Interview). We will notify you as soon as your interview slot is ready."
+    "subject": "Congratulations! You passed Round 2 — book your final round ({{jobTitle}})",
+    "heading": "Congratulations, you passed the Round 2 live task!",
+    "body": "Great work! Your Round 2 live task for {{jobTitle}} scored {{score}}% ({{tests}}).\n\nYou are through to the final round: an interview with the hiring team. Please book a time slot in your candidate portal by {{bookBy}}."
   },
   "round2_rejected": {
-    "subject": "Application Update — Round 2 ({{jobTitle}})",
-    "heading": "Update on your Round 2 assessment",
-    "body": "Thank you for completing the Round 2 technical project for {{jobTitle}}. After careful review of your submission, the hiring team has decided not to move forward to the next round at this time."
+    "subject": "Your Round 2 result — {{jobTitle}}",
+    "heading": "Your Round 2 live task result",
+    "body": "Thank you for completing the Round 2 live task for {{jobTitle}}. Your submission scored {{score}}% ({{tests}}), below the {{passMark}}% needed to continue, so we will not be moving forward with your application at this time.\n\nWe appreciate the time you invested and wish you the best."
   },
   "round3_invited": {
     "subject": "Round 3 HR Interview Invitation — {{jobTitle}}",
     "heading": "You’re invited to Round 3: Final HR Interview",
     "body": "Your Round 3 proctored HR interview for {{jobTitle}} is ready. Scheduled time: {{slotWindow}}. Please join through the candidate portal and complete the quick system check before starting."
+  },
+  "final_round_selected": {
+    "subject": "Congratulations! You have been selected — {{jobTitle}}",
+    "heading": "Congratulations, you have been selected!",
+    "body": "Great news: after your final round interview, the hiring team has selected you for {{jobTitle}}.\n\nHR is now preparing your offer letter. You will receive it by email and in your candidate portal, where you can review it, upload your documents and sign it."
   },
   "interview_invited": {
     "subject": "Please book your interview — {{jobTitle}}",
@@ -96,14 +111,14 @@
     "body": "Your interview “{{roundTitle}}” is complete. We’ll let you know about next steps."
   },
   "offer_sent": {
-    "subject": "You have an offer from {{tenant}}",
-    "heading": "Congratulations — you have an offer",
-    "body": "We’re delighted to offer you the role of {{jobTitle}}. Please review it and reply by {{respondBy}}."
+    "subject": "Your offer letter from {{tenant}} — {{jobTitle}}",
+    "heading": "Congratulations — you have an offer!",
+    "body": "We are delighted to offer you the role of {{jobTitle}}. Your offer letter is attached as a PDF and is also waiting in your candidate portal.\n\nTo accept it, open the portal, upload the documents below, then sign and submit:\n{{documents}}\n\nPlease respond by {{respondBy}}."
   },
   "offer_accepted": {
-    "subject": "Welcome to {{tenant}}",
-    "heading": "Welcome aboard",
-    "body": "Thanks for accepting your offer for {{jobTitle}}. Your next step is onboarding — upload a few documents in the portal."
+    "subject": "Offer accepted — welcome to {{tenant}}",
+    "heading": "Welcome aboard!",
+    "body": "Thank you for signing and accepting your offer for {{jobTitle}}. Your signed offer letter is attached.\n\nNext, HR will verify your documents and propose your joining date. You can accept it or ask for another date in the portal."
   },
   "offer_declined": {
     "subject": "Offer declined — {{jobTitle}}",
@@ -118,17 +133,27 @@
   "onboarding_document_verified": {
     "subject": "Document verified — {{taskTitle}}",
     "heading": "Document verified",
-    "body": "“{{taskTitle}}” has been verified."
+    "body": "Your document “{{taskTitle}}” has been verified by the HR team."
   },
   "onboarding_document_rejected": {
     "subject": "Please re-upload — {{taskTitle}}",
     "heading": "A document needs another look",
-    "body": "We couldn’t accept “{{taskTitle}}”. Note from the team: {{note}}"
+    "body": "We couldn’t accept “{{taskTitle}}”.\n\nNote from HR: {{note}}\n\nPlease upload a new copy in your candidate portal."
   },
   "joining_details_shared": {
     "subject": "Your first day — {{startDate}}",
     "heading": "Your first-day details",
     "body": "Your first day is {{startDate}} at {{location}}. Full details are in the portal."
+  },
+  "joining_date_proposed": {
+    "subject": "Please confirm your joining date — {{startDate}}",
+    "heading": "Your proposed joining date",
+    "body": "HR has proposed {{startDate}} as your joining date at {{location}}.{{note}}\n\nOpen your candidate portal to accept this date or ask for a different one."
+  },
+  "joining_date_confirmed": {
+    "subject": "Joining date confirmed — {{startDate}}",
+    "heading": "Your joining date is confirmed",
+    "body": "Your joining date is confirmed: {{startDate}} at {{location}}. We look forward to welcoming you."
   },
   "application_withdrawn": {
     "subject": "Application withdrawn — {{jobTitle}}",
@@ -141,9 +166,9 @@
     "body": "Thank you for your interest in {{jobTitle}}. After careful consideration, the team won’t be moving forward with your application this time."
   },
   "hired": {
-    "subject": "Welcome to the team",
-    "heading": "Welcome to the team",
-    "body": "Everything’s ready for your first day as {{jobTitle}}."
+    "subject": "Welcome to {{tenant}} — you are now an employee",
+    "heading": "Welcome to the team!",
+    "body": "Today is your first day as {{jobTitle}} and HR has confirmed you as an employee. We are excited to have you with us."
   },
   "staff_reschedule_request": {
     "subject": "Reschedule request — {{candidateName}}",
@@ -154,6 +179,16 @@
     "subject": "Offer declined — {{candidateName}}",
     "heading": "Offer declined",
     "body": "{{candidateName}} declined the offer for {{jobTitle}}. Reason: {{reason}}"
+  },
+  "staff_offer_accepted": {
+    "subject": "Offer accepted — {{candidateName}}",
+    "heading": "Offer signed and accepted",
+    "body": "{{candidateName}} signed and accepted the offer for {{jobTitle}} and uploaded the requested documents. Please verify the documents and propose a joining date in the Offers & Onboarding tab."
+  },
+  "staff_joining_update": {
+    "subject": "Joining date update — {{candidateName}}",
+    "heading": "Joining date update",
+    "body": "{{message}}"
   },
   "staff_invited": {
     "subject": "You’ve been added to {{tenant}} on Talentra AI",

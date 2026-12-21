@@ -1,3 +1,4 @@
+import { ROUND2_EARLY_OPEN_MINUTES } from "./round2Automation.service.js";
 import { prisma, type ApplicationStage } from "@verity/db";
 import {
   buildTrack,
@@ -33,6 +34,7 @@ export async function buildOverview(applicationId: string, now = new Date()): Pr
       offer: true,
       onboardingTasks: true,
       joiningDetails: true,
+      technicalProject: { select: { status: true, taskSpec: true, durationMinutes: true, dueAt: true, startedAt: true, submittedAt: true, scheduledSlotStart: true, scheduledSlotEnd: true } },
     },
   });
 
@@ -70,9 +72,20 @@ export async function buildOverview(applicationId: string, now = new Date()): Pr
     (i) => (i.status === "INVITED" || i.status === "IN_PROGRESS") && i.dueAt > now && (!i.scheduledSlotStart || i.emailSentAt !== null),
   );
   const toBook = app.interviewRounds.find((r) => r.status === "AWAITING_BOOKING");
+  const liveTask = app.technicalProject;
+  // The live task shows once it is being generated, booked (Round 2 slot) or started; while a slot
+  // still needs booking, the Round 2 booking below takes over.
+  const liveTaskOpen =
+    liveTask &&
+    !liveTask.submittedAt &&
+    (liveTask.status === "PENDING_GENERATION" ||
+      liveTask.status === "IN_PROGRESS" ||
+      (liveTask.status === "INVITED" && Boolean(liveTask.scheduledSlotEnd) && liveTask.scheduledSlotEnd! > now));
+  const liveSpec = (liveTask?.taskSpec ?? {}) as { title?: string; domain?: "IT" | "CHEMICAL" };
   const upcoming = app.interviewRounds.find((r) => r.status === "SCHEDULED" && r.scheduledEnd && r.scheduledEnd > now);
   const requiredOpenTasks = app.onboardingTasks.filter((t) => t.required && (t.status === "PENDING" || t.status === "REJECTED"));
-  const startDate = app.joiningDetails?.startDate.toISOString() ?? null;
+  const confirmedStart = app.joiningDetails?.confirmedDate?.toISOString() ?? null;
+  const finalSelected = app.interviewRounds.some((r) => r.sequence === 3 && r.hrDecision === "HIRED");
 
   let nextAction: NextAction;
   if (app.stage === "DRAFT") nextAction = { type: "COMPLETE_APPLICATION" };
@@ -80,12 +93,16 @@ export async function buildOverview(applicationId: string, now = new Date()): Pr
   else if (app.stage === "NOT_SELECTED" || app.stage === "REJECTED") nextAction = { type: "CLOSED", reason: "NOT_SELECTED" };
   else if (app.stage === "ON_HOLD") nextAction = { type: "AWAIT_DECISION" };
   else if (app.offer?.status === "DECLINED") nextAction = { type: "CLOSED", reason: "OFFER_DECLINED" };
-  else if (app.stage === "HIRED") nextAction = { type: "READY_TO_START", startDate };
-  else if (app.stage === "ONBOARDING")
-    nextAction = requiredOpenTasks.length
-      ? { type: "COMPLETE_ONBOARDING", pending: requiredOpenTasks.length, startDate }
-      : { type: "READY_TO_START", startDate };
-  else if (app.offer?.status === "SENT") nextAction = { type: "RESPOND_TO_OFFER", respondBy: app.offer.respondBy.toISOString() };
+  else if (app.stage === "HIRED") nextAction = { type: "READY_TO_START", startDate: confirmedStart };
+  else if (app.stage === "ONBOARDING") {
+    const j = app.joiningDetails;
+    if (j && (j.negotiationStatus === "PROPOSED" || j.negotiationStatus === "HR_COUNTERED"))
+      nextAction = { type: "RESPOND_TO_JOINING_DATE", proposedDate: (j.proposedDate ?? j.startDate).toISOString() };
+    else if (requiredOpenTasks.length) nextAction = { type: "COMPLETE_ONBOARDING", pending: requiredOpenTasks.length, startDate: confirmedStart };
+    else nextAction = { type: "READY_TO_START", startDate: confirmedStart };
+  } else if (app.offer?.status === "SENT")
+    nextAction = { type: "RESPOND_TO_OFFER", respondBy: app.offer.respondBy.toISOString(), missingDocuments: requiredOpenTasks.length };
+  else if (finalSelected && (!app.offer || app.offer.status === "DRAFT")) nextAction = { type: "AWAIT_OFFER" };
   else if (pendingInvite)
     nextAction = {
       type: "TAKE_ASSESSMENT",
@@ -93,6 +110,17 @@ export async function buildOverview(applicationId: string, now = new Date()): Pr
       dueAt: pendingInvite.dueAt.toISOString(),
       title: pendingInvite.template.title,
       durationMinutes: pendingInvite.template.durationMinutes,
+    };
+  else if (liveTaskOpen)
+    nextAction = {
+      type: "TAKE_LIVE_TASK",
+      ready: liveTask.status !== "PENDING_GENERATION",
+      started: liveTask.status === "IN_PROGRESS",
+      title: liveSpec.title ?? null,
+      domain: liveSpec.domain ?? null,
+      durationMinutes: liveTask.durationMinutes,
+      dueAt: liveTask.dueAt?.toISOString() ?? null,
+      opensAt: liveTask.scheduledSlotStart ? new Date(liveTask.scheduledSlotStart.getTime() - ROUND2_EARLY_OPEN_MINUTES * 60_000).toISOString() : null,
     };
   else if (toBook)
     nextAction = {

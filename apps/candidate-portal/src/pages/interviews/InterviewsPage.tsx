@@ -33,19 +33,12 @@ export function InterviewsPage() {
   const { t } = useTranslation();
   const f = useFormat();
   const { appId: rawAppId = "" } = useParams();
-  const appId =
-    rawAppId ||
-    (() => {
-      try {
-        const raw = localStorage.getItem("bh_admin_applications");
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          if (Array.isArray(parsed) && parsed[0]?.id) return parsed[0].id;
-        }
-      } catch {}
-      return "cmwssnj7e0003vnvsanhlfhqg";
-    })();
+  const appId = rawAppId;
   const q = useInterviews(tenant.slug, appId);
+  const panelLabel = (sequence: number) =>
+    (q.data?.find((r) => r.sequence === sequence)?.panelists ?? [])
+      .map((p) => (p.title ? `${p.name} (${p.title})` : p.name))
+      .join(" · ") || "Hiring team";
   const [rounds, setRounds] = useState<StoredRoundData[]>([]);
   const [practicalAssessmentLink, setPracticalAssessmentLink] = useState<string>(
     `/${tenant.slug}/applications/${appId}/assessments/invite-${appId}`
@@ -382,7 +375,7 @@ export function InterviewsPage() {
         scheduledEnd: r1End,
         bookedSlotLabel: r1SlotLabel,
         jobTitle: jobRole,
-        panelists: "Arun K. (Principal Architect) · Vikram M. (Staff Engineer)",
+        panelists: panelLabel(1),
         formatBadge: "In-Portal Assignment & Defense",
         description:
           "Submit your technical assessment solution.",
@@ -403,7 +396,7 @@ export function InterviewsPage() {
         scheduledStart: r2Start,
         scheduledEnd: r2End,
         jobTitle: jobRole,
-        panelists: "Chandra S. (VP of Engineering)",
+        panelists: panelLabel(2),
         formatBadge: "In-Portal Assessment",
         description: "Complete the timed, proctored assessment.",
       });
@@ -423,7 +416,7 @@ export function InterviewsPage() {
         scheduledStart: r3Start,
         scheduledEnd: r3End,
         jobTitle: jobRole,
-        panelists: "Tanuja HR (Head of Talent) · Ananya R. (Director of Product)",
+        panelists: panelLabel(3),
         formatBadge: "Executive & Culture Alignment",
         description: "Discuss a leadership scenario and product strategy.",
       });

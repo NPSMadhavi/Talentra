@@ -2,6 +2,8 @@ import { Router } from "express";
 import * as c from "../controllers/auth.controller.js";
 import { noStoreAuthHeaders, requireUser } from "../middlewares/auth.middleware.js";
 import {
+  candidateLoginLimiter,
+  candidateRegisterLimiter,
   emailCodeLimiter,
   passwordLoginLimiter,
   passwordResetLimiter,
@@ -24,3 +26,7 @@ authRoutes.post("/email/verify", emailCodeLimiter, c.verifyEmailCode);
 authRoutes.post("/password/login", passwordLoginLimiter, c.loginWithPassword);
 authRoutes.post("/password/reset/request", passwordResetLimiter, c.requestPasswordReset);
 authRoutes.post("/password/reset", passwordResetLimiter, c.resetPassword);
+authRoutes.post("/candidate/register", candidateRegisterLimiter, c.registerCandidate);
+authRoutes.post("/candidate/login", candidateLoginLimiter, c.loginCandidate);
+authRoutes.post("/candidate/password/forgot", passwordResetLimiter, c.requestCandidatePasswordReset);
+authRoutes.post("/candidate/password/reset", passwordResetLimiter, c.resetCandidatePassword);

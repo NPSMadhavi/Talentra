@@ -3,6 +3,10 @@ import {
   adminPasswordLoginSchema,
   adminPasswordResetRequestSchema,
   adminPasswordResetSchema,
+  candidateLoginSchema,
+  candidatePasswordForgotSchema,
+  candidatePasswordResetSchema,
+  candidateRegisterSchema,
   emailCodeRequestSchema,
   emailCodeVerifySchema,
   returnToSchema,
@@ -14,6 +18,7 @@ import type { RequestHandler } from "express";
 import { z } from "zod";
 import { env } from "../config/env.js";
 import { resolveEmailLogin, resolveOidcLogin } from "../services/account.service.js";
+import { candidateProfileData } from "../services/candidateProfile.service.js";
 import { sendTemplate } from "../services/email.service.js";
 import { hashPassword, verifyPassword } from "../services/password.service.js";
 import { authorizationUrl, enabledOidcProviders, exchangeCode, providerDef } from "../services/oidc.service.js";
@@ -84,6 +89,7 @@ export const getCurrentUser = ah(async (req, res) => {
     email: activeAdmins[0]?.email ?? user.email,
     emailVerified: Boolean(user.emailVerifiedAt),
     displayName: activeAdmins[0]?.displayName ?? user.displayName,
+    username: user.username,
     identities: user.identities.map((i) => ({ provider: i.provider, email: i.email, createdAt: i.createdAt.toISOString() })),
     staffOf: activeAdmins
       .map((s) => ({ tenantSlug: s.tenant.slug === "brutallyhired" ? "talentra" : s.tenant.slug, role: s.role })),
@@ -418,4 +424,161 @@ export const resetPassword = ah(async (req, res) => {
     }),
   );
   res.json({ ok: true });
+});
+
+// ── Candidate username + password accounts ──────────────────────────────
+
+const CANDIDATE_RESET_MINUTES = 30;
+let dummyHash: Promise<string> | null = null;
+/** Spend the same scrypt time when the account does not exist, so timing does not reveal usernames. */
+const burnPasswordCheck = (password: string) =>
+  (dummyHash ??= hashPassword("talentra-dummy-password-1")).then((h) => verifyPassword(password, h));
+
+/** Company this candidate signs up with: the slug the portal sent, else this database's first company. */
+async function candidateTenant(raw: unknown) {
+  const slug = typeof raw === "string" ? raw.trim().slice(0, 64) : "";
+  return (slug ? await findTenantBySlug(slug) : null) ?? (await prisma.tenant.findFirst({ orderBy: { createdAt: "asc" } }));
+}
+
+/** Candidate accounts only: staff members sign in through the admin portal. */
+async function findCandidateAccount(identifier: string) {
+  const where = identifier.includes("@") ? { email: identifier } : { username: identifier };
+  const user = await prisma.user.findUnique({
+    where,
+    include: { passwordCredential: true, admins: { select: { id: true } } },
+  });
+  return user && user.admins.length === 0 ? user : null;
+}
+
+export const registerCandidate = ah(async (req, res) => {
+  const input = parse(candidateRegisterSchema, req.body);
+  const tenant = await candidateTenant(req.body?.tenant);
+  if (!tenant) throw new HttpError(503, "tenant_unavailable", "Registration is not available right now.");
+
+  const [byUsername, byEmail] = await Promise.all([
+    prisma.user.findUnique({ where: { username: input.username }, select: { id: true } }),
+    prisma.user.findUnique({ where: { email: input.email }, select: { id: true } }),
+  ]);
+  if (byUsername) throw new HttpError(409, "username_taken", "That username is already taken. Choose another one.");
+  if (byEmail) {
+    throw new HttpError(
+      409,
+      "email_taken",
+      "An account with this email already exists. Sign in, or use \u201cForgot password\u201d to set a password for it.",
+    );
+  }
+
+  const passwordHash = await hashPassword(input.password);
+  const { data, fullName } = candidateProfileData(input);
+  const now = new Date();
+  let userId: string;
+  try {
+    userId = await prisma.$transaction(async (tx) => {
+      const user = await tx.user.create({
+        data: {
+          email: input.email,
+          username: input.username,
+          displayName: fullName,
+          // No email code step: the candidate registers with username + password directly.
+          emailVerifiedAt: now,
+          passwordCredential: { create: { passwordHash } },
+        },
+      });
+      await tx.candidate.create({ data: { userId: user.id, tenantId: tenant.id, email: input.email, ...data } });
+      return user.id;
+    });
+  } catch (e) {
+    if ((e as { code?: string }).code === "P2002") {
+      const target = String((e as { meta?: { target?: unknown } }).meta?.target ?? "");
+      throw target.includes("username")
+        ? new HttpError(409, "username_taken", "That username is already taken. Choose another one.")
+        : new HttpError(409, "email_taken", "An account with this email already exists. Sign in instead.");
+    }
+    throw e;
+  }
+
+  await startSession(req, res, userId, "candidate");
+  void sendTemplate({
+    to: input.email,
+    template: "candidate_welcome",
+    tenant,
+    vars: { name: input.firstName.trim(), username: input.username },
+    path: "/applications",
+    buttonLabel: "Go to your portal",
+  }).catch((err) => logger.warn({ err }, "candidate welcome email failed"));
+  res.status(201).json({ ok: true, username: input.username });
+});
+
+export const loginCandidate = ah(async (req, res) => {
+  const parsed = candidateLoginSchema.safeParse(req.body);
+  if (!parsed.success) throw new HttpError(400, "invalid_request", "Enter your username and password.");
+  const { identifier, password } = parsed.data;
+  const user = await findCandidateAccount(identifier);
+  const hash = user?.passwordCredential?.passwordHash;
+  const ok = hash ? await verifyPassword(password, hash) : await burnPasswordCheck(password).then(() => false);
+  if (!user || !ok) throw new HttpError(401, "invalid_credentials", "Incorrect username or password.");
+  await startSession(req, res, user.id, "candidate");
+  res.json({ ok: true, returnTo: null });
+});
+
+export const requestCandidatePasswordReset = ah(async (req, res) => {
+  const parsed = candidatePasswordForgotSchema.safeParse(req.body);
+  if (!parsed.success) throw new HttpError(400, "invalid_request", "Enter your username or email.");
+  const user = await findCandidateAccount(parsed.data.identifier);
+  const now = new Date();
+  const cooldown = user?.passwordCredential?.resetRequestedAt;
+  // Same response either way: never reveal whether an account exists.
+  if (user && !(cooldown && cooldown.getTime() >= now.getTime() - minutes(1))) {
+    const tenant = await candidateTenant(req.body?.tenant);
+    const token = randomToken(32);
+    const tokenHash = sha256Hex(token);
+    const reset = { resetTokenHash: tokenHash, resetExpiresAt: addMs(now, minutes(CANDIDATE_RESET_MINUTES)), resetRequestedAt: now };
+    await prisma.passwordCredential.upsert({
+      where: { userId: user.id },
+      create: { userId: user.id, ...reset },
+      update: reset,
+    });
+    const q = new URLSearchParams({ token, ...(tenant ? { t: tenant.slug } : {}) });
+    const result = await sendTemplate({
+      to: user.email,
+      template: "candidate_password_reset",
+      tenant,
+      vars: { minutes: CANDIDATE_RESET_MINUTES, username: user.username ?? user.email },
+      path: `/reset-password?${q}`,
+      buttonLabel: "Choose a new password",
+    });
+    if (!result.sent) {
+      logger.error({ error: result.error }, "candidate password reset email could not be sent");
+      await prisma.passwordCredential.updateMany({
+        where: { userId: user.id, resetTokenHash: tokenHash },
+        data: { resetTokenHash: null, resetExpiresAt: null, resetRequestedAt: null },
+      });
+    }
+  }
+  res.status(202).json({ ok: true });
+});
+
+export const resetCandidatePassword = ah(async (req, res) => {
+  const { token, password } = parse(candidatePasswordResetSchema, req.body);
+  const tokenHash = sha256Hex(token);
+  const now = new Date();
+  const credential = await prisma.passwordCredential.findUnique({
+    where: { resetTokenHash: tokenHash },
+    include: { user: { include: { admins: { select: { id: true } } } } },
+  });
+  if (!credential?.resetExpiresAt || credential.resetExpiresAt <= now || credential.user.admins.length > 0) {
+    throw new HttpError(400, "reset_invalid_or_expired", "This reset link is invalid or has expired. Request a new one.");
+  }
+  const passwordHash = await hashPassword(password);
+  await prisma.$transaction(async (tx) => {
+    const updated = await tx.passwordCredential.updateMany({
+      where: { userId: credential.userId, resetTokenHash: tokenHash, resetExpiresAt: { gt: now } },
+      data: { passwordHash, resetTokenHash: null, resetExpiresAt: null, resetRequestedAt: null },
+    });
+    if (updated.count !== 1) throw new HttpError(400, "reset_invalid_or_expired", "This reset link is invalid or has expired. Request a new one.");
+    // The link proved access to the mailbox.
+    await tx.user.update({ where: { id: credential.userId }, data: { emailVerifiedAt: credential.user.emailVerifiedAt ?? now } });
+    await tx.session.deleteMany({ where: { userId: credential.userId } });
+  });
+  res.json({ ok: true, username: credential.user.username });
 });

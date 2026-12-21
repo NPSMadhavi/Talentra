@@ -25,6 +25,7 @@ export const proctoringSupported = () =>
  */
 export function useProctoring(slug: string) {
   const [camera, setCamera] = useState<MediaStream | null>(null);
+  const [screen, setScreen] = useState<MediaStream | null>(null);
   const [checks, setChecks] = useState<{ camera: CheckState; screen: CheckState }>({ camera: "pending", screen: "pending" });
   const [screenWarning, setScreenWarning] = useState(false);
   const streams = useRef<{ camera?: MediaStream; screen?: MediaStream }>({});
@@ -62,6 +63,7 @@ export function useProctoring(slug: string) {
     try {
       const scr = await navigator.mediaDevices.getDisplayMedia({ video: { displaySurface: "monitor" } as MediaTrackConstraints, audio: false });
       streams.current.screen = scr;
+      setScreen(scr);
       const surface = scr.getVideoTracks()[0]?.getSettings().displaySurface;
       const whole = !surface || surface === "monitor";
       setScreenWarning(!whole);
@@ -117,6 +119,7 @@ export function useProctoring(slug: string) {
     Object.values(streams.current).forEach((s) => s?.getTracks().forEach((tr) => tr.stop()));
     streams.current = {};
     setCamera(null);
+    setScreen(null);
     await uploads.current;
     await flush();
   }, [flush, log]);
@@ -156,5 +159,5 @@ export function useProctoring(slug: string) {
     [],
   );
 
-  return { camera, checks, screenWarning, acquire, acquireCamera, acquireScreen, start, stop };
+  return { camera, screen, checks, screenWarning, acquire, acquireCamera, acquireScreen, start, stop };
 }

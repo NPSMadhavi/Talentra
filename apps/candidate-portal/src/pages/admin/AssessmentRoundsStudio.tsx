@@ -804,8 +804,8 @@ function getDefaultRounds(jobTitle: string, experience?: string): AssessmentRoun
       livekitRoom: {
         roomName: `bh-manager-${jobTitle.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 15)}-r3`,
         roomUrl: `https://meet.livekit.io/bh-manager-${jobTitle.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 15)}-${Math.random().toString(36).slice(2, 7)}`,
-        interviewerName: "Tanuja HR (Head of Talent) & Engineering Manager",
-        interviewerEmail: "hr@brutallyhired.com",
+        interviewerName: "Hiring panel",
+        interviewerEmail: "",
         scheduledTime: getDefaultSlotDateTimeString(2, 11),
         status: "READY",
         agenda:
@@ -854,8 +854,8 @@ function sanitizeRounds(list: AssessmentRoundItem[], jobTitle: string): Assessme
         livekitRoom: r.livekitRoom || {
           roomName: `bh-manager-${jobTitle.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 15)}-r3`,
           roomUrl: `https://meet.livekit.io/bh-manager-${jobTitle.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 15)}-${Math.random().toString(36).slice(2, 7)}`,
-          interviewerName: "Tanuja HR (Head of Talent) & Engineering Manager",
-          interviewerEmail: "hr@brutallyhired.com",
+          interviewerName: "Hiring panel",
+          interviewerEmail: "",
           scheduledTime: r.scheduledSlotTime || getDefaultSlotDateTimeString(2, 11),
           status: "READY" as const,
           agenda:
@@ -887,30 +887,30 @@ export function getSavedAssessmentRounds(jobId?: string, jobTitle?: string): Ass
 
 export function AssessmentRoundsStudio({ jobs, applications, tenant }: AssessmentRoundsStudioProps) {
   // Context selection: Job Role (JD) & Candidate (Resume)
-  const [selectedJobId, setSelectedJobId] = useState<string>("default");
-  const selectedJob = jobs.find((j) => j.id === selectedJobId) || {
-    id: "default",
-    title: "Software Developer",
-    department: "Engineering",
-    location: "Visakhapatnam (Hybrid)",
-    experience: "1+ years",
-    keywords: "TypeScript, React, Node.js, Distributed Systems, PostgreSQL",
+  const [selectedJobId, setSelectedJobId] = useState<string>(() => jobs[0]?.id || "");
+  const selectedJob = jobs.find((j) => j.id === selectedJobId) || jobs[0] || {
+    id: "",
+    title: "",
+    department: "",
+    location: "",
+    experience: "",
+    keywords: "",
     workplaceType: "HYBRID",
     status: "OPEN",
-    applicantCount: 1,
-    externalRef: "software-developer",
-    description: "We are seeking an experienced Software Developer proficient in TypeScript, React, Node.js, and Distributed Systems.",
+    applicantCount: 0,
+    externalRef: "",
+    description: "",
   };
 
   const [selectedCandidateId, setSelectedCandidateId] = useState<string>(() => applications[0]?.id || "custom");
   const selectedCandidate = applications.find((a) => a.id === selectedCandidateId) || applications[0] || {
     id: "custom",
-    candidateName: "Rahul Sharma",
-    email: "rahul.sharma@example.com",
+    candidateName: "",
+    email: "",
     jobTitle: selectedJob.title,
-    experience: "3 years",
-    notes: "Strong background in TypeScript, React, full-stack microservices, Redis caching, and PostgreSQL schema optimization.",
-    resumeName: "Rahul_Sharma_CV.pdf",
+    experience: "",
+    notes: "",
+    resumeName: "",
   };
 
   // State: Assessment Rounds (Default 3 Rounds + dynamically extensible)
@@ -1262,8 +1262,8 @@ export function AssessmentRoundsStudio({ jobs, applications, tenant }: Assessmen
       livekitRoom: type === "MANAGERIAL" ? {
         roomName: `bh-manager-round-${nextNum}-${Date.now().toString(36)}`,
         roomUrl: `https://meet.livekit.io/bh-manager-round-${nextNum}-${Date.now().toString(36)}`,
-        interviewerName: "Tanuja HR (Head of Talent) & Engineering Manager",
-        interviewerEmail: "hr@brutallyhired.com",
+        interviewerName: "Hiring panel",
+        interviewerEmail: "",
         scheduledTime: getDefaultSlotDateTimeString(2, 11),
         status: "READY",
         recordingEnabled: true,
@@ -1492,7 +1492,7 @@ export function AssessmentRoundsStudio({ jobs, applications, tenant }: Assessmen
 
   // Helper: Send Round 1 Test Link Email Now
   const handleSendRoundOneEmailNow = async () => {
-    const candidateEmail = selectedCandidate.email;
+    const candidateEmail = selectedCandidate.email ?? "";
     const secureLink = currentRound.secureTestLink;
     if (!currentRound.assessmentInviteId || !secureLink || !candidateEmail) {
       setStatusNotice("Approve the assessment and confirm the candidate email first.");
@@ -1529,7 +1529,7 @@ export function AssessmentRoundsStudio({ jobs, applications, tenant }: Assessmen
 
   // Helper: Send Round 2 Practical Task Email Now (with PDF attachment)
   const handleSendRoundTwoTaskEmailNow = async () => {
-    const candidateEmail = selectedCandidate.email || "candidate@example.com";
+    const candidateEmail = selectedCandidate.email ?? "";
     const task = currentRound.practicalTask || synthesizePracticalTask(selectedJob.title, "MEDIUM");
     const attachmentPdf = `${(selectedCandidate.candidateName || "Candidate").replace(/[^a-zA-Z0-9_-]/g, "_")}_Round2_Task.pdf`;
     setIsSendingEmail(true);
@@ -1641,8 +1641,8 @@ export function AssessmentRoundsStudio({ jobs, applications, tenant }: Assessmen
       roomName,
       roomUrl,
       roomToken: token,
-      interviewerName: "Tanuja HR (Head of Talent) & Engineering Manager",
-      interviewerEmail: "hr@brutallyhired.com",
+      interviewerName: "Hiring panel",
+      interviewerEmail: "",
       scheduledTime: currentRound.scheduledSlotTime || getDefaultSlotDateTimeString(2, 11),
       status: "READY",
       agenda:
@@ -1659,7 +1659,7 @@ export function AssessmentRoundsStudio({ jobs, applications, tenant }: Assessmen
       livekitRoom: newRoom,
       managerQuestions: [], // Questions are not generated for manager round
       hrReviewStatus: "APPROVED",
-      reviewedBy: "Tanuja HR",
+      reviewedBy: "HR",
       approvedAt: new Date().toLocaleDateString(undefined, {
         month: "short",
         day: "numeric",
@@ -1683,8 +1683,8 @@ export function AssessmentRoundsStudio({ jobs, applications, tenant }: Assessmen
     const currentConfig = round.livekitRoom || {
       roomName: `bh-manager-r3`,
       roomUrl: `https://meet.livekit.io/bh-manager-r3`,
-      interviewerName: "Tanuja HR (Head of Talent) & Engineering Manager",
-      interviewerEmail: "hr@brutallyhired.com",
+      interviewerName: "Hiring panel",
+      interviewerEmail: "",
       scheduledTime: round.scheduledSlotTime || getDefaultSlotDateTimeString(2, 11),
       status: "READY" as const,
       agenda: "1. Leadership & System Ownership\n2. Incident Triage & Negotiation\n3. Team Mentorship & Culture\n4. Candidate Q&A",
@@ -1712,7 +1712,7 @@ export function AssessmentRoundsStudio({ jobs, applications, tenant }: Assessmen
     const origin = typeof window !== "undefined" ? window.location.origin : "http://localhost:5173";
     const directPortalLink = `${origin}/${tenant.slug}/applications/${selectedCandidate.id}/interviews/round-3/join`;
     const slot = round.scheduledSlotTime || room?.scheduledTime || "Upcoming";
-    const panelist = room?.interviewerName || "Tanuja HR & Engineering Management";
+    const panelist = room?.interviewerName || "Hiring panel";
 
     const inviteText = `=====================================================
 INTERVIEW INVITATION: ${round.name} (Round 3)
@@ -1745,12 +1745,12 @@ SESSION DETAILS:
     const room = round.livekitRoom || {
       roomUrl: `https://meet.livekit.io/bh-manager-${Date.now().toString(36)}`,
       roomName: "bh-manager-livekit",
-      interviewerName: "Tanuja HR (Head of Talent) & Engineering Manager",
+      interviewerName: "Hiring panel",
       scheduledTime: round.scheduledSlotTime || getDefaultSlotDateTimeString(2, 11),
       status: "READY" as const,
     };
 
-    const targetEmail = selectedCandidate.email || "candidate@example.com";
+    const targetEmail = selectedCandidate.email ?? "";
     const slotTime = round.scheduledSlotTime || room.scheduledTime || "Upcoming";
     const portalLink = `/${tenant.slug}/applications/${selectedCandidate.id}/interviews/round-3/join`;
 
@@ -2689,7 +2689,7 @@ SESSION DETAILS:
                       {currentRound.hrReviewStatus === "APPROVED" ? (
                         <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 text-emerald-800 px-3 py-0.5 text-xs font-extrabold border border-emerald-300">
                           <Check size={13} />
-                          Approved by HR ({currentRound.reviewedBy || "Tanuja HR"})
+                          Approved by HR ({currentRound.reviewedBy || "HR"})
                         </span>
                       ) : currentRound.hrReviewStatus === "PENDING_HR_REVIEW" ? (
                         <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 text-amber-800 px-3 py-0.5 text-xs font-extrabold border border-amber-300">
@@ -3100,7 +3100,7 @@ SESSION DETAILS:
                       {currentRound.hrReviewStatus === "APPROVED" ? (
                         <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 text-emerald-800 px-3 py-0.5 text-xs font-extrabold border border-emerald-300">
                           <Check size={13} />
-                          Approved by HR ({currentRound.reviewedBy || "Tanuja HR"})
+                          Approved by HR ({currentRound.reviewedBy || "HR"})
                         </span>
                       ) : currentRound.hrReviewStatus === "PENDING_HR_REVIEW" ? (
                         <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 text-amber-800 px-3 py-0.5 text-xs font-extrabold border border-amber-300">
@@ -3481,7 +3481,7 @@ SESSION DETAILS:
                       </div>
                       <div>
                         <span className="text-[10px] uppercase font-bold text-teal-700 block">Assigned Panel Host</span>
-                        <span className="font-medium">{currentRound.livekitRoom.interviewerName || "Tanuja HR"}</span>
+                        <span className="font-medium">{currentRound.livekitRoom.interviewerName || "HR"}</span>
                       </div>
                       <div>
                         <span className="text-[10px] uppercase font-bold text-teal-700 block">Candidate Direct Portal Join</span>
@@ -3555,7 +3555,7 @@ SESSION DETAILS:
                               handleUpdateLivekitRoom(currentRound.id, { interviewerName: e.target.value })
                             }
                             className="w-full rounded-xl border border-line bg-surface px-3 py-2 text-xs font-medium text-ink focus:border-brand focus:outline-none"
-                            placeholder="Tanuja HR & Engineering Manager"
+                            placeholder="Interviewer name"
                           />
                         </div>
 
@@ -3570,7 +3570,7 @@ SESSION DETAILS:
                               handleUpdateLivekitRoom(currentRound.id, { interviewerEmail: e.target.value })
                             }
                             className="w-full rounded-xl border border-line bg-surface px-3 py-2 text-xs font-medium text-ink focus:border-brand focus:outline-none"
-                            placeholder="hr@brutallyhired.com"
+                            placeholder="interviewer@company.com"
                           />
                         </div>
                       </div>

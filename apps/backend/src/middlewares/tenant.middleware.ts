@@ -50,3 +50,36 @@ export const requireStaff =
 export const adminOnly = requireStaff("ADMIN");
 /** All active team members (Admin, Recruiter, Interviewer) have equal operational access. */
 export const recruiterOnly = requireStaff();
+
+/** Signed-in staff member of this tenant, or null. Never throws for non-staff. */
+async function activeStaffOf(req: Request) {
+  if (!req.user) return null;
+  if (req.staff) return req.staff;
+  const staff = await prisma.admin.findUnique({
+    where: { userId_tenantId: { userId: req.user.id, tenantId: tenantOf(req).id } },
+  });
+  if (!staff || !staff.isActive) return null;
+  req.staff = staff;
+  return staff;
+}
+
+/**
+ * Application-scoped access: the candidate who owns `:appId` (or `body.applicationId`),
+ * or an active staff member of the tenant. Everyone else gets 404 so ids cannot be probed.
+ */
+export const requireApplicationAccess = async (req: Request, _res: Response, next: NextFunction) => {
+  try {
+    if (!req.user) throw new HttpError(401, "unauthenticated");
+    const appId = String(req.params.appId ?? req.body?.applicationId ?? "");
+    if (!appId) throw new HttpError(400, "application_id_required");
+    const app = await prisma.application.findFirst({
+      where: { id: appId, tenantId: tenantOf(req).id },
+      select: { id: true, userId: true },
+    });
+    if (!app) throw notFound("application");
+    if (app.userId !== req.user.id && !(await activeStaffOf(req))) throw notFound("application");
+    next();
+  } catch (e) {
+    next(e);
+  }
+};

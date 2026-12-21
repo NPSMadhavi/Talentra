@@ -346,7 +346,7 @@ const config = {
       "value": "prisma-client-js"
     },
     "output": {
-      "value": "C:\\Praveen\\Hrms\\Brutallyhired\\packages\\db\\generated\\company",
+      "value": "c:\\pravee\\talentra\\Talentra\\packages\\db\\generated\\company",
       "fromEnvVar": null
     },
     "config": {
@@ -360,7 +360,7 @@ const config = {
       }
     ],
     "previewFeatures": [],
-    "sourceFilePath": "C:\\Praveen\\Hrms\\Brutallyhired\\packages\\db\\prisma\\company.schema.prisma",
+    "sourceFilePath": "c:\\pravee\\talentra\\Talentra\\packages\\db\\prisma\\company.schema.prisma",
     "isCustomOutput": true
   },
   "relativeEnvPaths": {

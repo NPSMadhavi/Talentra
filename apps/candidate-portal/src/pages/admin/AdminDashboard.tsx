@@ -57,7 +57,7 @@ import { AssessmentRoundsStudio, getSavedAssessmentRounds } from "./AssessmentRo
 import { AdminCommandHeader, CountUp } from "./AdminPreviewWidgets";
 import { InterviewSlotsModule } from "./InterviewSlotsModule";
 import { InterviewsModule } from "./InterviewsModule";
-import { OfferModule } from "./OfferModule";
+import { OffersPipelineModule } from "./OffersPipelineModule";
 import { OnboardingModule } from "./OnboardingModule";
 import { DocumentChecklistModule } from "./DocumentChecklistModule";
 import { PayrollModule } from "./PayrollModule";
@@ -484,6 +484,62 @@ interface AssessmentSessionItem {
   auditTrail: { time: string; event: string; tone: "ok" | "warn" | "danger" | "info" }[];
 }
 
+/** Map /workflow/applications rows to the admin assessment queue. Alerts are events typed "alert:<kind>". */
+function sessionsFromWorkflow(apps: any[]): AssessmentSessionItem[] {
+  return apps.flatMap((app) =>
+    (Array.isArray(app.assessmentInvites) ? app.assessmentInvites : []).map((inv: any): AssessmentSessionItem => {
+      const events: any[] = Array.isArray(inv.attempt?.events) ? inv.attempt.events : [];
+      const alerts = events.filter((e) => String(e.type).startsWith("alert:"));
+      const kinds = alerts.map((e) => String(e.type).slice("alert:".length));
+      const countOf = (re: RegExp) => kinds.filter((k) => re.test(k)).length;
+      const n = alerts.length;
+      const status: AssessmentSessionItem["status"] =
+        inv.hrReviewStatus === "ON_HOLD" || n >= 5
+          ? "FLAGGED_REVIEW"
+          : inv.status === "IN_PROGRESS"
+            ? "IN_PROGRESS"
+            : inv.status === "SUBMITTED"
+              ? n > 0 ? "FLAGGED_REVIEW" : "ADJUDICATED"
+              : "INVITED";
+      return {
+        id: inv.id,
+        candidateId: app.id,
+        candidateName: app.user?.displayName || app.user?.email || "",
+        jobTitle: app.job?.title || "",
+        assessmentTitle: inv.template?.title || `Round ${inv.roundNumber} assessment`,
+        mode: inv.template?.proctored ? "HIGHER_ASSURANCE" : "STANDARD",
+        invitedAt: new Date(inv.createdAt).toLocaleString(),
+        expiresIn: `Due ${new Date(inv.dueAt).toLocaleString()}`,
+        systemTest: {
+          consent: Boolean(inv.attempt),
+          webcam: !kinds.includes("camera_disconnected"),
+          screenShare: !kinds.includes("screen_capture_stopped"),
+          audio: !kinds.includes("microphone_disconnected"),
+          networkLatency: "—",
+        },
+        durationMins: inv.template?.durationMinutes ?? 0,
+        autosaveCheckpoints: 0,
+        status,
+        aiSignals: {
+          faceVisibilityPct: Math.max(0, 100 - 10 * countOf(/face_abs|no_face|absence/)),
+          extraPersonsCount: countOf(/person|multiple_faces/),
+          phoneDetected: kinds.some((k) => /phone/.test(k)),
+          monitorCount: kinds.some((k) => /display/.test(k)) ? 2 : 1,
+          focusLossCount: countOf(/tab_hidden|window_blur|fullscreen/),
+          interruptionsCount: n,
+        },
+        riskScore: Math.min(100, n * 20),
+        riskLevel: n >= 3 ? "HIGH" : n >= 1 ? "MEDIUM" : "LOW",
+        auditTrail: [...alerts].reverse().map((e) => ({
+          time: new Date(e.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }),
+          event: String(e.detail?.description || e.type),
+          tone: e.detail?.severity === "CRITICAL" ? "danger" : "warn",
+        })),
+      };
+    }),
+  );
+}
+
 const REJECTION_REASONS = [
   { id: "SCORE_BELOW_POLICY", label: "BrutalEngine™ score did not meet policy cutoff" },
   { id: "SCREENING_DEADLINE_EXPIRED", label: "Screening questions 3-day deadline expired" },
@@ -728,14 +784,7 @@ export function AdminDashboard() {
       try {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed)) {
-          return parsed.filter(
-            (item: any) =>
-              !(
-                (item.id === "int-1" && item.candidateName === "Priya Nair") ||
-                (item.id === "int-2" && item.candidateName === "Rahul Sharma") ||
-                (item.id === "int-3" && item.candidateName === "Aditya Kumar")
-              )
-          );
+          return parsed;
         }
       } catch { }
     }
@@ -746,7 +795,7 @@ export function AdminDashboard() {
   const [scheduleModalOpen, setScheduleModalOpen] = useState(false);
   const [scheduleTargetApp, setScheduleTargetApp] = useState<ApplicationItem | null>(null);
   const [scheduleRoundName, setScheduleRoundName] = useState("Round 1: System Architecture & Technical Deep-Dive");
-  const [scheduleInterviewer, setScheduleInterviewer] = useState("Arun K. (Principal Architect)");
+  const [scheduleInterviewer, setScheduleInterviewer] = useState("");
   const [scheduleDateTime, setScheduleDateTime] = useState("Tomorrow at 10:00 AM");
   const [scheduleNotes, setScheduleNotes] = useState("");
 
@@ -1151,7 +1200,7 @@ export function AdminDashboard() {
     "Tomorrow at 02:00 PM - 03:00 PM",
     "Tomorrow at 04:00 PM - 05:00 PM",
   ]);
-  const [round2InterviewerName, setRound2InterviewerName] = useState("Chandra S. (VP of Engineering)");
+  const [round2InterviewerName, setRound2InterviewerName] = useState("");
 
   const handleConfirmSelectRound1AndSendSlots = async () => {
     const target = round2SlotTargetApp || activeReviewApp;
@@ -2071,225 +2120,39 @@ export function AdminDashboard() {
   const [assessmentRiskFilter, setAssessmentRiskFilter] = useState<"ALL" | "FLAGGED" | "CLEAN">("ALL");
   const [activeInspectSession, setActiveInspectSession] = useState<AssessmentSessionItem | null>(null);
 
-  const [assessmentSessions, setAssessmentSessions] = useState<AssessmentSessionItem[]>(() => {
-    const saved = localStorage.getItem("bh_assessment_sessions");
-    const legacyNames = new Set(["praveen Nobi", "Rahul Sharma", "Sneha Iyer", "Priya Nair", "Aditya Kumar"]);
-    if (saved) {
-      try {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          const cleaned = parsed.filter((s: any) => !legacyNames.has(s?.candidateName));
-          if (cleaned.length > 0) return cleaned;
-        }
-      } catch { }
-    }
-    return [
-      {
-        id: "assess-praveen",
-        candidateId: "cmwssnj7e0003vnvsanhlfhqg",
-        candidateName: "Divya Srikanth Chowdary",
-        jobTitle: "Senior Machine Learning Engineer",
-        assessmentTitle: "Technical Assessment (Proctored)",
-        mode: "HIGHER_ASSURANCE",
-        invitedAt: "Today",
-        expiresIn: "48 hours remaining (3-day deadline)",
-        systemTest: {
-          consent: true,
-          webcam: true,
-          screenShare: true,
-          audio: true,
-          networkLatency: "24ms (Verified)",
-        },
-        durationMins: 45,
-        autosaveCheckpoints: 12,
-        status: "FLAGGED_REVIEW",
-        aiSignals: {
-          faceVisibilityPct: 96,
-          extraPersonsCount: 0,
-          phoneDetected: false,
-          monitorCount: 1,
-          focusLossCount: 0,
-          interruptionsCount: 0,
-        },
-        riskScore: 10,
-        riskLevel: "LOW",
-        auditTrail: [
-          { time: "00:00", event: "Identity consent and camera framing pre-check verified", tone: "ok" },
-          { time: "00:02", event: "Hardware Port Monitor engaged on port 4899; single display locked", tone: "info" },
-        ],
-      },
-      {
-        id: "assess-1",
-        candidateId: "app-101",
-        candidateName: "Venkatesh Babu Naidu",
-        jobTitle: "Senior Machine Learning Engineer",
-        assessmentTitle: "Senior Full-Stack & Architecture Challenge",
-        mode: "STANDARD",
-        invitedAt: "Yesterday",
-        expiresIn: "48 hours remaining (3-day deadline)",
-        systemTest: {
-          consent: true,
-          webcam: true,
-          screenShare: true,
-          audio: true,
-          networkLatency: "22ms (Broadband)",
-        },
-        durationMins: 60,
-        autosaveCheckpoints: 28,
-        status: "FLAGGED_REVIEW",
-        aiSignals: {
-          faceVisibilityPct: 99,
-          extraPersonsCount: 0,
-          phoneDetected: false,
-          monitorCount: 1,
-          focusLossCount: 0,
-          interruptionsCount: 0,
-        },
-        riskScore: 4,
-        riskLevel: "LOW",
-        auditTrail: [
-          { time: "00:00", event: "Identity consent and system pre-checks verified", tone: "ok" },
-          { time: "05:00", event: "Exam session started; continuous webcam & screen telemetry engaged", tone: "info" },
-          { time: "25:00", event: "Autosave checkpoint #15 synced successfully", tone: "ok" },
-          { time: "58:00", event: "Exam completed and submitted; audit trail sealed", tone: "ok" },
-        ],
-      },
-      {
-        id: "assess-2",
-        candidateId: "app-106",
-        candidateName: "Anusha Devi Varma",
-        jobTitle: "Senior Software Developer",
-        assessmentTitle: "AI Strategy & Rubric Assessment",
-        mode: "STANDARD",
-        invitedAt: "1 day ago",
-        expiresIn: "36 hours remaining (3-day deadline)",
-        systemTest: {
-          consent: true,
-          webcam: true,
-          screenShare: true,
-          audio: true,
-          networkLatency: "58ms (Cellular hotspot)",
-        },
-        durationMins: 40,
-        autosaveCheckpoints: 16,
-        status: "FLAGGED_REVIEW",
-        aiSignals: {
-          faceVisibilityPct: 74,
-          extraPersonsCount: 1,
-          phoneDetected: true,
-          monitorCount: 2,
-          focusLossCount: 4,
-          interruptionsCount: 1,
-        },
-        riskScore: 82,
-        riskLevel: "HIGH",
-        auditTrail: [
-          { time: "00:00", event: "Candidate consent granted; dual monitor warning dismissed", tone: "warn" },
-          { time: "14:18", event: "AI Signal Alert: Secondary person detected in camera background", tone: "danger" },
-          { time: "22:04", event: "AI Signal Alert: Mobile device identified in candidate field of view", tone: "danger" },
-          { time: "31:40", event: "Focus loss: Candidate tab-switched 4 times outside exam client", tone: "warn" },
-        ],
-      },
-      {
-        id: "assess-3",
-        candidateId: "app-102",
-        candidateName: "Lakshmi Narayana Rao",
-        jobTitle: "Senior Software Developer",
-        assessmentTitle: "Distributed Systems & DB Design Quiz",
-        mode: "STANDARD",
-        invitedAt: "2 days ago",
-        expiresIn: "24 hours remaining (3-day deadline)",
-        systemTest: {
-          consent: true,
-          webcam: true,
-          screenShare: true,
-          audio: true,
-          networkLatency: "18ms (Fiber)",
-        },
-        durationMins: 45,
-        autosaveCheckpoints: 22,
-        status: "ADJUDICATED",
-        aiSignals: {
-          faceVisibilityPct: 100,
-          extraPersonsCount: 0,
-          phoneDetected: false,
-          monitorCount: 1,
-          focusLossCount: 0,
-          interruptionsCount: 0,
-        },
-        riskScore: 2,
-        riskLevel: "LOW",
-        adjudication: "PASS",
-        adjudicationNote: "Verified by Lead Recruiter: Exceptional technical performance, verified proctored telemetry.",
-        auditTrail: [
-          { time: "00:00", event: "Candidate passed pre-check system test", tone: "ok" },
-          { time: "42:15", event: "Candidate submitted exam ahead of timer; all tests verified", tone: "ok" },
-          { time: "Review", event: "Human reviewer passed candidate into Interview rounds", tone: "ok" },
-        ],
-      },
-      {
-        id: "assess-4",
-        candidateId: "app-103",
-        candidateName: "Sai Kiran Reddy",
-        jobTitle: "Senior Machine Learning Engineer",
-        assessmentTitle: "Senior Full-Stack & Architecture Challenge",
-        mode: "HIGHER_ASSURANCE",
-        invitedAt: "3 hours ago",
-        expiresIn: "69 hours remaining (3-day deadline)",
-        systemTest: {
-          consent: true,
-          webcam: true,
-          screenShare: true,
-          audio: true,
-          networkLatency: "15ms (Secure Client)",
-        },
-        durationMins: 60,
-        autosaveCheckpoints: 12,
-        status: "IN_PROGRESS",
-        aiSignals: {
-          faceVisibilityPct: 98,
-          extraPersonsCount: 0,
-          phoneDetected: false,
-          monitorCount: 1,
-          focusLossCount: 0,
-          interruptionsCount: 0,
-        },
-        riskScore: 6,
-        riskLevel: "LOW",
-        auditTrail: [
-          { time: "00:00", event: "Higher Assurance secure exam client launched with signed config", tone: "ok" },
-          { time: "01:00", event: "OS-level restrictions active: clipboard, secondary displays locked", tone: "info" },
-          { time: "18:00", event: "Timed exam in progress; autosave active every 15s", tone: "ok" },
-        ],
-      },
-    ];
-  });
+  const [assessmentSessions, setAssessmentSessions] = useState<AssessmentSessionItem[]>([]);
 
-  // Real-time synchronization of candidate assessment telemetry & 5-violation reports
+  // Live assessment queue built from the server: invites, attempts and recorded proctoring alerts.
+  // Only HR adjudication notes are kept locally on top of the server data.
   useEffect(() => {
-    const syncLiveAssessmentSessions = () => {
+    let cancelled = false;
+    const load = async () => {
       try {
-        const saved = localStorage.getItem("bh_assessment_sessions");
-        if (saved) {
-          const parsed = JSON.parse(saved);
-          if (Array.isArray(parsed) && parsed.length > 0) {
-            setAssessmentSessions((prev) => {
-              const map = new Map(prev.map((s) => [s.id, s]));
-              parsed.forEach((p: any) => {
-                const existing = map.get(p.id);
-                map.set(p.id, { ...existing, ...p });
-              });
-              return Array.from(map.values());
-            });
+        const res = await fetch(`/api/t/${encodeURIComponent(tenantSlug)}/workflow/applications`, { credentials: "include" });
+        if (!res.ok) return;
+        const data = await res.json();
+        const live = sessionsFromWorkflow(Array.isArray(data.applications) ? data.applications : []);
+        let decisions: Record<string, Pick<AssessmentSessionItem, "adjudication" | "adjudicationNote" | "status">> = {};
+        try {
+          const saved = JSON.parse(localStorage.getItem("bh_assessment_sessions") || "[]");
+          if (Array.isArray(saved)) {
+            decisions = Object.fromEntries(
+              saved
+                .filter((x: any) => x?.id && x.adjudication)
+                .map((x: any) => [x.id, { adjudication: x.adjudication, adjudicationNote: x.adjudicationNote, status: x.status }]),
+            );
           }
-        }
+        } catch { }
+        if (!cancelled) setAssessmentSessions(live.map((s) => ({ ...s, ...(decisions[s.id] ?? {}) })));
       } catch { }
     };
-
-    syncLiveAssessmentSessions();
-    const interval = setInterval(syncLiveAssessmentSessions, 2500);
-    return () => clearInterval(interval);
-  }, []);
+    void load();
+    const interval = setInterval(() => void load(), 10_000);
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+    };
+  }, [tenantSlug]);
 
   const handleAdjudicate = (
     sessionId: string,
@@ -2446,34 +2309,6 @@ export function AdminDashboard() {
         stage: targetStage,
       });
 
-      // Also ensure active assessment queue session is added/ready only when in ASSESSMENT
-      if (targetStage === "ASSESSMENT") {
-        setAssessmentSessions((prev) => {
-          const exists = prev.some((s) => s.candidateId === app.id);
-          if (exists) return prev;
-          const newSession: AssessmentSessionItem = {
-            id: `assess-${Date.now()}`,
-            candidateId: app.id,
-            candidateName: app.candidateName || "Candidate",
-            jobTitle: app.jobTitle,
-            assessmentTitle: "Senior Full-Stack & Architecture Challenge",
-            mode: "STANDARD",
-            invitedAt: "Just now",
-            expiresIn: "72 hours remaining (3-day deadline)",
-            systemTest: { consent: true, webcam: true, screenShare: true, audio: true, networkLatency: "22ms (Broadband)" },
-            durationMins: 45,
-            autosaveCheckpoints: 0,
-            status: "INVITED",
-            aiSignals: { faceVisibilityPct: 100, extraPersonsCount: 0, phoneDetected: false, monitorCount: 1, focusLossCount: 0, interruptionsCount: 0 },
-            riskScore: 0,
-            riskLevel: "LOW",
-            auditTrail: [{ time: "00:00", event: "Shortlist email notification dispatched with assessment URL", tone: "ok" }],
-          };
-          const next = [newSession, ...prev];
-          localStorage.setItem("bh_assessment_sessions", JSON.stringify(next));
-          return next;
-        });
-      }
     }
   };
 
@@ -3232,7 +3067,7 @@ export function AdminDashboard() {
                 { id: "brutallyScore", label: "Talentra Score", icon: <Sparkle size={17} />, badge: 0 },
                 { id: "interviews", label: "Interviews", icon: <Video size={17} />, badge: interviews.length },
                 { id: "interviewSlots", label: "Interview Slots", icon: <Calendar size={17} />, badge: 0 },
-                { id: "offers", label: "Offer Management", icon: <File size={17} />, badge: 0 },
+                { id: "offers", label: "Offers & Onboarding", icon: <File size={17} />, badge: 0 },
                 { id: "documents", label: "Document Checklist", icon: <Shield size={17} />, badge: 0 },
                 { id: "onboarding", label: "Onboarding Tracker", icon: <Check size={17} />, badge: 0 },
                 { id: "payroll", label: "HR Payroll", icon: <Briefcase size={17} />, badge: 0 },
@@ -3385,7 +3220,7 @@ export function AdminDashboard() {
                 { id: "brutallyScore", label: "Talentra Score" },
                 { id: "interviews", label: `Interviews (${interviews.length})` },
                 { id: "interviewSlots", label: "Interview Slots" },
-                { id: "offers", label: "Offer Management" },
+                { id: "offers", label: "Offers & Onboarding" },
                 { id: "documents", label: "Document Checklist" },
                 { id: "onboarding", label: "Onboarding Tracker" },
                 { id: "payroll", label: "HR Payroll" },
@@ -5483,14 +5318,7 @@ export function AdminDashboard() {
                     {/* TAB: OFFERS MODULE */}
                     {(activeTab === "offers" || visitedTabs.has("offers")) && (
                       <div className={activeTab === "offers" ? "block" : "hidden"}>
-                        <OfferModule
-                          applications={applications as any}
-                          jobs={jobs}
-                          onUpdateApplications={(updated) => setApplications(updated as any)}
-                          tenant={tenant}
-                          onNavigateToOnboarding={() => switchTab("onboarding")}
-                          onNavigateToDocuments={() => switchTab("documents")}
-                        />
+                        <OffersPipelineModule tenant={tenant} onNavigateToDocuments={() => switchTab("documents")} />
                       </div>
                     )}
 
@@ -6538,11 +6366,12 @@ export function AdminDashboard() {
                 </Field>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <Field label="Assigned Panelist">
-                    <Select value={scheduleInterviewer} onChange={(e) => setScheduleInterviewer(e.target.value)}>
-                      <option value="Arun K. (Principal Architect)">Arun K. (Principal Architect)</option>
-                      <option value="Chandra S. (Lead Software Engineer)">Chandra S. (Lead Software Engineer)</option>
-                      <option value="Tanuja HR (Head of Talent)">Tanuja HR (Head of Talent)</option>
-                    </Select>
+                    <Input
+                      value={scheduleInterviewer}
+                      onChange={(e) => setScheduleInterviewer(e.target.value)}
+                      placeholder="Interviewer name"
+                      required
+                    />
                   </Field>
                   <Field label="Scheduled Date & Time">
                     <Input
@@ -6661,7 +6490,7 @@ export function AdminDashboard() {
                     </div>
                     <div className="flex justify-between">
                       <span className="text-ink-muted font-medium">From:</span>
-                      <span className="font-medium text-ink">Talentra AI Talent Team &lt;chandra2001ks@gmail.com&gt;</span>
+                      <span className="font-medium text-ink">{tenant.name} hiring team</span>
                     </div>
                     <div className="flex justify-between">
                       <span className="text-ink-muted font-medium">Sent At:</span>

@@ -5,7 +5,7 @@ import { useForm } from "react-hook-form";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { z } from "zod";
-import { useBookSlot, useInterview, useRescheduleRequest } from "@/api/hooks";
+import { useBookSlot, useInterview, useRescheduleRequest, useCandidateContext } from "@/api/hooks";
 import { useTenantCtx } from "@/components/layout/TenantContext";
 import { Button, ButtonAnchor, ButtonLink } from "@/components/ui/Button";
 import { Pill } from "@/components/ui/Card";
@@ -40,36 +40,8 @@ export function InterviewPage() {
     const id = window.setInterval(() => setNowMs(Date.now()), 1000);
     return () => window.clearInterval(id);
   }, []);
-  const appId =
-    rawAppId ||
-    (() => {
-      try {
-        const raw = localStorage.getItem("bh_admin_applications");
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          if (Array.isArray(parsed) && parsed[0]?.id) return parsed[0].id;
-        }
-      } catch {}
-      return "cmwssnj7e0003vnvsanhlfhqg";
-    })();
-  const candidateInfo = useMemo(() => {
-    let name = "praveen Nobi";
-    let email = "netopsysai@gmail.com";
-    let jobTitle = "Ai Ml";
-    try {
-      const raw = localStorage.getItem("bh_admin_applications");
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          const app = parsed.find((a: any) => a.id === appId) || parsed[0];
-          if (app.candidateName) name = app.candidateName;
-          if (app.candidateEmail || app.email) email = app.candidateEmail || app.email;
-          if (app.jobTitle) jobTitle = app.jobTitle;
-        }
-      }
-    } catch {}
-    return { name, email, jobTitle };
-  }, [appId]);
+  const appId = rawAppId;
+  const candidateInfo = useCandidateContext(tenant.slug, appId);
 
   // Check status of all rounds for prerequisite validation
   const [roundsStatus, setRoundsStatus] = useState(() => {
@@ -185,17 +157,11 @@ export function InterviewPage() {
     ? "Real-time technical deep-dive on LiveKit WebRTC video, system design tradeoffs, and live failure recovery scenario walkthrough."
     : "Executive interview evaluating incident leadership, cross-functional engineering management, and organizational culture alignment.";
 
-  const defaultPanelists = isRound1
-    ? [
-        { name: "Arun K.", title: "Principal Systems Architect" },
-        { name: "Vikram M.", title: "Staff Backend Engineer" },
-      ]
-    : isRound2
-    ? [{ name: "Chandra S.", title: "VP of Engineering" }]
-    : [
-        { name: "Tanuja HR", title: "Head of Talent & People" },
-        { name: "Ananya R.", title: "Director of Product" },
-      ];
+  // Panel comes from the scheduled round; never invented names.
+  const defaultPanelists: { name: string; title: string }[] = (q.data?.panelists ?? []).map((p) => ({
+    name: p.name,
+    title: p.title ?? "",
+  }));
 
   // Load existing submission and booked slot from localStorage
   useEffect(() => {
@@ -490,94 +456,6 @@ export function InterviewPage() {
   };
 
   // Handle Concluding the Round & Advancing
-  const handleConcludeRound = async () => {
-    try {
-      // Mark current round as completed
-      const rawSched = localStorage.getItem("bh_admin_interviews");
-      const parsed = rawSched ? JSON.parse(rawSched) : {};
-      if (parsed[`${appId}_${roundId}`]) {
-        parsed[`${appId}_${roundId}`].status = "COMPLETED";
-      }
-      if (parsed[roundId]) {
-        parsed[roundId].status = "COMPLETED";
-      }
-      localStorage.setItem("bh_admin_interviews", JSON.stringify(parsed));
-
-      if (isRound1) {
-        // Unlock Round 2
-        await sendEmailNotification({
-          to: candidateInfo.email,
-          recipientName: candidateInfo.name,
-          stage: "INTERVIEW",
-          jobTitle: candidateInfo.jobTitle,
-          portalPath: `/${tenant.slug}/applications/${appId}/interviews/round-2`,
-          tenantSlug: tenant.slug,
-          roundTitle: "Round 2: Live Technical & System Deep-Dive",
-          roundNumber: 2,
-        });
-        window.dispatchEvent(new Event("storage"));
-        window.dispatchEvent(
-          new CustomEvent("bh_application_updated", {
-            detail: { appId, roundId: "round-1", status: "COMPLETED" },
-          })
-        );
-        navigate(`/${tenant.slug}/applications/${appId}/interviews/round-2`);
-      } else if (isRound2) {
-        // Unlock Round 3
-        await sendEmailNotification({
-          to: candidateInfo.email,
-          recipientName: candidateInfo.name,
-          stage: "INTERVIEW",
-          jobTitle: candidateInfo.jobTitle,
-          portalPath: `/${tenant.slug}/applications/${appId}/interviews/round-3`,
-          tenantSlug: tenant.slug,
-          roundTitle: "Round 3: Leadership & Product Strategy",
-          roundNumber: 3,
-        });
-        window.dispatchEvent(new Event("storage"));
-        window.dispatchEvent(
-          new CustomEvent("bh_application_updated", {
-            detail: { appId, roundId: "round-2", status: "COMPLETED" },
-          })
-        );
-        navigate(`/${tenant.slug}/applications/${appId}/interviews/round-3`);
-      } else if (isRound3) {
-        // Transition application to OFFER
-        const rawApps = localStorage.getItem("bh_admin_applications");
-        if (rawApps) {
-          const parsedApps = JSON.parse(rawApps);
-          if (Array.isArray(parsedApps)) {
-            const updated = parsedApps.map((a: any) =>
-              a.id === appId || a.stage === "INTERVIEW" ? { ...a, stage: "OFFER", score: 96 } : a
-            );
-            localStorage.setItem("bh_admin_applications", JSON.stringify(updated));
-          }
-        }
-
-        await sendEmailNotification({
-          to: candidateInfo.email,
-          recipientName: candidateInfo.name,
-          stage: "OFFER",
-          jobTitle: candidateInfo.jobTitle,
-          portalPath: `/${tenant.slug}/applications/${appId}/offer`,
-          tenantSlug: tenant.slug,
-          customHeading: "Congratulations! You have an official job offer from TalentraAI",
-          customBody:
-            "Following your outstanding performance across all 3 technical and leadership interview rounds, we are thrilled to formally extend an offer of employment. Please review your terms, compensation package, and sign in the candidate portal.",
-        });
-
-        window.dispatchEvent(new Event("storage"));
-        window.dispatchEvent(
-          new CustomEvent("bh_application_updated", {
-            detail: { appId, stage: "OFFER" },
-          })
-        );
-        navigate(`/${tenant.slug}/applications/${appId}/offer`);
-      }
-    } catch (e) {
-      console.warn("Advancing error:", e);
-    }
-  };
 
   const scheduledStart = bookedSlotInfo?.start || new Date().toISOString();
   const scheduledEnd = bookedSlotInfo?.end || new Date(Date.now() + 60 * 60 * 1000).toISOString();
@@ -947,7 +825,7 @@ export function InterviewPage() {
                 {evaluation.interviewDefenseQuestions.length > 0 && (
                   <div className="rounded-xl bg-white p-3.5 border border-teal-200/80">
                     <strong className="text-teal-900 text-xs block mb-1">
-                      Expected Live Defense Questions from {isRound3 ? "Tanuja HR, Ananya R. & Executive Panel" : isRound2 ? "Chandra S. & Architecture Panel" : "Arun K. & Technical Panel"}:
+                      Expected live defense questions from the interview panel:
                     </strong>
                     <ol className="list-decimal pl-4 space-y-1 text-xs text-teal-950">
                       {evaluation.interviewDefenseQuestions.map((q, idx) => (

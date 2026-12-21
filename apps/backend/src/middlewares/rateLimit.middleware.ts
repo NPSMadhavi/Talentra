@@ -14,6 +14,27 @@ export const passwordLoginLimiter = rateLimit({
     res.status(429).json({ error: { code: "rate_limit_exceeded" } });
   },
 });
+/** Candidate username/password sign-in: failed attempts per IP (successful sign-ins are not counted). */
+export const candidateLoginLimiter = rateLimit({
+  windowMs: minutes(15),
+  limit: 10,
+  skipSuccessfulRequests: true,
+  standardHeaders: true,
+  legacyHeaders: false,
+  handler: (_req, res) => {
+    res.status(429).json({ error: { code: "rate_limit_exceeded", message: "Too many attempts. Try again in 15 minutes." } });
+  },
+});
+/** Candidate self-registration, per IP. */
+export const candidateRegisterLimiter = rateLimit({
+  windowMs: minutes(60),
+  limit: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  handler: (_req, res) => {
+    res.status(429).json({ error: { code: "rate_limit_exceeded", message: "Too many sign-ups from this network. Try again later." } });
+  },
+});
 export const passwordResetLimiter = rateLimit({ windowMs: minutes(15), limit: 5, standardHeaders: true, legacyHeaders: false });
 
 /** Dedicated per-candidate live-frame rate limiter (5s window, max 50 frames). */

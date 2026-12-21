@@ -56,21 +56,23 @@ model User {
   id              String    @id @default(cuid())
   /// Lower-cased. One account per email (deduplication).
   email           String    @unique
+  /// Lower-cased candidate sign-in name (username + password accounts).
+  username        String?   @unique
   emailVerifiedAt DateTime?
   displayName     String?
   locale          String?
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
-  identities    Identity[]
-  sessions      Session[]
+  identities         Identity[]
+  sessions           Session[]
   passwordCredential PasswordCredential?
-  admins        Admin[]
-  candidates    Candidate[]
-  applications  Application[]       @relation("candidate")
-  recruiting    Application[]       @relation("recruiter")
-  notifications Notification[]
-  files         FileObject[]
+  admins             Admin[]
+  candidates         Candidate[]
+  applications       Application[]       @relation("candidate")
+  recruiting         Application[]       @relation("recruiter")
+  notifications      Notification[]
+  files              FileObject[]
 }
 
 model Identity {
@@ -153,7 +155,7 @@ model LinkIntent {
   subject    String
   email      String
   returnTo   String
-  createdAt  DateTime     @default(now())
+  createdAt  DateTime       @default(now())
   expiresAt  DateTime
   consumedAt DateTime?
 }
@@ -186,22 +188,35 @@ model Admin {
 
 /// Dedicated candidate profile and directory table (distinct from internal Admins).
 model Candidate {
-  id           String          @id @default(cuid())
-  userId       String
-  tenantId     String
-  email        String
-  firstName    String          @default("")
-  lastName     String          @default("")
-  displayName  String?
-  phone        String?
-  city         String?
-  experience   ExperienceBand?
-  noticePeriod NoticePeriod?
-  createdAt    DateTime        @default(now())
-  updatedAt    DateTime        @updatedAt
-  user         User            @relation(fields: [userId], references: [id], onDelete: Cascade)
-  tenant       Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  applications Application[]
+  id                 String          @id @default(cuid())
+  userId             String
+  tenantId           String
+  email              String
+  firstName          String          @default("")
+  lastName           String          @default("")
+  displayName        String?
+  phone              String?
+  city               String?
+  experience         ExperienceBand?
+  noticePeriod       NoticePeriod?
+  dateOfBirth        DateTime?
+  gender             String?
+  addressLine        String?
+  state              String?
+  country            String?
+  postalCode         String?
+  currentCompany     String?
+  currentDesignation String?
+  skills             String[]        @default([])
+  linkedinUrl        String?
+  portfolioUrl       String?
+  /// Array of { level, degree, fieldOfStudy, institution, location, startYear, endYear, score }.
+  education          Json?
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
+  user               User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tenant             Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  applications       Application[]
 
   @@unique([userId, tenantId])
   @@unique([email, tenantId])
@@ -217,30 +232,30 @@ enum JobStatus {
 }
 
 model Job {
-  id                   String              @id @default(cuid())
-  tenantId             String
+  id                    String              @id @default(cuid())
+  tenantId              String
   /// The id the company's careers site uses in its Apply link.
-  externalRef          String
-  title                String
-  department           String?
-  location             String
-  employmentType       String
-  workplaceType        String?
-  experienceText       String?
-  summary              String
+  externalRef           String
+  title                 String
+  department            String?
+  location              String
+  employmentType        String
+  workplaceType         String?
+  experienceText        String?
+  summary               String
   status                JobStatus           @default(DRAFT)
   isExternallyPublished Boolean             @default(false)
   publishedAt           DateTime?
   /// Bumped whenever requirements change; stored on applications and scores.
-  version              Int                 @default(1)
-  assessmentTemplateId String?
-  createdAt            DateTime            @default(now())
-  updatedAt            DateTime            @updatedAt
-  tenant               Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  assessmentTemplate   AssessmentTemplate? @relation(fields: [assessmentTemplateId], references: [id])
-  requirements         JobRequirement[]
-  questions            JobQuestion[]
-  applications         Application[]
+  version               Int                 @default(1)
+  assessmentTemplateId  String?
+  createdAt             DateTime            @default(now())
+  updatedAt             DateTime            @updatedAt
+  tenant                Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  assessmentTemplate    AssessmentTemplate? @relation(fields: [assessmentTemplateId], references: [id])
+  requirements          JobRequirement[]
+  questions             JobQuestion[]
+  applications          Application[]
 
   @@unique([tenantId, externalRef])
 }
@@ -388,19 +403,19 @@ model Application {
   candidate         Candidate?       @relation(fields: [candidateId], references: [id], onDelete: SetNull)
   recruiter         User?            @relation("recruiter", fields: [recruiterUserId], references: [id], onDelete: SetNull)
 
-  answers             ApplicationAnswer[]
-  events              ApplicationEvent[]
-  scores              ApplicationScore[]
-  overrides           EligibilityOverride[]
-  assessmentInvites   AssessmentInvite[]
-  technicalProject    TechnicalProjectAssessment?
-  interviewRounds     InterviewRound[]
-  offer               Offer?
-  onboardingTasks     OnboardingTask[]
-  joiningDetails      JoiningDetails?
-  negotiations        OnboardingNegotiation[]
-  payroll             EmployeePayroll?
-  notifications       Notification[]
+  answers           ApplicationAnswer[]
+  events            ApplicationEvent[]
+  scores            ApplicationScore[]
+  overrides         EligibilityOverride[]
+  assessmentInvites AssessmentInvite[]
+  technicalProject  TechnicalProjectAssessment?
+  interviewRounds   InterviewRound[]
+  offer             Offer?
+  onboardingTasks   OnboardingTask[]
+  joiningDetails    JoiningDetails?
+  negotiations      OnboardingNegotiation[]
+  payroll           EmployeePayroll?
+  notifications     Notification[]
 
   @@unique([jobId, userId])
   @@index([tenantId, stage])
@@ -537,18 +552,18 @@ model AssessmentInvite {
 }
 
 model AssessmentAttempt {
-  id          String              @id @default(cuid())
-  inviteId    String              @unique
-  startedAt   DateTime            @default(now())
-  deadlineAt  DateTime
-  submittedAt DateTime?
-  answers     Json?
+  id           String            @id @default(cuid())
+  inviteId     String            @unique
+  startedAt    DateTime          @default(now())
+  deadlineAt   DateTime
+  submittedAt  DateTime?
+  answers      Json?
   /// Internal.
   autoScore    Float?
   round1Report Json?
-  invite       AssessmentInvite    @relation(fields: [inviteId], references: [id], onDelete: Cascade)
-  events      ProctoringEvent[]
-  chunks      ProctoringChunk[]
+  invite       AssessmentInvite  @relation(fields: [inviteId], references: [id], onDelete: Cascade)
+  events       ProctoringEvent[]
+  chunks       ProctoringChunk[]
 }
 
 /// Internal only.
@@ -607,8 +622,8 @@ model InterviewRound {
   roomName            String              @unique
   hrFeedback          String?
   hrScore             Int?
-  hrRecommendation    String?             // HIRE | NO_HIRE | HOLD
-  hrDecision          String?             // PENDING | HIRED | REJECTED
+  hrRecommendation    String? // HIRE | NO_HIRE | HOLD
+  hrDecision          String? // PENDING | HIRED | REJECTED
   hrDecidedBy         String?
   hrDecidedAt         DateTime?
   decisionEmailSentAt DateTime?
@@ -677,28 +692,28 @@ model OfferTemplate {
 }
 
 model Offer {
-  id              String      @id @default(cuid())
-  applicationId   String      @unique
-  status          OfferStatus @default(DRAFT)
-  approvalStatus  String      @default("DRAFT")
-  annualCtc       Int?
-  ctcBreakdown    Json?
-  generatedText   String?
-  approvedBy      String?
-  approvedAt      DateTime?
+  id             String      @id @default(cuid())
+  applicationId  String      @unique
+  status         OfferStatus @default(DRAFT)
+  approvalStatus String      @default("DRAFT")
+  annualCtc      Int?
+  ctcBreakdown   Json?
+  generatedText  String?
+  approvedBy     String?
+  approvedAt     DateTime?
   /// Ordered list of { label, value } written by the hiring team.
-  terms           Json
-  message         String?
-  letterFileId    String?
-  respondBy       DateTime
-  sentAt          DateTime?
-  respondedAt     DateTime?
-  signatureName   String?
-  signatureIp     String?
-  declineReason   String?
-  createdAt       DateTime    @default(now())
-  updatedAt       DateTime    @updatedAt
-  application     Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  terms          Json
+  message        String?
+  letterFileId   String?
+  respondBy      DateTime
+  sentAt         DateTime?
+  respondedAt    DateTime?
+  signatureName  String?
+  signatureIp    String?
+  declineReason  String?
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+  application    Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
 }
 
 model OnboardingTemplateItem {

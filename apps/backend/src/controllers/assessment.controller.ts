@@ -49,6 +49,8 @@ async function ownedAttempt(req: express.Request, id: string) {
 
 const inviteDto = (inv: Awaited<ReturnType<typeof ownedInvite>>): AssessmentInviteDto => ({
   id: inv.id,
+  applicationId: inv.applicationId,
+  roundNumber: inv.roundNumber,
   title: inv.template.title,
   description: inv.template.description,
   durationMinutes: inv.template.durationMinutes,

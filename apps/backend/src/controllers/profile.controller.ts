@@ -1,12 +1,10 @@
 import { prisma } from "@verity/db";
-import { profileSchema, type ProfileDto } from "@verity/shared";
+import { profileSchema } from "@verity/shared";
+import { candidateProfileData, candidateProfileDto } from "../services/candidateProfile.service.js";
 import { ah, parse } from "../utils/errors.js";
 import { tenantOf, userOf } from "../utils/request.js";
 
-const toDto = (p: Awaited<ReturnType<typeof prisma.candidate.findUnique>>): ProfileDto | null =>
-  p
-    ? { firstName: p.firstName, lastName: p.lastName, phone: p.phone, city: p.city, experience: p.experience, noticePeriod: p.noticePeriod }
-    : null;
+const toDto = candidateProfileDto;
 
 export const getProfile = ah(async (req, res) => {
   const user = userOf(req);
@@ -28,6 +26,7 @@ export const getProfile = ah(async (req, res) => {
     profile: toDto(profile),
     email: user.email,
     displayName: user.displayName,
+    username: (await prisma.user.findUnique({ where: { id: user.id }, select: { username: true } }))?.username ?? null,
     latestResume: latestFile
       ? {
           id: latestFile.id,
@@ -45,22 +44,12 @@ export const saveProfile = ah(async (req, res) => {
   const input = parse(profileSchema, req.body);
   const user = userOf(req);
   const tenant = tenantOf(req);
-  const fullName = `${input.firstName} ${input.lastName}`.trim();
+  const { data, fullName } = candidateProfileData(input);
   const [profile] = await prisma.$transaction([
     prisma.candidate.upsert({
       where: { userId_tenantId: { userId: user.id, tenantId: tenant.id } },
-      create: {
-        userId: user.id,
-        tenantId: tenant.id,
-        email: user.email,
-        displayName: fullName,
-        ...input,
-      },
-      update: {
-        email: user.email,
-        displayName: fullName,
-        ...input,
-      },
+      create: { userId: user.id, tenantId: tenant.id, email: user.email, ...data },
+      update: { email: user.email, ...data },
     }),
     prisma.user.update({
       where: { id: user.id },

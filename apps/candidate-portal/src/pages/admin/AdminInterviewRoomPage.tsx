@@ -359,7 +359,7 @@ export function AdminInterviewRoomPage() {
   const jobTitle = searchParams.get("jobTitle") || "";
   const roundName = searchParams.get("roundName") || "Round 2 · Live Task";
   const interviewerName = searchParams.get("interviewerName") || "Interviewer";
-  const interviewerEmail = searchParams.get("interviewerEmail") || "admin@brutallyhired.com";
+  const interviewerEmail = searchParams.get("interviewerEmail") || "";
   const slotId = searchParams.get("slotId") || "";
 
   const [choices, setChoices] = useState<LocalUserChoices | null>(null);

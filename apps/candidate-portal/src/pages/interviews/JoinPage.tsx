@@ -1,4 +1,4 @@
-import { fetchJoinToken, useInterview, useMe } from "@/api/hooks";
+import { fetchJoinToken, useInterview, useMe, useCandidateContext } from "@/api/hooks";
 import { useTenantCtx } from "@/components/layout/TenantContext";
 import { Button } from "@/components/ui/Button";
 import { ErrorState, InlineError, PageLoader } from "@/components/ui/feedback";
@@ -24,37 +24,9 @@ export function JoinPage() {
   const f = useFormat();
   const navigate = useNavigate();
   const { appId: rawAppId = "", roundId = "round-1" } = useParams();
-  const appId =
-    rawAppId ||
-    (() => {
-      try {
-        const raw = localStorage.getItem("bh_admin_applications");
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          if (Array.isArray(parsed) && parsed[0]?.id) return parsed[0].id;
-        }
-      } catch {}
-      return "cmwssnj7e0003vnvsanhlfhqg";
-    })();
+  const appId = rawAppId;
 
-  const candidateInfo = useMemo(() => {
-    let name = "praveen Nobi";
-    let email = "netopsysai@gmail.com";
-    let jobTitle = "Ai Ml";
-    try {
-      const raw = localStorage.getItem("bh_admin_applications");
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          const app = parsed.find((a: any) => a.id === appId) || parsed[0];
-          if (app.candidateName) name = app.candidateName;
-          if (app.candidateEmail || app.email) email = app.candidateEmail || app.email;
-          if (app.jobTitle) jobTitle = app.jobTitle;
-        }
-      }
-    } catch {}
-    return { name, email, jobTitle };
-  }, [appId]);
+  const candidateInfo = useCandidateContext(tenant.slug, appId);
 
   const round = useInterview(tenant.slug, roundId);
   const me = useMe();
@@ -103,17 +75,6 @@ export function JoinPage() {
               events: next,
               displaysCount: r3PortMonitor.displaysCount,
             },
-          }),
-        }).catch(() => {});
-        fetch(`/api/t/${tenant.slug}/proctoring/telemetry`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", "x-verity-csrf": "1" },
-          body: JSON.stringify({
-            candidateId: appId,
-            eventType,
-            description,
-            severity,
-            violationCount: next.length,
           }),
         }).catch(() => {});
         if (next.length >= 5) {
@@ -316,17 +277,6 @@ export function JoinPage() {
               displaysCount,
               usbCount,
             });
-            fetch(`/api/t/${tenant.slug}/proctoring/telemetry`, {
-              method: "POST",
-              headers: { "Content-Type": "application/json", "x-verity-csrf": "1" },
-              body: JSON.stringify({
-                candidateId: appId,
-                eventType: "MULTI_DISPLAY",
-                description: desc,
-                severity: "CRITICAL",
-                hardwareSnapshot: { displaysCount, usbCount },
-              }),
-            }).catch(() => {});
           }
 
           if (hasDataPort || usbCount > 0) {
@@ -341,17 +291,6 @@ export function JoinPage() {
               displaysCount,
               usbCount,
             });
-            fetch(`/api/t/${tenant.slug}/proctoring/telemetry`, {
-              method: "POST",
-              headers: { "Content-Type": "application/json", "x-verity-csrf": "1" },
-              body: JSON.stringify({
-                candidateId: appId,
-                eventType: "EXTERNAL_DATA_PORT",
-                description: desc,
-                severity: "CRITICAL",
-                hardwareSnapshot: { displaysCount, usbCount },
-              }),
-            }).catch(() => {});
           }
           broadcast.close();
         }
@@ -423,11 +362,7 @@ export function JoinPage() {
     ? "Round 2: Live Technical & System Deep-Dive"
     : "Round 3: Leadership, Product Strategy & Culture Alignment";
 
-  const panelName = isRound1
-    ? "Arun K. (Principal Architect) & Vikram M."
-    : isRound2
-    ? "Chandra S. (VP of Engineering)"
-    : "Tanuja HR (Head of Talent) & Ananya R.";
+  const panelName = (round.data?.panelists ?? []).map((p) => p.name).join(" & ") || "Hiring team";
 
   const r = round.data || {
     id: roundId,
@@ -458,104 +393,19 @@ export function JoinPage() {
   const join = async (c: LocalUserChoices) => {
     setError(null);
     try {
-      // Check if candidate has a booked slot in bh_interview_slots_all so they join the same LiveKit room as the admin interviewer
-      let slotRoomName: string | null = null;
-      try {
-        const rawSlots = localStorage.getItem("bh_interview_slots_all");
-        const parsedSlots = rawSlots ? JSON.parse(rawSlots) : [];
-        if (Array.isArray(parsedSlots)) {
-          const matchedSlot = parsedSlots.find(
-            (s: any) =>
-              s.status === "BOOKED" &&
-              (s.bookedCandidateId === appId ||
-                (candidateInfo.email &&
-                  s.bookedCandidateEmail?.toLowerCase() === candidateInfo.email.toLowerCase()))
-          );
-          if (matchedSlot?.id) {
-            slotRoomName = `bh-slot-${matchedSlot.id}`;
-          }
-        }
-      } catch {}
-
-      if (slotRoomName) {
-        const res = await fetch(`/api/t/${tenant.slug}/interview-room-token`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", "x-verity-csrf": "1" },
-          body: JSON.stringify({
-            roomName: slotRoomName,
-            participantName: me.data?.displayName || candidateInfo.name || "Candidate",
-            participantIdentity: `candidate:${appId}`,
-            isHost: false,
-          }),
-        });
-        if (res.ok) {
-          const tokenDto = (await res.json()) as JoinTokenDto;
-          setConn(tokenDto);
-          setChoices(c);
-          setLeft(false);
-          return;
-        }
-      }
-
       const tokenDto = await fetchJoinToken(tenant.slug, roundId);
       setConn(tokenDto);
       setChoices(c);
       setLeft(false);
-    } catch {
-      // Fallback to in-app WebRTC video room
-      setConn(null);
-      setChoices(c);
-      setLeft(false);
+    } catch (e) {
+      setError(e);
     }
   };
 
   const handleConcludeCall = async () => {
     setPassingRound(true);
     try {
-      // Mark round completed in localStorage
-      const rawSched = localStorage.getItem("bh_admin_interviews");
-      const parsed = rawSched ? JSON.parse(rawSched) : {};
-      if (parsed[`${appId}_${roundId}`]) parsed[`${appId}_${roundId}`].status = "COMPLETED";
-      if (parsed[roundId]) parsed[roundId].status = "COMPLETED";
-      localStorage.setItem("bh_admin_interviews", JSON.stringify(parsed));
-
-      if (isRound1) {
-        await sendEmailNotification({
-          to: candidateInfo.email,
-          recipientName: candidateInfo.name,
-          stage: "INTERVIEW",
-          jobTitle: candidateInfo.jobTitle,
-          portalPath: `/${tenant.slug}/applications/${appId}/interviews/round-2`,
-          tenantSlug: tenant.slug,
-          roundTitle: "Round 2: Live Technical & System Deep-Dive",
-          roundNumber: 2,
-        });
-        window.dispatchEvent(new Event("storage"));
-        window.dispatchEvent(
-          new CustomEvent("bh_application_updated", {
-            detail: { appId, roundId: "round-1", status: "COMPLETED" },
-          })
-        );
-        navigate(`/${tenant.slug}/applications/${appId}/interviews/round-2`);
-      } else if (isRound2) {
-        await sendEmailNotification({
-          to: candidateInfo.email,
-          recipientName: candidateInfo.name,
-          stage: "INTERVIEW",
-          jobTitle: candidateInfo.jobTitle,
-          portalPath: `/${tenant.slug}/applications/${appId}/interviews/round-3`,
-          tenantSlug: tenant.slug,
-          roundTitle: "Round 3: Leadership & Product Strategy",
-          roundNumber: 3,
-        });
-        window.dispatchEvent(new Event("storage"));
-        window.dispatchEvent(
-          new CustomEvent("bh_application_updated", {
-            detail: { appId, roundId: "round-2", status: "COMPLETED" },
-          })
-        );
-        navigate(`/${tenant.slug}/applications/${appId}/interviews/round-3`);
-      } else if (isRound3) {
+      if (isRound3) {
         await fetch(`/api/t/${tenant.slug}/workflow/applications/${appId}/round3/attendance`, {
           method: "POST",
           headers: { "Content-Type": "application/json", "x-verity-csrf": "1" },
@@ -570,17 +420,9 @@ export function JoinPage() {
             },
           }),
         }).catch(() => {});
-
-        window.dispatchEvent(new Event("storage"));
-        window.dispatchEvent(
-          new CustomEvent("bh_application_updated", {
-            detail: { appId, roundId: "round-3", status: "COMPLETED" },
-          })
-        );
-        setLeft(true);
       }
-    } catch (e) {
-      console.warn("Conclude call error:", e);
+      setConn(null);
+      setLeft(true);
     } finally {
       setPassingRound(false);
     }

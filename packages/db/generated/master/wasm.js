@@ -184,7 +184,7 @@ const config = {
       "value": "prisma-client-js"
     },
     "output": {
-      "value": "C:\\Praveen\\Hrms\\Brutallyhired\\packages\\db\\generated\\master",
+      "value": "c:\\pravee\\talentra\\Talentra\\packages\\db\\generated\\master",
       "fromEnvVar": null
     },
     "config": {
@@ -198,7 +198,7 @@ const config = {
       }
     ],
     "previewFeatures": [],
-    "sourceFilePath": "C:\\Praveen\\Hrms\\Brutallyhired\\packages\\db\\prisma\\master.schema.prisma",
+    "sourceFilePath": "c:\\pravee\\talentra\\Talentra\\packages\\db\\prisma\\master.schema.prisma",
     "isCustomOutput": true
   },
   "relativeEnvPaths": {
@@ -211,6 +211,7 @@ const config = {
     "db"
   ],
   "activeProvider": "postgresql",
+  "postinstall": false,
   "inlineDatasources": {
     "db": {
       "url": {

@@ -73,9 +73,35 @@ export function useNextStep(action: NextAction | null | undefined, base: string,
       };
       icon = <Clipboard />;
       break;
+    case "TAKE_LIVE_TASK": {
+      const a = action as Extract<NextAction, { type: "TAKE_LIVE_TASK" }>;
+      const kind = a.domain === "CHEMICAL" ? "process-control simulation" : "live coding task";
+      if (!a.ready) {
+        title = "Preparing your Round 2 live task";
+        body = "You passed Round 1. Your personalised task is being generated; we will email you the link in a few minutes.";
+        icon = <Hourglass />;
+        break;
+      }
+      title = a.started ? "Finish your Round 2 live task" : `Round 2: ${a.title || "live task"}`;
+      body =
+        !a.started && a.opensAt && new Date(a.opensAt) > new Date()
+          ? `Booked. Your proctored ${kind} opens ${f.dateTime(a.opensAt)} and takes ${a.durationMinutes} min.`
+          : `A proctored ${kind} checked automatically by test cases. ${a.durationMinutes} min once you start${a.dueAt ? `, available until ${f.dateTime(a.dueAt)}` : ""}.`;
+      cta = { to: `${base}/assessments/round-2?round=2`, label: a.started ? "Resume live task" : "Open live task" };
+      icon = <Clipboard />;
+      break;
+    }
+    case "BOOK_INTERVIEW":
+      if (/live task/i.test((action as Extract<NextAction, { type: "BOOK_INTERVIEW" }>).title)) {
+        title = "Book your Round 2 live task";
+        body = "You passed Round 1. Pick a time for your proctored live task; it opens 10 minutes before your slot.";
+        cta = { to: base, label: "Choose a time" };
+        icon = <Calendar />;
+        break;
+      }
+    // falls through
     case "INTERVIEW_SCHEDULE":
     case "INTERVIEWS":
-    case "BOOK_INTERVIEW":
     case "ATTEND_INTERVIEW":
     case "INTERVIEW":
       title = "Interview Schedule (Round 1, Round 2, Round 3)";
@@ -96,11 +122,24 @@ export function useNextStep(action: NextAction | null | undefined, base: string,
     case "OFFER":
       title = t("next.RESPOND_TO_OFFER.title");
       body = (action as any).respondBy
-        ? t("next.RESPOND_TO_OFFER.body", { date: f.date((action as any).respondBy) })
+        ? `Upload the requested documents, then sign and submit by ${f.date((action as any).respondBy)}.`
         : "Your formal employment offer letter is ready for review and acceptance.";
       cta = { to: (action as any).path || `${base}/offer`, label: (action as any).label || t("next.RESPOND_TO_OFFER.cta") };
       icon = <Arrow />;
       break;
+    case "AWAIT_OFFER":
+      title = "Congratulations, you have been selected!";
+      body = "HR is preparing your offer letter. You will receive it by email and here in the portal.";
+      icon = <Hourglass />;
+      break;
+    case "RESPOND_TO_JOINING_DATE": {
+      const a = action as Extract<NextAction, { type: "RESPOND_TO_JOINING_DATE" }>;
+      title = "Confirm your joining date";
+      body = `HR proposed ${new Date(a.proposedDate).toLocaleDateString(undefined, { timeZone: "UTC", weekday: "long", day: "numeric", month: "long", year: "numeric" })}. Accept it or ask for another date.`;
+      cta = { to: `${base}/onboarding`, label: "Respond" };
+      icon = <Calendar />;
+      break;
+    }
     case "COMPLETE_ONBOARDING":
       title = t("next.COMPLETE_ONBOARDING.title");
       body = t("next.COMPLETE_ONBOARDING.body", { count: (action as any).pending || 0 });

@@ -7,6 +7,8 @@ export function useErrorText() {
   return (err: unknown) => {
     const code = err instanceof ApiError ? err.code : "generic";
     const key = `errors.${code}`;
-    return i18n.exists(key) ? t(key) : t("errors.generic");
+    if (i18n.exists(key)) return t(key);
+    if (err instanceof ApiError && err.serverMessage) return err.serverMessage;
+    return t("errors.generic");
   };
 }

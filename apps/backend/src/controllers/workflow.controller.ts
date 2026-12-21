@@ -5,18 +5,23 @@ import { env } from "../config/env.js";
 import { callAiJson } from "../services/ai.service.js";
 import { bookRound1SlotAndSchedule, evaluateScreeningAndAutomate } from "../services/automation.service.js";
 import { sendTrackedTemplate } from "../services/email.service.js";
-import { internalEvent } from "../services/notification.service.js";
-import { simulateChemicalPlantState } from "../services/chemicalPhysics.service.js";
-import { runItSandbox } from "../services/itSandboxRunner.service.js";
+import { internalEvent, publishMilestone } from "../services/notification.service.js";
+import { FINAL_ROUND_SELECTED, finalRoundOf, generateOfferDraft } from "../services/offerFlow.service.js";
+import { isCodeLanguage, runCodeTests, runOnce } from "../services/codeRunner.service.js";
 import {
-  evaluateRound2TechnicalProject,
+  aiCodeReview,
+  candidateTaskSpec,
   generateRound2TechnicalProject,
+  gradeRound2Submission,
+  runChemicalChecks,
   type Round2TaskSpec,
-  type SubmissionFile,
 } from "../services/round2Ai.service.js";
+import { applyRound2Outcome, inviteRound2LiveTask, openFinalRound, ROUND2_EARLY_OPEN_MINUTES } from "../services/round2Automation.service.js";
+import { alertsForApplication, listAttemptAlerts, MAX_PROCTORING_ALERTS } from "../services/proctoringAlerts.service.js";
 import { ah, HttpError, notFound } from "../utils/errors.js";
 import { logger } from "../utils/logger.js";
 import { tenantOf } from "../utils/request.js";
+import { formatInTimeZone } from "../utils/time.js";
 
 const LINK_OPEN_TTL_MS = 3 * 24 * 60 * 60 * 1000;
 
@@ -242,7 +247,7 @@ export const configureRound1 = ah(async (req, res) => {
 export const getRound1State = ah(async (req, res) => {
   const tenant = tenantOf(req);
   const { appId } = req.params;
-  const isAdminView = req.query.view === "admin";
+  const isAdminView = req.query.view === "admin" && Boolean(req.staff);
 
   const invite = await prisma.assessmentInvite.findFirst({
     where: { applicationId: appId, application: { tenantId: tenant.id }, roundNumber: 1 },
@@ -290,12 +295,7 @@ export const getRound1State = ah(async (req, res) => {
 export const submitRound1 = ah(async (req, res) => {
   const tenant = tenantOf(req);
   const { appId } = req.params;
-  const {
-    answers = {},
-    attemptId: submittedAttemptId,
-    proctoringReports = [],
-    disqualified = false,
-  } = req.body || {};
+  const { answers = {}, attemptId: submittedAttemptId } = req.body || {};
 
   if (!answers || typeof answers !== "object" || Array.isArray(answers)) {
     throw new HttpError(400, "invalid_answers", "Assessment answers payload must be an object.");
@@ -321,6 +321,8 @@ export const submitRound1 = ah(async (req, res) => {
 
   if (!invite) throw new HttpError(400, "no_assessment", "No Round 1 assessment was assigned.");
   if (!invite.attempt) throw new HttpError(409, "attempt_not_started", "The assessment attempt was not started.");
+  if (invite.attempt.submittedAt) throw new HttpError(409, "attempt_submitted", "This assessment was already submitted.");
+  if (app.userId !== req.user?.id) throw new HttpError(403, "forbidden", "Only the candidate can submit their assessment.");
   if (invite.template.questions.length === 0) {
     throw new HttpError(400, "no_questions", "No Round 1 assessment questions were found to grade.");
   }
@@ -407,8 +409,10 @@ export const submitRound1 = ah(async (req, res) => {
   const unansweredCount = Math.max(0, totalQuestions - answeredCount);
   const autoScore = totalPoints > 0 ? Math.round((earnedPoints / totalPoints) * 100) : 0;
 
-  // Generate AI Evaluation Report for Round 1 (proctoring alerts are reviewable evidence, never auto-rejection)
-  const proctoringCount = Array.isArray(proctoringReports) ? proctoringReports.length : 0;
+  // Proctoring alerts come from what the server recorded during the attempt, not from the client.
+  const proctoringAlerts = await listAttemptAlerts(invite.attempt.id);
+  const proctoringCount = proctoringAlerts.length;
+  const disqualified = proctoringCount >= MAX_PROCTORING_ALERTS;
   let round1Report: any = {
     score: autoScore,
     earnedPoints,
@@ -467,21 +471,9 @@ export const submitRound1 = ah(async (req, res) => {
     },
   });
 
-  // Persist proctoring events to PostgreSQL as reviewable evidence
-  if (Array.isArray(proctoringReports) && proctoringReports.length > 0 && attemptId) {
-    await prisma.proctoringEvent.createMany({
-      data: proctoringReports.map((rep: any) => ({
-        attemptId: attemptId!,
-        type: String(rep.eventType || "VIOLATION"),
-        at: new Date(),
-        detail: rep as Prisma.InputJsonValue,
-      })),
-    });
-  }
-
   const requiredScore = tenant.eligibilityThreshold ?? 70;
   const passedRound1 = !disqualified && autoScore >= requiredScore;
-  const nextStage = passedRound1 ? "INTERVIEW" : "IN_REVIEW";
+  const nextStage = passedRound1 ? "ASSESSMENT" : "IN_REVIEW";
   const holdReason = passedRound1
     ? null
     : disqualified
@@ -502,37 +494,9 @@ export const submitRound1 = ah(async (req, res) => {
   });
 
   if (passedRound1) {
-    const existingR2 = await prisma.interviewRound.findFirst({
-      where: { applicationId: app.id, sequence: 2 },
-    });
-    if (!existingR2) {
-      await prisma.interviewRound.create({
-        data: {
-          applicationId: app.id,
-          sequence: 2,
-          title: "Round 2: Technical & System Deep-Dive",
-          description: "Book your preferred slot for Round 2.",
-          durationMinutes: 60,
-          status: "AWAITING_BOOKING",
-          roomName: `bh-r2-${app.id.slice(-8)}-${crypto.randomBytes(3).toString("hex")}`,
-        },
-      });
-    }
-
-    const slotUrlPath = `/${tenant.slug}/applications/${app.id}/interviews`;
-    void sendTrackedTemplate({
-      tenantId: tenant.id,
-      applicationId: app.id,
-      to: app.user.email,
-      template: "interview_invited",
-      tenant,
-      vars: { jobTitle: app.job.title, roundTitle: "Round 2: Technical & System Deep-Dive" },
-      subject: `Congratulations! Selected & Shortlisted for Next Round — Book Your Slot (${app.job.title})`,
-      heading: `Congratulations! You Are Selected & Shortlisted for the Next Round`,
-      body: `Dear ${app.user.displayName || "Candidate"},\n\nCongratulations! Our AI evaluation of your Round 1 Assessment (${autoScore}/100) met the required score for ${app.job.title}.\n\nYou have been selected and shortlisted for the next round! Please click below to set and book your preferred slot for the next round in your candidate portal.`,
-      path: slotUrlPath,
-      dedupKey: `r1-autopass-r2-${invite.id}`,
-    }).catch((err) => logger.warn({ err, applicationId: app.id }, "Auto-shortlist email failed"));
+    // Hand off to the Round 2 live task in the background: generation can take a while,
+    // the candidate gets an email with the link as soon as it is ready.
+    void inviteRound2LiveTask(app.id).catch((err) => logger.warn({ err, applicationId: app.id }, "Round 2 live task invite failed"));
   }
 
   await internalEvent(app.id, "assessment_submitted", {
@@ -634,95 +598,10 @@ export const reviewRound1 = ah(async (req, res) => {
     return res.json({ ok: true, decision, round2Project: null });
   }
 
-  // APPROVED -> Auto-generate Round 2 AI Technical Project, auto-schedule & send invitation email!
-  const summaryParsed = resumeSummarySchema.safeParse(app.resumeSummary ?? {});
-  const requiredSkills = app.job.requirements.filter((r) => r.kind === "HARD").map((r) => r.label);
-  const preferredSkills = app.job.requirements.filter((r) => r.kind === "PREFERRED").map((r) => r.label);
-
-  const taskSpec = await generateRound2TechnicalProject({
-    jobTitle: app.job.title,
-    jobDescription: app.job.summary,
-    requiredSkills,
-    preferredSkills,
-    responsibilities: app.job.summary,
-    candidateName: app.user.displayName || app.user.email,
-    resumeText: app.resumeText,
-    resumeSummary: summaryParsed.success ? summaryParsed.data : null,
-    difficulty,
-    durationMinutes: Number(durationMinutes) || 90,
-  });
-
-  const slotStart = new Date();
-  const slotEnd = new Date(slotStart.getTime() + taskSpec.durationMinutes * 60_000);
-  const dueAt = new Date(slotStart.getTime() + 48 * 3600 * 1000);
-
-  const round2Project = await prisma.technicalProjectAssessment.upsert({
-    where: { applicationId: app.id },
-    update: {
-      taskSpec: taskSpec as unknown as Prisma.InputJsonValue,
-      durationMinutes: taskSpec.durationMinutes,
-      totalMarks: taskSpec.totalMarks,
-      status: "INVITED",
-      hrTaskApproved: true,
-      hrTaskReviewedBy: String(reviewedBy),
-      hrTaskReviewedAt: new Date(),
-      scheduledSlotStart: slotStart,
-      scheduledSlotEnd: slotEnd,
-      dueAt,
-    },
-    create: {
-      applicationId: app.id,
-      tenantId: tenant.id,
-      jobId: app.jobId,
-      status: "INVITED",
-      taskSpec: taskSpec as unknown as Prisma.InputJsonValue,
-      durationMinutes: taskSpec.durationMinutes,
-      totalMarks: taskSpec.totalMarks,
-      hrTaskApproved: true,
-      hrTaskReviewedBy: String(reviewedBy),
-      hrTaskReviewedAt: new Date(),
-      scheduledSlotStart: slotStart,
-      scheduledSlotEnd: slotEnd,
-      dueAt,
-    },
-  });
-
-  await prisma.application.update({
-    where: { id: app.id },
-    data: { stage: "ASSESSMENT" },
-  });
-
-  const round2Path = `/${tenant.slug}/applications/${app.id}/assessments/round-2`;
-  const slotWindow = `${slotStart.toLocaleString()} – ${dueAt.toLocaleString()}`;
-  const emailResult = await sendTrackedTemplate({
-    tenantId: tenant.id,
-    applicationId: app.id,
-    to: app.user.email,
-    template: "round2_invited",
-    tenant,
-    vars: {
-      jobTitle: app.job.title,
-      projectTitle: taskSpec.title,
-      slotWindow,
-      durationMinutes: taskSpec.durationMinutes,
-    },
-    path: round2Path,
-    dedupKey: `r2-auto-invite-${round2Project.id}`,
-  });
-
-  await internalEvent(app.id, "round2_invited", {
-    round: 2,
-    projectId: round2Project.id,
-    title: taskSpec.title,
-    slotWindow,
-  }, app.userId);
-
-  res.json({
-    ok: true,
-    decision,
-    round2Project,
-    emailResult,
-  });
+  // APPROVED -> generate the Round 2 live task and email the candidate.
+  const result = await inviteRound2LiveTask(app.id);
+  const round2Project = await prisma.technicalProjectAssessment.findUnique({ where: { applicationId: app.id } });
+  res.json({ ok: true, decision, round2Project, invited: result.invited });
 });
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -736,7 +615,7 @@ export const reviewRound1 = ah(async (req, res) => {
 export const generateRound2Project = ah(async (req, res) => {
   const tenant = tenantOf(req);
   const { appId } = req.params;
-  const { difficulty = "MEDIUM", durationMinutes = 90 } = req.body || {};
+  const { difficulty = "MEDIUM", durationMinutes } = req.body || {};
 
   const app = await prisma.application.findFirst({
     where: { id: appId, tenantId: tenant.id },
@@ -749,16 +628,16 @@ export const generateRound2Project = ah(async (req, res) => {
   const preferredSkills = app.job.requirements.filter((r) => r.kind === "PREFERRED").map((r) => r.label);
 
   const taskSpec = await generateRound2TechnicalProject({
+    seed: `${app.id}:${Date.now()}`,
     jobTitle: app.job.title,
     jobDescription: app.job.summary,
     requiredSkills,
     preferredSkills,
     responsibilities: app.job.summary,
-    candidateName: app.user.displayName || app.user.email,
     resumeText: app.resumeText,
     resumeSummary: summaryParsed.success ? summaryParsed.data : null,
     difficulty,
-    durationMinutes: Number(durationMinutes) || 90,
+    durationMinutes: Number(durationMinutes) || undefined,
   });
 
   const project = await prisma.technicalProjectAssessment.upsert({
@@ -913,7 +792,9 @@ export const getRound2State = ah(async (req, res) => {
     }
   }
 
-  res.json({ ok: true, project });
+  // Candidates never receive hidden test data or expected QC decisions.
+  const view = project && !req.staff ? { ...project, taskSpec: candidateTaskSpec(project.taskSpec as unknown as Round2TaskSpec) } : project;
+  res.json({ ok: true, project: view });
 });
 
 /**
@@ -932,8 +813,17 @@ export const startRound2 = ah(async (req, res) => {
     throw new HttpError(410, "assessment_link_expired");
   }
 
-  if (project.submittedAt) {
-    return res.status(409).json({ error: "Round 2 project has already been submitted." });
+  if (project.submittedAt) throw new HttpError(409, "already_submitted");
+  if (project.status !== "INVITED" && project.status !== "IN_PROGRESS") throw new HttpError(409, "live_task_not_ready");
+  if (!project.startedAt) {
+    if (!project.scheduledSlotStart || !project.scheduledSlotEnd) {
+      throw new HttpError(409, "live_task_not_booked", "Book a time slot for your Round 2 live task first");
+    }
+    const opensAt = project.scheduledSlotStart.getTime() - ROUND2_EARLY_OPEN_MINUTES * 60_000;
+    if (Date.now() < opensAt) {
+      throw new HttpError(425, "live_task_not_open_yet", `Your live task opens at ${formatInTimeZone(new Date(opensAt), tenant.timezone)}`);
+    }
+    if (Date.now() > project.scheduledSlotEnd.getTime()) throw new HttpError(410, "assessment_link_expired");
   }
 
   const updated = await prisma.technicalProjectAssessment.update({
@@ -945,188 +835,156 @@ export const startRound2 = ah(async (req, res) => {
     },
   });
 
-  res.json({ ok: true, project: updated });
+  res.json({ ok: true, project: { ...updated, taskSpec: candidateTaskSpec(updated.taskSpec as unknown as Round2TaskSpec) } });
 });
+
+const MAX_CODE_CHARS = 128 * 1024;
+const lastRunAt = new Map<string, number>();
 
 /**
  * POST /api/t/:tenantSlug/workflow/applications/:appId/round2/run-sandbox
- * Executes IT code in isolated Docker/VM sandbox OR simulates Chemical P&ID state-machine physics.
+ * IT: runs the candidate's program on the visible sample tests, or once on custom stdin.
+ * CHEMICAL: simulates the plant and returns the visible target checks.
  */
 export const runRound2Sandbox = ah(async (req, res) => {
   const tenant = tenantOf(req);
   const { appId } = req.params;
-  const { domain, runtime, submissionFiles = [], chemicalState } = req.body || {};
+  const { language, code, customInput, chemicalState } = req.body || {};
 
-  const app = await prisma.application.findFirst({
-    where: { id: appId, tenantId: tenant.id },
-    include: { technicalProject: true },
-  });
-  const taskSpec = (app?.technicalProject?.taskSpec as unknown as Round2TaskSpec | undefined) || undefined;
-  const effectiveDomain =
-    domain === "CHEMICAL" || domain === "IT"
-      ? domain
-      : taskSpec?.domain || (taskSpec?.chemicalSandbox ? "CHEMICAL" : "IT");
+  const project = await prisma.technicalProjectAssessment.findFirst({ where: { applicationId: appId, tenantId: tenant.id } });
+  if (!project) throw notFound("round2_project");
+  if (!req.staff && (project.status !== "IN_PROGRESS" || project.submittedAt)) throw new HttpError(409, "live_task_not_in_progress");
+  const now = Date.now();
+  if (now - (lastRunAt.get(project.id) ?? 0) < 1000) throw new HttpError(429, "run_too_fast");
+  lastRunAt.set(project.id, now);
 
-  if (effectiveDomain === "CHEMICAL") {
-    const sim = simulateChemicalPlantState(
-      chemicalState || taskSpec?.chemicalSandbox?.initialControls,
-      taskSpec?.chemicalSandbox?.batchSamples,
-      taskSpec?.chemicalSandbox?.targetAssertions,
-    );
-    return res.json({ ok: true, domain: "CHEMICAL", ...sim });
+  const spec = project.taskSpec as unknown as Round2TaskSpec;
+  if (spec.domain === "CHEMICAL" && spec.chemicalSandbox) {
+    const { publicState, results } = runChemicalChecks(spec, chemicalState, false);
+    return res.json({
+      ok: true,
+      domain: "CHEMICAL",
+      state: publicState,
+      assertionResults: results.map((r) => ({ id: r.id, title: r.title, passed: r.passed, actual: r.actual, expected: r.expected })),
+    });
   }
 
-  const files: SubmissionFile[] = Array.isArray(submissionFiles) ? submissionFiles : [];
-  const execResult = await runItSandbox({
-    runtime: runtime || taskSpec?.itSandbox?.runtime,
-    files,
-    taskSpec,
-  });
-  return res.json({ ok: true, domain: "IT", ...execResult });
+  const ch = spec.codingChallenge;
+  if (!ch) throw new HttpError(409, "live_task_not_ready");
+  const lang = isCodeLanguage(language) && ch.languages.includes(language) ? language : ch.defaultLanguage;
+  const src = typeof code === "string" ? code : "";
+  if (!src.trim()) throw new HttpError(400, "code_required");
+  if (src.length > MAX_CODE_CHARS) throw new HttpError(413, "code_too_large");
+
+  if (typeof customInput === "string") {
+    const out = await runOnce(lang, src, customInput.slice(0, 100_000));
+    return res.json({ ok: true, domain: "IT", mode: "custom", language: lang, ...out });
+  }
+  const run = await runCodeTests({ language: lang, code: src, tests: ch.tests.filter((t) => !t.hidden) });
+  return res.json({ ok: true, domain: "IT", mode: "samples", ...run });
 });
 
 /**
  * POST /api/t/:tenantSlug/workflow/applications/:appId/round2/submit
- * Candidate submits source files, architecture notes & deliverables.
- * Automatically runs static validation + AI rubric evaluation & sets AI_EVALUATION_COMPLETED.
+ * Grades the live task on every test case (hidden ones included), decides the
+ * outcome automatically and emails the candidate.
  */
 export const submitRound2 = ah(async (req, res) => {
   const tenant = tenantOf(req);
   const { appId } = req.params;
-  const {
-    submissionFiles = [],
-    architectureNotes = "",
-    repoUrl = "",
-    chemicalState = null,
-    proctoringReports = [],
-    disqualified = false,
-  } = req.body || {};
+  const { language, code, submissionFiles, architectureNotes = "", chemicalState = null } = req.body || {};
 
   const app = await prisma.application.findFirst({
     where: { id: appId, tenantId: tenant.id },
-    include: { user: true, job: true, technicalProject: true },
+    include: { job: true, technicalProject: true },
   });
   if (!app || !app.technicalProject) throw notFound("round2_project");
-
   const project = app.technicalProject;
-  if (candidateLinkExpired(project.inviteSentAt, project.candidateOpenedAt)) {
-    throw new HttpError(410, "assessment_link_expired");
-  }
-  const taskSpec = project.taskSpec as unknown as Round2TaskSpec;
-  const files: SubmissionFile[] = Array.isArray(submissionFiles) ? submissionFiles : [];
+  if (project.submittedAt) throw new HttpError(409, "already_submitted");
+  if (project.status !== "IN_PROGRESS") throw new HttpError(409, "live_task_not_in_progress");
+
+  const spec = project.taskSpec as unknown as Round2TaskSpec;
+  const files = Array.isArray(submissionFiles) ? submissionFiles : [];
+  const src = typeof code === "string" ? code : String(files[0]?.content ?? "");
+  if (src.length > MAX_CODE_CHARS) throw new HttpError(413, "code_too_large");
+
+  // Claim the submission atomically so a double click cannot grade twice.
+  const now = new Date();
+  const claimed = await prisma.technicalProjectAssessment.updateMany({
+    where: { id: project.id, submittedAt: null },
+    data: { status: "SUBMITTED", submittedAt: now },
+  });
+  if (claimed.count !== 1) throw new HttpError(409, "already_submitted");
+
+  const fresh = await prisma.technicalProjectAssessment.findUniqueOrThrow({ where: { id: project.id }, select: { submissionMeta: true } });
+  const meta = (fresh.submissionMeta ?? {}) as Record<string, unknown>;
+  const alerts = Array.isArray(meta.proctoringAlerts) ? meta.proctoringAlerts : [];
+  const disqualified = alerts.length >= MAX_PROCTORING_ALERTS;
+  const deadline = project.startedAt ? project.startedAt.getTime() + project.durationMinutes * 60_000 : null;
+  const lateSeconds = deadline && now.getTime() > deadline ? Math.round((now.getTime() - deadline) / 1000) : 0;
+
+  const report = await gradeRound2Submission({ spec, language, code: src, chemicalState });
+  const passed = report.passed && !disqualified;
+  const ext = { javascript: "js", typescript: "ts", python: "py", java: "java" } as const;
 
   await prisma.technicalProjectAssessment.update({
     where: { id: project.id },
     data: {
-      status: "SUBMITTED",
-      submittedAt: new Date(),
-      submissionFiles: files as unknown as Prisma.InputJsonValue,
-      architectureNotes: String(architectureNotes),
-      repoUrl: repoUrl ? String(repoUrl) : null,
+      status: disqualified ? "AI_EVALUATION_COMPLETED" : passed ? "PASSED" : "REJECTED",
+      submissionFiles: (spec.domain === "IT" && report.language
+        ? [{ filename: `main.${ext[report.language]}`, language: report.language, content: src }]
+        : []) as Prisma.InputJsonValue,
+      architectureNotes: String(architectureNotes).slice(0, 5000),
       submissionMeta: {
+        ...meta,
         chemicalState,
-        proctoringReports,
-        disqualified: Boolean(disqualified),
-        violationCount: Array.isArray(proctoringReports) ? proctoringReports.length : 0,
+        language: report.language ?? null,
+        disqualified,
+        violationCount: alerts.length,
+        lateSeconds,
       } as Prisma.InputJsonValue,
+      aiReport: { ...report, passed } as unknown as Prisma.InputJsonValue,
+      evaluatedAt: new Date(),
+      evaluatedModel: report.evaluatedModel,
+      hrDecision: disqualified ? "PENDING" : passed ? "APPROVED" : "REJECTED",
+      hrDecisionBy: disqualified ? null : "automation",
+      hrDecisionAt: disqualified ? null : new Date(),
     },
   });
 
-  const summaryParsed = resumeSummarySchema.safeParse(app.resumeSummary ?? {});
-
-  // Automatically execute live task test cases (IT sandbox or Chemical physics simulator)
-  let sandboxEvaluation: any = null;
-  if (taskSpec?.domain === "CHEMICAL" || Boolean(taskSpec?.chemicalSandbox)) {
-    try {
-      sandboxEvaluation = simulateChemicalPlantState(chemicalState || {}, taskSpec as any);
-    } catch {
-      sandboxEvaluation = null;
-    }
-  } else if (files.length > 0) {
-    try {
-      sandboxEvaluation = await runItSandbox({
-        runtime: (taskSpec as any)?.itSandbox?.runtime,
-        files,
-        taskSpec,
-      });
-    } catch {
-      sandboxEvaluation = null;
-    }
+  const outcome = await applyRound2Outcome({ applicationId: app.id, tenant, report: { ...report, passed }, disqualified });
+  if (outcome.outcome !== "ON_HOLD") {
+    await prisma.technicalProjectAssessment.update({ where: { id: project.id }, data: { decisionEmailSentAt: new Date() } });
   }
 
-  const aiReport = await evaluateRound2TechnicalProject({
-    jobTitle: app.job.title,
-    taskSpec,
-    submissionFiles: files,
-    architectureNotes: String(architectureNotes),
-    repoUrl,
-    chemicalState,
-    candidateSkills: summaryParsed.success ? summaryParsed.data.skills : [],
-  });
-
-  const mergedReport = {
-    ...aiReport,
-    sandboxEvaluation,
-  };
-
-  // Autonomous Round 2 decision: no human interviewer required
-  const passCutoff = tenant.eligibilityThreshold ?? 70;
-  const passedRound2 =
-    !disqualified &&
-    (aiReport.overallScore >= passCutoff || aiReport.recommendation === "PASS");
-
-  const nextProjectStatus = passedRound2 ? "PASSED" : "REJECTED";
-  const nextStage = passedRound2 ? "INTERVIEW" : "ON_HOLD";
-
-  const completed = await prisma.technicalProjectAssessment.update({
-    where: { id: project.id },
-    data: {
-      status: nextProjectStatus,
-      aiReport: mergedReport as unknown as Prisma.InputJsonValue,
-      evaluatedAt: new Date(),
-      evaluatedModel: aiReport.evaluatedModel,
-    },
-  });
-
-  await prisma.application.update({
-    where: { id: app.id },
-    data: {
-      stage: nextStage,
-      holdReason: passedRound2
-        ? null
-        : disqualified
-          ? "Round 2 placed on hold due to proctoring alerts."
-          : `Round 2 AI evaluation score (${aiReport.overallScore}/100) did not meet the ${passCutoff}/100 threshold.`,
-    },
-  });
-
   await internalEvent(app.id, "round2_submitted", {
-    projectId: completed.id,
-    overallScore: aiReport.overallScore,
-    recommendation: aiReport.recommendation,
-    passedRound2,
-    autoEvaluated: true,
+    projectId: project.id,
+    score: report.overallScore,
+    tests: `${report.testSummary.passed}/${report.testSummary.total}`,
+    outcome: outcome.outcome,
+    lateSeconds,
   }, app.userId);
 
-  if (passedRound2) {
-    void sendTrackedTemplate({
-      tenantId: tenant.id,
-      applicationId: app.id,
-      to: app.user.email,
-      template: "round2_passed",
-      tenant,
-      vars: { jobTitle: app.job.title, score: String(aiReport.overallScore) },
-      path: `/${tenant.slug}/applications/${app.id}/interviews`,
-      dedupKey: `r2-auto-pass-${app.id}`,
-    }).catch(() => undefined);
+  if (spec.domain === "IT" && src.trim() && report.language) {
+    void aiCodeReview({ jobTitle: app.job.title, spec, language: report.language, code: src, report })
+      .then(async (review) => {
+        if (!review) return;
+        const cur = await prisma.technicalProjectAssessment.findUnique({ where: { id: project.id }, select: { aiReport: true } });
+        await prisma.technicalProjectAssessment.update({
+          where: { id: project.id },
+          data: { aiReport: { ...((cur?.aiReport as object) ?? {}), ...review } as Prisma.InputJsonValue },
+        });
+      })
+      .catch((err) => logger.warn({ err, applicationId: app.id }, "Round 2 code review failed"));
   }
 
   res.json({
     ok: true,
-    project: completed,
-    aiReport: mergedReport,
-    passedRound2,
-    stage: nextStage,
+    passedRound2: passed,
+    outcome: outcome.outcome,
+    stage: outcome.outcome === "PASSED" ? "INTERVIEW" : outcome.outcome === "REJECTED" ? "REJECTED" : "ON_HOLD",
+    finalRoundId: outcome.finalRound?.id ?? null,
+    aiReport: { ...report, passed },
   });
 });
 
@@ -1170,35 +1028,20 @@ export const decideRound2 = ah(async (req, res) => {
 
   let emailResult: any = null;
   let round3Interview: any = null;
+  const rep = (app.technicalProject.aiReport ?? {}) as { overallScore?: number; passPercentage?: number; testSummary?: { passed: number; total: number } };
+  const resultVars = {
+    jobTitle: app.job.title,
+    score: String(rep.overallScore ?? "-"),
+    tests: rep.testSummary ? `${rep.testSummary.passed}/${rep.testSummary.total} test cases passed` : "reviewed by the hiring team",
+    passMark: String(rep.passPercentage ?? 70),
+  };
 
   if (decision === "APPROVED") {
-    // Unlock Round 3 HR Interview
-    const existingR3 = await prisma.interviewRound.findFirst({
-      where: { applicationId: app.id, sequence: 3 },
+    round3Interview = await openFinalRound(app.id, tenant, {
+      name: req.user?.displayName || req.user?.email || "Hiring team",
+      title: req.staff?.role ?? "Interviewer",
+      staffUserId: req.user?.id ?? null,
     });
-
-    if (!existingR3) {
-      round3Interview = await prisma.interviewRound.create({
-        data: {
-          applicationId: app.id,
-          sequence: 3,
-          title: "Round 3: Final HR & Leadership Interview",
-          description: "Final proctored HR interview covering leadership, role alignment, and offer readiness.",
-          durationMinutes: 45,
-          status: "AWAITING_BOOKING",
-          roomName: `bh-r3-${app.id.slice(-8)}-${crypto.randomBytes(3).toString("hex")}`,
-          hrDecision: "PENDING",
-          panelists: {
-            create: [
-              { name: "Tanuja HR", title: "Head of Talent & People" },
-            ],
-          },
-        },
-        include: { panelists: true, slots: true },
-      });
-    } else {
-      round3Interview = existingR3;
-    }
 
     await prisma.application.update({
       where: { id: app.id },
@@ -1211,9 +1054,10 @@ export const decideRound2 = ah(async (req, res) => {
       to: app.user.email,
       template: "round2_passed",
       tenant,
-      vars: { jobTitle: app.job.title },
+      vars: { ...resultVars, bookBy: formatInTimeZone(round3Interview.bookByAt ?? new Date(Date.now() + 5 * 86_400_000), tenant.timezone) },
       path: `/${tenant.slug}/applications/${app.id}/interviews`,
-      dedupKey: `r2-pass-${updated.id}`,
+      buttonLabel: "Book your final round slot",
+      dedupKey: `r2-pass-${app.id}`,
     });
 
     await prisma.technicalProjectAssessment.update({
@@ -1234,9 +1078,9 @@ export const decideRound2 = ah(async (req, res) => {
       to: app.user.email,
       template: "round2_rejected",
       tenant,
-      vars: { jobTitle: app.job.title },
+      vars: resultVars,
       path: `/${tenant.slug}/applications/${app.id}`,
-      dedupKey: `r2-reject-${updated.id}`,
+      dedupKey: `r2-reject-${app.id}`,
     });
 
     await prisma.technicalProjectAssessment.update({
@@ -1270,8 +1114,8 @@ export const scheduleRound3 = ah(async (req, res) => {
     scheduledStart,
     scheduledEnd,
     durationMinutes = 45,
-    panelistName = "Tanuja HR",
-    panelistTitle = "Head of Talent & People",
+    panelistName = req.user?.displayName || req.user?.email || "Hiring team",
+    panelistTitle = req.staff?.role ?? "Interviewer",
   } = req.body || {};
 
   const app = await prisma.application.findFirst({
@@ -1381,137 +1225,109 @@ export const recordRound3Attendance = ah(async (req, res) => {
   res.json({ ok: true, round: updated });
 });
 
+/** The final round for an application, which must have taken place before HR can record an outcome. */
+async function heldFinalRound(appId: string, tenantId: string) {
+  const app = await prisma.application.findFirst({
+    where: { id: appId, tenantId },
+    include: { user: true, job: true, candidate: true },
+  });
+  if (!app) throw notFound("application");
+  const round = await finalRoundOf(app.id);
+  if (!round) throw new HttpError(409, "final_round_missing", "This candidate has not reached the final round");
+  if (round.status === "CANCELLED" || round.status === "AWAITING_BOOKING" || !round.scheduledStart) {
+    throw new HttpError(409, "final_round_not_held", "The final round interview has not been booked yet");
+  }
+  if (round.status !== "COMPLETED" && round.scheduledStart > new Date()) {
+    throw new HttpError(409, "final_round_not_held", "You can record the outcome once the final round interview has started");
+  }
+  return { app, round };
+}
+
 /**
  * POST /api/t/:tenantSlug/workflow/applications/:appId/round3/feedback
- * HR records Round 3 interview feedback, score, and comments -> sets stage to ROUND3_PENDING_FINAL_HR_APPROVAL.
+ * HR records final round interview feedback and score (no decision yet).
  */
 export const saveRound3Feedback = ah(async (req, res) => {
   const tenant = tenantOf(req);
-  const { appId } = req.params;
-  const { feedback = "", score = 85, recommendation = "HIRE" } = req.body || {};
-
-  const app = await prisma.application.findFirst({
-    where: { id: appId, tenantId: tenant.id },
-  });
-  if (!app) throw notFound("application");
-
-  let round = await prisma.interviewRound.findFirst({
-    where: { applicationId: app.id, sequence: 3 },
-  });
-  if (!round) {
-    round = await prisma.interviewRound.create({
-      data: {
-        applicationId: app.id,
-        sequence: 3,
-        title: "Round 3: Final HR & Leadership Interview",
-        durationMinutes: 45,
-        status: "COMPLETED",
-        roomName: `bh-r3-${app.id.slice(-8)}-${crypto.randomBytes(3).toString("hex")}`,
-      },
-    });
-  }
+  const { feedback = "", score, recommendation = "" } = req.body || {};
+  const { app, round } = await heldFinalRound(String(req.params.appId), tenant.id);
+  if (round.hrDecision === "HIRED" || round.hrDecision === "REJECTED") throw new HttpError(409, "final_round_decided");
 
   const updatedRound = await prisma.interviewRound.update({
     where: { id: round.id },
     data: {
       status: "COMPLETED",
-      hrFeedback: String(feedback),
-      hrScore: Number(score) || 0,
-      hrRecommendation: String(recommendation),
+      hrFeedback: String(feedback).slice(0, 5000),
+      hrScore: Number.isFinite(Number(score)) ? Math.max(0, Math.min(100, Number(score))) : null,
+      hrRecommendation: String(recommendation).slice(0, 40) || null,
       hrDecision: "PENDING",
     },
   });
-
-  await prisma.application.update({
-    where: { id: app.id },
-    data: { stage: "ROUND3_PENDING_FINAL_HR_APPROVAL" },
-  });
-
+  await prisma.application.update({ where: { id: app.id }, data: { stage: "ROUND3_PENDING_FINAL_HR_APPROVAL" } });
   res.json({ ok: true, round: updatedRound, stage: "ROUND3_PENDING_FINAL_HR_APPROVAL" });
 });
 
 /**
  * POST /api/t/:tenantSlug/workflow/applications/:appId/round3/decision
- * HR records Round 3 interview feedback, score, and final selection decision (HIRED / REJECTED).
+ * Final round outcome. SELECTED (alias HIRED) → "you are selected" email; when `annualCtc` is sent
+ * the offer letter is generated from the uploaded template straight away (draft for approval).
+ * REJECTED → application closed with an email. The candidate becomes an employee only on joining.
  */
 export const decideRound3 = ah(async (req, res) => {
   const tenant = tenantOf(req);
-  const { appId } = req.params;
-  const {
-    feedback = "",
-    score = 85,
-    recommendation = "HIRE",
-    decision,
-    decidedBy = "HR Admin",
-  } = req.body || {};
+  const { feedback = "", score, recommendation = "", decision, annualCtc, joiningDate, location, department } = req.body || {};
+  const selected = decision === "SELECTED" || decision === "HIRED";
+  if (!selected && decision !== "REJECTED") throw new HttpError(400, "bad_request", "decision must be SELECTED or REJECTED");
 
-  if (decision !== "HIRED" && decision !== "REJECTED") {
-    return res.status(400).json({ error: "decision must be HIRED or REJECTED" });
+  const { app, round } = await heldFinalRound(String(req.params.appId), tenant.id);
+  if (round.hrDecision === "HIRED" || round.hrDecision === "REJECTED") {
+    throw new HttpError(409, "final_round_decided", `The final round outcome was already recorded (${round.hrDecision === "HIRED" ? "selected" : "not selected"})`);
   }
-
-  const app = await prisma.application.findFirst({
-    where: { id: appId, tenantId: tenant.id },
-    include: { user: true, job: true },
-  });
-  if (!app) throw notFound("application");
-
-  let round = await prisma.interviewRound.findFirst({
-    where: { applicationId: app.id, sequence: 3 },
-  });
-
-  if (!round) {
-    round = await prisma.interviewRound.create({
-      data: {
-        applicationId: app.id,
-        sequence: 3,
-        title: "Round 3: Final HR & Leadership Interview",
-        durationMinutes: 45,
-        status: "COMPLETED",
-        roomName: `bh-r3-${app.id.slice(-8)}-${crypto.randomBytes(3).toString("hex")}`,
-      },
-    });
-  }
+  const staffEmail = req.user?.email ?? "HR";
 
   const updatedRound = await prisma.interviewRound.update({
     where: { id: round.id },
     data: {
       status: "COMPLETED",
-      hrFeedback: String(feedback),
-      hrScore: Number(score) || 0,
-      hrRecommendation: String(recommendation),
-      hrDecision: decision,
-      hrDecidedBy: String(decidedBy),
+      hrFeedback: feedback ? String(feedback).slice(0, 5000) : round.hrFeedback,
+      hrScore: Number.isFinite(Number(score)) && score !== "" && score !== null ? Math.max(0, Math.min(100, Number(score))) : round.hrScore,
+      hrRecommendation: recommendation ? String(recommendation).slice(0, 40) : round.hrRecommendation,
+      hrDecision: selected ? FINAL_ROUND_SELECTED : "REJECTED",
+      hrDecidedBy: staffEmail,
       hrDecidedAt: new Date(),
       decisionEmailSentAt: new Date(),
     },
   });
 
-  if (decision === "HIRED") {
-    await prisma.application.update({
-      where: { id: app.id },
-      data: { stage: "HIRED" },
-    });
-
+  if (selected) {
+    await prisma.application.update({ where: { id: app.id }, data: { stage: "INTERVIEW" } });
     const emailResult = await sendTrackedTemplate({
       tenantId: tenant.id,
       applicationId: app.id,
       to: app.user.email,
-      template: "hired",
+      template: "final_round_selected",
       tenant,
       vars: { jobTitle: app.job.title },
       path: `/${tenant.slug}/applications/${app.id}`,
-      dedupKey: `r3-hire-${updatedRound.id}`,
+      buttonLabel: "Open candidate portal",
+      dedupKey: `r3-selected-${updatedRound.id}`,
     });
+    await publishMilestone({ applicationId: app.id, type: "final_round_selected", email: false, data: { title: app.job.title } });
+    await internalEvent(app.id, "final_round_selected", { roundId: updatedRound.id, by: staffEmail }, req.user?.id ?? null);
 
-    await internalEvent(app.id, "hired", { roundId: updatedRound.id, score, feedback }, app.userId);
-    return res.json({ ok: true, round: updatedRound, decision, emailResult });
+    let offer = null;
+    let offerError: string | null = null;
+    if (annualCtc !== undefined && annualCtc !== null && annualCtc !== "") {
+      try {
+        offer = await generateOfferDraft({ tenant, applicationId: app.id, annualCtc, joiningDate, location, department });
+      } catch (err) {
+        offerError = err instanceof Error ? err.message : "Offer generation failed";
+      }
+    }
+    return res.json({ ok: true, round: updatedRound, decision: "SELECTED", emailResult, offer, offerError });
   }
 
-  await prisma.application.update({
-    where: { id: app.id },
-    data: { stage: "REJECTED", closedAt: new Date() },
-  });
-
+  await prisma.application.update({ where: { id: app.id }, data: { stage: "REJECTED", closedAt: new Date() } });
   const emailResult = await sendTrackedTemplate({
     tenantId: tenant.id,
     applicationId: app.id,
@@ -1522,8 +1338,8 @@ export const decideRound3 = ah(async (req, res) => {
     path: `/${tenant.slug}/applications/${app.id}`,
     dedupKey: `r3-reject-${updatedRound.id}`,
   });
-
-  await internalEvent(app.id, "application_closed", { round: 3, feedback }, app.userId);
+  await publishMilestone({ applicationId: app.id, type: "application_closed", email: false });
+  await internalEvent(app.id, "application_closed", { round: 3, by: staffEmail }, req.user?.id ?? null);
   return res.json({ ok: true, round: updatedRound, decision, emailResult });
 });
 
@@ -1574,32 +1390,30 @@ export const bookRound1Slot = ah(async (req, res) => {
 export const holdRound1Assessment = ah(async (req, res) => {
   const tenant = tenantOf(req);
   const { appId } = req.params;
-  const { holdReason = "Assessment placed on hold for HR review.", proctoringReports = [] } = req.body || {};
 
   const app = await prisma.application.findFirst({ where: { id: appId, tenantId: tenant.id } });
   if (!app) throw notFound("application");
 
-  const existingResult = (app.screeningResult && typeof app.screeningResult === "object" ? app.screeningResult : {}) as Record<string, unknown>;
+  // Candidates cannot put themselves on hold with arbitrary text: the hold is derived from the
+  // alerts the server has recorded. Staff may hold with their own reason.
+  const isStaff = Boolean(req.staff);
+  const { total } = await alertsForApplication(app.id);
+  if (!isStaff && total < MAX_PROCTORING_ALERTS) throw new HttpError(409, "hold_not_required");
+
+  const holdReason = isStaff && typeof req.body?.holdReason === "string" && req.body.holdReason.trim()
+    ? req.body.holdReason.trim().slice(0, 1000)
+    : app.holdReason || `Assessment stopped after ${total} proctoring alerts — pending HR review.`;
+
   const updated = await prisma.application.update({
     where: { id: app.id },
-    data: {
-      stage: "ON_HOLD",
-      holdReason: String(holdReason),
-      screeningResult: {
-        ...existingResult,
-        proctoringReports: Array.isArray(proctoringReports) ? proctoringReports : [],
-        heldAt: new Date().toISOString(),
-      } as Prisma.InputJsonValue,
-    },
+    data: { stage: "ON_HOLD", holdReason },
   });
-
   await prisma.assessmentInvite.updateMany({
     where: { applicationId: app.id, roundNumber: 1, status: { in: ["INVITED", "IN_PROGRESS"] } },
     data: { hrReviewStatus: "ON_HOLD" },
   });
-
-  await internalEvent(app.id, "on_hold", { reason: String(holdReason), proctoringReports }, app.userId);
-  res.json({ ok: true, application: updated });
+  await internalEvent(app.id, "on_hold", { reason: holdReason, proctoringAlerts: total }, app.userId);
+  res.json({ ok: true, stage: updated.stage, holdReason });
 });
 
 /**

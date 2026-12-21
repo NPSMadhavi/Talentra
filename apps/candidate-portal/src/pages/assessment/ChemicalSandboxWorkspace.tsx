@@ -57,12 +57,14 @@ export function ChemicalSandboxWorkspace({
   appId,
   controls,
   batchSamples,
+  qcRule,
   onChangeControls,
 }: {
   tenantSlug: string;
   appId: string;
   controls: ChemicalControlState;
   batchSamples: ChemicalBatchSampleDto[];
+  qcRule?: string;
   onChangeControls: (next: ChemicalControlState) => void;
 }) {
   const [simulating, setSimulating] = useState(false);
@@ -84,7 +86,8 @@ export function ChemicalSandboxWorkspace({
       });
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
-        throw new Error(err.error || `Simulation returned HTTP ${res.status}`);
+        const code = typeof err?.error === "object" ? err.error?.code : err?.error;
+        throw new Error(code === "run_too_fast" ? "Please wait a moment between simulations." : code || `Simulation returned HTTP ${res.status}`);
       }
       const data = await res.json();
       if (data.state) {
@@ -112,6 +115,9 @@ export function ChemicalSandboxWorkspace({
       : st?.safetyStatus === "RUNAWAY_RISK"
       ? "#ef4444"
       : "#f59e0b";
+
+  const decidedCount = batchSamples.filter((b) => controls.batchDecisions[b.batchId]).length;
+  const spec = batchSamples[0];
 
   const updateControl = <K extends keyof ChemicalControlState>(key: K, value: ChemicalControlState[K]) => {
     onChangeControls({ ...controls, [key]: value });
@@ -206,7 +212,7 @@ export function ChemicalSandboxWorkspace({
               Yield {st ? `${st.yieldPct}%` : "--"}
             </text>
             <text x="745" y="150" textAnchor="middle" fill="#94a3b8" fontSize="9" fontFamily="monospace">
-              QC {st ? `${st.batchCorrectCount}/${st.batchTotalCount}` : "0/3"}
+              QC {decidedCount}/{batchSamples.length} decided
             </text>
           </svg>
         </div>
@@ -285,8 +291,10 @@ export function ChemicalSandboxWorkspace({
 
         <div className="space-y-2.5">
           <h3 className="text-xs font-bold uppercase tracking-wider text-ink-muted">
-            QC Batch Samples (Assay ≥ 99.0% · H₂O ≤ 0.25% · Imp ≤ 100 ppm)
+            QC Batch Samples
+            {spec ? ` (Assay ≥ ${spec.specAssayMin}% · H₂O ≤ ${spec.specMoistureMax}% · Imp ≤ ${spec.specImpurityMax} ppm)` : ""}
           </h3>
+          {qcRule && <p className="text-[11px] leading-relaxed text-ink-2">{qcRule} Decisions are graded when you submit.</p>}
           <div className="space-y-2">
             {batchSamples.map((b) => {
               const current = controls.batchDecisions[b.batchId];

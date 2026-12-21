@@ -1,27 +1,52 @@
 import mammoth from "mammoth";
 import { getDocumentProxy } from "unpdf";
 import { prisma, type Prisma } from "@verity/db";
-import {
-  ACCEPTED_DOCUMENT_MIME,
-  buildExecutiveOfferPdfBytes,
-  resolveOfferDate,
-  titleCaseLocation,
-} from "@verity/shared";
-import { ah, HttpError, notFound } from "../utils/errors.js";
-import { tenantOf } from "../utils/request.js";
-
-const badRequest = (msg: string) => new HttpError(400, "bad_request", msg);
-import { sendTemplate } from "../services/email.service.js";
+import { ACCEPTED_DOCUMENT_MIME } from "@verity/shared";
+import type { Request } from "express";
+import { emailRecruiters, internalEvent, publishMilestone } from "../services/notification.service.js";
 import { autoPopulateEmployeePayroll, normalizeSalaryFigures } from "../services/employeeAutofill.service.js";
 import { storeUpload } from "../services/file.service.js";
 import {
   computeCtcBreakdown,
   defaultOfferTemplateText,
-  generateOfferLetterWithAi,
   parseOfferTemplateWithAi,
   validateDocumentWithAi,
-  type CtcBreakdown,
 } from "../services/offerAi.service.js";
+import {
+  candidateNameOf,
+  dateToYmd,
+  ensureOnboardingTasks,
+  FINAL_ROUND_SELECTED,
+  FINAL_ROUND_SEQUENCE,
+  finalRoundOf,
+  formatYmd,
+  generateOfferDraft,
+  OFFER_RESPONSE_DAYS,
+  offerMeta,
+  offerPdfFor,
+  requireFutureYmd,
+  todayIn,
+  ymdToDate,
+} from "../services/offerFlow.service.js";
+import { changeStage } from "../services/stage.service.js";
+import { ah, conflict, HttpError, notFound } from "../utils/errors.js";
+import { tenantOf, userOf } from "../utils/request.js";
+
+const badRequest = (msg: string) => new HttpError(400, "bad_request", msg);
+
+async function isActiveStaff(req: Request): Promise<boolean> {
+  if (!req.user) return false;
+  const staff = await prisma.admin.findUnique({
+    where: { userId_tenantId: { userId: req.user.id, tenantId: tenantOf(req).id } },
+  });
+  return Boolean(staff?.isActive);
+}
+
+/** True when the signed-in user is the candidate on this application or active staff of the tenant. */
+async function canAccessApplication(req: Request, applicationUserId: string): Promise<boolean> {
+  if (!req.user) return false;
+  return req.user.id === applicationUserId || isActiveStaff(req);
+}
 
 const DEFAULT_DOC_CONFIGS = [
   {
@@ -71,41 +96,6 @@ async function ensureDocConfigs(tenantId: string) {
   return prisma.onboardingTemplateItem.findMany({
     where: { tenantId },
     orderBy: { order: "asc" },
-  });
-}
-
-async function ensureApplicationTasks(tenantId: string, applicationId: string) {
-  const existing = await prisma.onboardingTask.findMany({
-    where: { applicationId },
-    orderBy: { order: "asc" },
-  });
-  if (existing.length > 0) return existing;
-
-  const configs = await ensureDocConfigs(tenantId);
-  await prisma.onboardingTask.createMany({
-    data: configs.map((c, idx) => ({
-      applicationId,
-      title: c.title,
-      description: c.description,
-      required: c.required,
-      order: c.order ?? idx,
-      status: "PENDING",
-    })),
-  });
-  return prisma.onboardingTask.findMany({
-    where: { applicationId },
-    orderBy: { order: "asc" },
-  });
-}
-
-async function transitionToPayroll(_tenantId: string, applicationId: string, confirmedDate: Date) {
-  await prisma.application.update({
-    where: { id: applicationId },
-    data: { stage: "HIRED" },
-  });
-  return autoPopulateEmployeePayroll(applicationId, {
-    joiningDate: confirmedDate,
-    trigger: "onboarding_confirmed",
   });
 }
 
@@ -161,6 +151,25 @@ export const getLifecycleState = ah(async (req, res) => {
     applications,
     payrollEmployees,
   });
+});
+
+/**
+ * GET /api/t/:slug/lifecycle/onboarding/:appId
+ * One application's joining details, negotiation history and payroll record (owner or staff only).
+ */
+export const getCandidateOnboardingState = ah(async (req, res) => {
+  const tenant = tenantOf(req);
+  const app = await prisma.application.findFirst({
+    where: { id: String(req.params.appId ?? ""), tenantId: tenant.id },
+    select: {
+      id: true,
+      joiningDetails: true,
+      negotiations: { orderBy: { createdAt: "asc" } },
+      payroll: true,
+    },
+  });
+  if (!app) throw notFound("application");
+  res.json({ ok: true, joiningDetails: app.joiningDetails, negotiations: app.negotiations, payroll: app.payroll });
 });
 
 /**
@@ -228,259 +237,111 @@ export const uploadOfferTemplate = ah(async (req, res) => {
 
 /**
  * POST /api/t/:slug/lifecycle/offers/generate
+ * Builds the offer letter from the uploaded template once the admin sets the CTC. Only for
+ * candidates selected in the final round; the result is a draft until the admin approves it.
  */
 export const generateOfferForCandidate = ah(async (req, res) => {
   const tenant = tenantOf(req);
-  const { applicationId, annualCtc, joiningDate, department, location, templateId } = req.body || {};
+  const { applicationId, annualCtc, joiningDate, department, location, employmentType, templateId } = req.body || {};
   if (!applicationId) throw badRequest("applicationId is required");
-  const ctcNum = Number(annualCtc);
-  if (!Number.isFinite(ctcNum) || ctcNum <= 0) throw badRequest("Valid annualCtc is required");
-
-  const app = await prisma.application.findFirst({
-    where: { id: String(applicationId), tenantId: tenant.id },
-    include: { user: true, candidate: true, job: true },
+  const offer = await generateOfferDraft({
+    tenant,
+    applicationId: String(applicationId),
+    annualCtc,
+    joiningDate,
+    department,
+    location,
+    employmentType,
+    templateId,
   });
-  if (!app) throw notFound("application");
-
-  const template = templateId
-    ? await prisma.offerTemplate.findFirst({ where: { id: String(templateId), tenantId: tenant.id } })
-    : await prisma.offerTemplate.findFirst({
-        where: { tenantId: tenant.id, isActive: true },
-        orderBy: { createdAt: "desc" },
-      });
-
-  const parsedTpl = (template?.parsedStructure as { normalizedTemplate?: string } | null)?.normalizedTemplate;
-  const templateText = parsedTpl || template?.rawText || defaultOfferTemplateText();
-
-  const candidateName =
-    app.user.displayName ||
-    [app.candidate?.firstName, app.candidate?.lastName].filter(Boolean).join(" ") ||
-    app.user.email;
-  const dept = String(department || app.job.department || "Engineering");
-  const loc = String(location || app.job.location || "Singapore (Hybrid)");
-  const targetJoinDate =
-    joiningDate ||
-    new Date(Date.now() + 21 * 24 * 60 * 60 * 1000).toLocaleDateString("en-US", {
-      year: "numeric",
-      month: "long",
-      day: "numeric",
-    });
-
-  const breakdown = computeCtcBreakdown(ctcNum);
-  const generatedText = await generateOfferLetterWithAi({
-    templateText,
-    candidateName,
-    candidateEmail: app.user.email,
-    jobTitle: app.job.title,
-    department: dept,
-    location: loc,
-    companyName: tenant.name || "Talentra AI",
-    joiningDate: targetJoinDate,
-    referenceNo: app.reference,
-    breakdown,
-  });
-
-  const terms = [
-    { label: "Position", value: app.job.title },
-    { label: "Department", value: dept },
-    { label: "Annual CTC", value: `${breakdown.annualCtc.toLocaleString("en-US")}` },
-    { label: "Gross Annual Salary", value: `${breakdown.grossAnnual.toLocaleString("en-US")}` },
-    { label: "Net Take-Home (Monthly)", value: `${breakdown.netMonthly.toLocaleString("en-US")}/mo` },
-    { label: "Work Location", value: loc },
-    { label: "Proposed Joining Date", value: targetJoinDate },
-  ];
-
-  const offer = await prisma.offer.upsert({
-    where: { applicationId: app.id },
-    create: {
-      applicationId: app.id,
-      status: "DRAFT",
-      approvalStatus: "PENDING_APPROVAL",
-      annualCtc: breakdown.annualCtc,
-      ctcBreakdown: breakdown as unknown as Prisma.InputJsonValue,
-      generatedText,
-      terms: terms as unknown as Prisma.InputJsonValue,
-      message: `AI-generated offer letter for ${candidateName} (${app.job.title}). Pending HR/Admin approval before dispatch.`,
-      respondBy: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
-    },
-    update: {
-      status: "DRAFT",
-      approvalStatus: "PENDING_APPROVAL",
-      annualCtc: breakdown.annualCtc,
-      ctcBreakdown: breakdown as unknown as Prisma.InputJsonValue,
-      generatedText,
-      terms: terms as unknown as Prisma.InputJsonValue,
-      message: `AI-generated offer letter for ${candidateName} (${app.job.title}). Pending HR/Admin approval before dispatch.`,
-      approvedBy: null,
-      approvedAt: null,
-    },
-  });
-
+  await internalEvent(offer.applicationId, "offer_generated", { offerId: offer.id, annualCtc: offer.annualCtc }, userOf(req).id);
   res.json({ ok: true, offer });
 });
 
-export const downloadOfferPdf = ah(async (req, res) => {
-  const tenant = tenantOf(req);
-  const offerId = String(req.params.offerId || "");
-  const offer = await prisma.offer.findFirst({
-    where: { id: offerId, application: { tenantId: tenant.id } },
-    include: {
-      application: {
-        include: {
-          user: true,
-          candidate: true,
-          job: true,
-        },
-      },
-    },
-  });
-  if (!offer) throw notFound("offer");
-
-  const app = offer.application;
-  const candidateName =
-    app.user.displayName ||
-    [app.candidate?.firstName, app.candidate?.lastName].filter(Boolean).join(" ") ||
-    app.user.email;
-  const loc = titleCaseLocation(app.job.location || app.candidate?.city || "Headquarters");
-  const addr = titleCaseLocation(app.candidate?.city || app.job.location || "Headquarters");
-
-  const pdfBytes = buildExecutiveOfferPdfBytes({
-    companyName: tenant.name || "Talentra AI",
-    companyEmail: tenant.supportEmail || undefined,
-    referenceNo: app.reference,
-    offerDate: resolveOfferDate(offer.updatedAt.toISOString(), 0),
-    offerExpiryDate: resolveOfferDate(offer.respondBy?.toISOString(), 7),
-    joiningDate: resolveOfferDate(undefined, 21),
-    candidateName,
-    candidateEmail: app.user.email,
-    candidateAddress: addr,
-    roleTitle: app.job.title,
-    department: app.job.department || "Engineering",
-    employmentType: app.job.employmentType || "Full-Time Permanent",
-    workLocation: loc,
-    annualCtc: offer.annualCtc || 0,
-    bodyText: offer.generatedText || undefined,
-    acceptedSignature: offer.signatureName || undefined,
-    acceptedAt: offer.respondedAt?.toISOString() || undefined,
-  });
-
-  const safeName = candidateName.replace(/[^a-zA-Z0-9_-]+/g, "_") || "Candidate";
-  res.setHeader("Content-Type", "application/pdf");
-  res.setHeader("Content-Disposition", `attachment; filename="${safeName}_Offer_Letter.pdf"`);
-  res.send(Buffer.from(pdfBytes));
-});
-
 /**
- * POST /api/t/:slug/lifecycle/offers/:offerId/approve-send
+ * PUT /api/t/:slug/lifecycle/offers/:offerId/letter
+ * Lets the admin correct the generated letter text before approving it.
  */
-export const approveAndSendOffer = ah(async (req, res) => {
+export const updateOfferLetterText = ah(async (req, res) => {
   const tenant = tenantOf(req);
-  const { offerId } = req.params;
-  const offer = await prisma.offer.findFirst({
-    where: { id: offerId, application: { tenantId: tenant.id } },
-    include: {
-      application: {
-        include: { user: true, job: true },
-      },
-    },
-  });
+  const text = String(req.body?.generatedText ?? "").trim();
+  if (text.length < 40) throw badRequest("The letter text is too short");
+  const offer = await prisma.offer.findFirst({ where: { id: String(req.params.offerId), application: { tenantId: tenant.id } } });
   if (!offer) throw notFound("offer");
-
-  const updated = await prisma.offer.update({
-    where: { id: offer.id },
-    data: {
-      status: "SENT",
-      approvalStatus: "SENT",
-      approvedBy: req.user?.email || "Admin",
-      approvedAt: new Date(),
-      sentAt: new Date(),
-    },
-  });
-
-  await prisma.application.update({
-    where: { id: offer.applicationId },
-    data: { stage: "OFFER" },
-  });
-
-  await ensureApplicationTasks(tenant.id, offer.applicationId);
-
-  const respondByStr = offer.respondBy.toLocaleDateString("en-US", {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-  });
-
-  const candidateName = offer.application.user.displayName || offer.application.user.email;
-  await sendTemplate({
-    to: offer.application.user.email,
-    template: "offer_sent",
-    tenant,
-    vars: {
-      jobTitle: offer.application.job.title,
-      respondBy: respondByStr,
-    },
-    heading: `Congratulations — Your Offer from ${tenant.name || "Talentra AI"}`,
-    body: `Dear ${candidateName},\n\nCongratulations! We are thrilled to offer you the position of ${offer.application.job.title} at ${tenant.name || "Talentra AI"}.\n\nPlease find your official Offer Letter attached. You can also review and accept your offer in the Talentra AI Candidate Portal.`,
-    path: `/${tenant.slug}/applications/${offer.applicationId}/offer`,
-    buttonLabel: "Open Candidate Portal",
-    attachments: offer.generatedText
-      ? [
-          {
-            filename: `Offer_Letter_${offer.application.reference}.txt`,
-            content: offer.generatedText,
-            contentType: "text/plain",
-          },
-        ]
-      : undefined,
-  });
-
+  if (offer.status !== "DRAFT") throw conflict(`offer_${offer.status.toLowerCase()}`);
+  const updated = await prisma.offer.update({ where: { id: offer.id }, data: { generatedText: text.slice(0, 60_000) } });
   res.json({ ok: true, offer: updated });
 });
 
 /**
- * POST /api/t/:slug/lifecycle/offers/:offerId/candidate-respond
+ * GET /api/t/:slug/lifecycle/offers/:offerId/pdf
+ * Staff can download drafts; the candidate only sees the letter once it was sent.
  */
-export const candidateRespondOffer = ah(async (req, res) => {
+export const downloadOfferPdf = ah(async (req, res) => {
   const tenant = tenantOf(req);
-  const { offerId } = req.params;
-  const { action, signatureName, reason } = req.body || {};
+  const { offer, bytes, filename } = await offerPdfFor(String(req.params.offerId || ""), tenant);
+  const staff = await isActiveStaff(req);
+  const isCandidate = req.user?.id === offer.application.userId;
+  if (!staff && !(isCandidate && offer.status !== "DRAFT" && offer.status !== "WITHDRAWN")) throw notFound("offer");
+  res.setHeader("Content-Type", "application/pdf");
+  res.setHeader("Content-Disposition", `${req.query.inline ? "inline" : "attachment"}; filename="${filename}"`);
+  res.setHeader("Cache-Control", "private, no-store");
+  res.send(bytes);
+});
 
+/**
+ * POST /api/t/:slug/lifecycle/offers/:offerId/approve-send
+ * Admin approval: the offer goes to the candidate's portal and inbox (PDF attached) together with
+ * the documents checklist the admin configured.
+ */
+export const approveAndSendOffer = ah(async (req, res) => {
+  const tenant = tenantOf(req);
   const offer = await prisma.offer.findFirst({
-    where: { id: offerId, application: { tenantId: tenant.id } },
+    where: { id: String(req.params.offerId), application: { tenantId: tenant.id } },
     include: { application: { include: { user: true, job: true } } },
   });
   if (!offer) throw notFound("offer");
+  if (offer.status !== "DRAFT") throw conflict(`offer_${offer.status.toLowerCase()}`);
+  const round = await finalRoundOf(offer.applicationId);
+  if (round?.hrDecision !== FINAL_ROUND_SELECTED) throw conflict("final_round_not_selected");
 
-  if (action === "ACCEPT") {
-    const updated = await prisma.offer.update({
-      where: { id: offer.id },
-      data: {
-        status: "ACCEPTED",
-        respondedAt: new Date(),
-        signatureName: String(signatureName || offer.application.user.displayName || "Candidate"),
-      },
-    });
-    await ensureApplicationTasks(tenant.id, offer.applicationId);
-    await sendTemplate({
-      to: offer.application.user.email,
-      template: "offer_accepted",
-      tenant,
-      vars: { jobTitle: offer.application.job.title },
-      path: `/${tenant.slug}/applications/${offer.applicationId}/onboarding`,
-      buttonLabel: "Upload Onboarding Documents",
-    });
-    return res.json({ ok: true, offer: updated });
-  }
-
-  const updated = await prisma.offer.update({
-    where: { id: offer.id },
+  const now = new Date();
+  const respondBy = new Date(now.getTime() + OFFER_RESPONSE_DAYS * 86_400_000);
+  const claimed = await prisma.offer.updateMany({
+    where: { id: offer.id, status: "DRAFT" },
     data: {
-      status: "DECLINED",
-      respondedAt: new Date(),
-      declineReason: String(reason || "Candidate declined offer"),
+      status: "SENT",
+      approvalStatus: "SENT",
+      approvedBy: userOf(req).email,
+      approvedAt: now,
+      sentAt: now,
+      respondBy,
     },
   });
-  return res.json({ ok: true, offer: updated });
+  if (claimed.count === 0) throw conflict("offer_already_sent");
+
+  await ensureDocConfigs(tenant.id);
+  const tasks = await ensureOnboardingTasks(tenant.id, offer.applicationId);
+  await changeStage(offer.applicationId, "OFFER", userOf(req).id, "Offer approved and sent");
+
+  const pdf = await offerPdfFor(offer.id, tenant);
+  await publishMilestone({
+    applicationId: offer.applicationId,
+    type: "offer_sent",
+    actorUserId: userOf(req).id,
+    data: { offerId: offer.id, respondBy: respondBy.toISOString() },
+    path: `/${tenant.slug}/applications/${offer.applicationId}/offer`,
+    email: {
+      vars: {
+        respondBy: formatYmd(dateToYmd(respondBy)),
+        documents: tasks.length ? tasks.map((t) => `• ${t.title}${t.required ? "" : " (optional)"}`).join("\n") : "• None",
+      },
+      attachments: [{ filename: pdf.filename, content: pdf.bytes, contentType: "application/pdf" }],
+    },
+  });
+
+  const updated = await prisma.offer.findUniqueOrThrow({ where: { id: offer.id } });
+  res.json({ ok: true, offer: updated, documents: tasks.length });
 });
 
 /**
@@ -523,361 +384,435 @@ export const saveDocumentConfigs = ah(async (req, res) => {
 
 /**
  * POST /api/t/:slug/lifecycle/documents/upload
+ * Upload for one checklist item (candidate on their own application, or staff on their behalf).
  */
 export const uploadCandidateDocument = ah(async (req, res) => {
   const tenant = tenantOf(req);
-  const { taskId, applicationId, fileName: bodyFileName, fileMime: bodyFileMime, sizeBytes: bodySize } = req.body || {};
+  const { taskId } = req.body || {};
   const file = req.file;
+  if (!taskId) throw badRequest("taskId is required");
+  if (!file) throw badRequest("Attach a file");
 
   const task = await prisma.onboardingTask.findFirst({
-    where: {
-      ...(taskId ? { id: String(taskId) } : {}),
-      ...(applicationId ? { applicationId: String(applicationId) } : {}),
-      application: { tenantId: tenant.id },
-    },
+    where: { id: String(taskId), application: { tenantId: tenant.id } },
+    include: { application: { select: { userId: true } } },
   });
-  if (!task) throw notFound("onboarding task");
+  if (!task || !(await canAccessApplication(req, task.application.userId))) throw notFound("onboarding task");
+  if (task.status === "VERIFIED") throw conflict("task_already_verified");
 
-  let storedFileId: string | null = task.fileId;
-  const finalName = file?.originalname || String(bodyFileName || "document.pdf");
-  const finalMime = file?.mimetype || String(bodyFileMime || "application/pdf");
-  const finalSize = file?.size ?? Number(bodySize || 24_000);
-
-  if (file) {
-    const app = await prisma.application.findUnique({ where: { id: task.applicationId }, select: { userId: true } });
-    const stored = await storeUpload({
-      tenantId: tenant.id,
-      ownerUserId: req.user?.id || app?.userId || null,
-      purpose: "ONBOARDING_DOCUMENT",
-      accept: ACCEPTED_DOCUMENT_MIME,
-      file,
-    });
-    storedFileId = stored.id;
-  }
-
+  const stored = await storeUpload({
+    tenantId: tenant.id,
+    ownerUserId: task.application.userId,
+    purpose: "ONBOARDING_DOCUMENT",
+    accept: ACCEPTED_DOCUMENT_MIME,
+    file,
+  });
   const aiCheck = await validateDocumentWithAi({
     title: task.title,
-    fileName: finalName,
-    mimeType: finalMime,
-    sizeBytes: finalSize,
-  });
+    fileName: file.originalname,
+    mimeType: file.mimetype,
+    sizeBytes: file.size,
+  }).catch(() => null);
 
   const updated = await prisma.onboardingTask.update({
     where: { id: task.id },
     data: {
       status: "SUBMITTED",
-      fileId: storedFileId,
-      fileName: finalName,
-      fileMime: finalMime,
-      aiOcrStatus: aiCheck.status,
-      aiOcrSummary: aiCheck.summary,
+      fileId: stored.id,
+      fileName: file.originalname,
+      fileMime: file.mimetype,
       submittedAt: new Date(),
       reviewerNote: null,
+      ...(aiCheck ? { aiOcrStatus: aiCheck.status, aiOcrSummary: aiCheck.summary } : {}),
     },
   });
-
-  // Autonomous AI Agent: auto-populate HR Employee & Payroll profile (up through Annual Salary) on document submission
-  const payrollRecord = await autoPopulateEmployeePayroll(task.applicationId, {
-    trigger: "document_submission",
-  }).catch(() => null);
-
-  res.json({ ok: true, task: updated, payrollAutoFilled: Boolean(payrollRecord) });
+  await internalEvent(task.applicationId, "onboarding_document_submitted", { taskId: task.id }, userOf(req).id);
+  res.json({ ok: true, task: updated });
 });
 
 /**
  * POST /api/t/:slug/lifecycle/documents/:taskId/verify
+ * Admin verifies or rejects one uploaded document; the candidate is told either way.
  */
 export const verifyCandidateDocument = ah(async (req, res) => {
   const tenant = tenantOf(req);
-  const { taskId } = req.params;
   const { verified, reviewerNote } = req.body || {};
 
   const task = await prisma.onboardingTask.findFirst({
-    where: { id: taskId, application: { tenantId: tenant.id } },
-    include: { application: { include: { job: true } } },
+    where: { id: String(req.params.taskId), application: { tenantId: tenant.id } },
   });
   if (!task) throw notFound("onboarding task");
+  if (!task.fileId) throw conflict("document_not_uploaded");
+  const reject = verified === false;
+  const note = reject ? String(reviewerNote || "").trim() || "Please upload a clearer, complete copy of this document." : null;
 
   const updated = await prisma.onboardingTask.update({
     where: { id: task.id },
-    data: {
-      status: verified === false ? "REJECTED" : "VERIFIED",
-      reviewerNote: verified === false ? String(reviewerNote || "Please re-upload a clearer document.") : null,
-      reviewedAt: new Date(),
-    },
+    data: { status: reject ? "REJECTED" : "VERIFIED", reviewerNote: note, reviewedAt: new Date() },
   });
 
-  const allTasks = await prisma.onboardingTask.findMany({
-    where: { applicationId: task.applicationId },
+  await publishMilestone({
+    applicationId: task.applicationId,
+    type: reject ? "onboarding_document_rejected" : "onboarding_document_verified",
+    actorUserId: userOf(req).id,
+    data: { taskId: task.id, title: task.title },
+    path: `/${tenant.slug}/applications/${task.applicationId}/${reject ? "offer" : "onboarding"}`,
+    email: { vars: { taskTitle: task.title, note: note ?? "" } },
   });
-  const allMandatoryVerified = allTasks
-    .filter((t) => t.required)
-    .every((t) => t.status === "VERIFIED");
 
-  if (allMandatoryVerified) {
-    const existingJoin = await prisma.joiningDetails.findUnique({
-      where: { applicationId: task.applicationId },
-    });
-    if (!existingJoin) {
-      const defaultStart = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000);
-      await prisma.joiningDetails.create({
-        data: {
-          applicationId: task.applicationId,
-          startDate: defaultStart,
-          proposedDate: defaultStart,
-          arrivalTime: "09:30 AM",
-          location: task.application.job.location || "Hybrid",
-          negotiationStatus: "PROPOSED",
-        },
-      });
-    }
-    await autoPopulateEmployeePayroll(task.applicationId, {
-      trigger: "documents_verified",
-    }).catch(() => undefined);
-  }
-
+  const allTasks = await prisma.onboardingTask.findMany({ where: { applicationId: task.applicationId } });
+  const allMandatoryVerified = allTasks.filter((t) => t.required).every((t) => t.status === "VERIFIED");
   res.json({ ok: true, task: updated, allMandatoryVerified });
 });
 
-/**
- * POST /api/t/:slug/lifecycle/onboarding/:appId/propose-date
- */
-export const proposeJoiningDate = ah(async (req, res) => {
-  const tenant = tenantOf(req);
-  const { appId } = req.params;
-  const { joiningDate, location, arrivalTime, notes } = req.body || {};
-  if (!joiningDate) throw badRequest("joiningDate is required");
+// ---------------------------------------------------------------------------------------------
+// Joining date: HR proposes → candidate accepts or asks for another date → HR approves or
+// proposes again (and so on) until both sides agree. Agreement confirms the date; the candidate
+// becomes an employee only when the admin marks them joined on/after that date.
+// ---------------------------------------------------------------------------------------------
 
+async function joiningContext(req: Request) {
+  const tenant = tenantOf(req);
   const app = await prisma.application.findFirst({
-    where: { id: appId, tenantId: tenant.id },
-    include: { user: true, job: true },
+    where: { id: String(req.params.appId ?? ""), tenantId: tenant.id },
+    include: { user: true, candidate: true, job: true, offer: true, joiningDetails: true },
   });
   if (!app) throw notFound("application");
+  if (app.offer?.status !== "ACCEPTED") throw conflict("offer_not_accepted");
+  if (app.stage === "HIRED" || app.joiningDetails?.negotiationStatus === "ONBOARDED") throw conflict("already_joined");
+  return { tenant, app };
+}
 
-  const dateObj = new Date(joiningDate);
-  if (Number.isNaN(dateObj.getTime())) throw badRequest("Invalid joiningDate");
+const portalPath = (slug: string, appId: string) => `/${slug}/applications/${appId}/onboarding`;
 
+async function recordNegotiation(applicationId: string, actor: "HR" | "CANDIDATE", action: string, ymd: string, reason?: string | null) {
+  await prisma.onboardingNegotiation.create({
+    data: { applicationId, actor, action, proposedDate: ymdToDate(ymd), reason: reason ? String(reason).slice(0, 500) : null },
+  });
+}
+
+/** POST /api/t/:slug/lifecycle/onboarding/:appId/propose-date (staff) */
+export const proposeJoiningDate = ah(async (req, res) => {
+  const { tenant, app } = await joiningContext(req);
+  const { joiningDate, location, arrivalTime, notes } = req.body || {};
+  const ymd = requireFutureYmd(joiningDate, tenant, "Joining date");
+  const meta = offerMeta(app.offer);
+  const fields = {
+    startDate: ymdToDate(ymd),
+    proposedDate: ymdToDate(ymd),
+    candidateRequestedDate: null,
+    candidateReason: null,
+    confirmedDate: null,
+    arrivalTime: arrivalTime ? String(arrivalTime).slice(0, 40) : app.joiningDetails?.arrivalTime ?? "09:30",
+    location: String(location || app.joiningDetails?.location || meta?.location || app.job.location).slice(0, 200),
+    notes: notes ? String(notes).slice(0, 1000) : app.joiningDetails?.notes ?? null,
+    negotiationStatus: "PROPOSED",
+  };
   const joining = await prisma.joiningDetails.upsert({
     where: { applicationId: app.id },
-    create: {
-      applicationId: app.id,
-      startDate: dateObj,
-      proposedDate: dateObj,
-      arrivalTime: arrivalTime || "09:30 AM",
-      location: String(location || app.job.location || "Hybrid"),
-      notes: notes ? String(notes) : null,
-      negotiationStatus: "PROPOSED",
-    },
-    update: {
-      startDate: dateObj,
-      proposedDate: dateObj,
-      arrivalTime: arrivalTime || "09:30 AM",
-      location: String(location || app.job.location || "Hybrid"),
-      notes: notes ? String(notes) : null,
-      negotiationStatus: "PROPOSED",
-    },
+    create: { applicationId: app.id, ...fields },
+    update: fields,
   });
-
-  await prisma.onboardingNegotiation.create({
-    data: {
-      applicationId: app.id,
-      actor: "HR",
-      action: "PROPOSE",
-      proposedDate: dateObj,
-      reason: notes ? String(notes) : "Default joining date proposed by HR",
-    },
+  await recordNegotiation(app.id, "HR", "PROPOSE", ymd, notes);
+  await publishMilestone({
+    applicationId: app.id,
+    type: "joining_date_proposed",
+    actorUserId: userOf(req).id,
+    data: { startDate: joining.startDate.toISOString() },
+    path: portalPath(tenant.slug, app.id),
+    email: { vars: { startDate: formatYmd(ymd), location: joining.location, note: notes ? `\n\nNote from HR: ${notes}` : "" } },
   });
-
-  const dateStr = dateObj.toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" });
-  await sendTemplate({
-    to: app.user.email,
-    template: "onboarding_started",
-    tenant,
-    vars: { jobTitle: app.job.title },
-    heading: `Joining Date Proposed: ${dateStr}`,
-    body: `Congratulations! Your onboarding documents for ${app.job.title} are verified. HR has proposed ${dateStr} as your joining date. Please open the Candidate Portal to accept this date or request a different joining date.`,
-    path: `/${tenant.slug}/applications/${app.id}/onboarding`,
-    buttonLabel: "Confirm or Request Joining Date",
-  });
-
   res.json({ ok: true, joining });
 });
 
-/**
- * POST /api/t/:slug/lifecycle/onboarding/:appId/candidate-date-action
- */
+/** POST /api/t/:slug/lifecycle/onboarding/:appId/candidate-date-action (candidate) */
 export const candidateJoiningDateAction = ah(async (req, res) => {
-  const tenant = tenantOf(req);
-  const { appId } = req.params;
+  const { tenant, app } = await joiningContext(req);
+  if (app.userId !== userOf(req).id) throw notFound("application");
+  const joining = app.joiningDetails;
+  if (!joining || (joining.negotiationStatus !== "PROPOSED" && joining.negotiationStatus !== "HR_COUNTERED")) {
+    throw conflict("no_date_to_respond_to");
+  }
   const { action, requestedDate, reason } = req.body || {};
-
-  const app = await prisma.application.findFirst({
-    where: { id: appId, tenantId: tenant.id },
-    include: { joiningDetails: true },
-  });
-  if (!app) throw notFound("application");
+  const name = candidateNameOf(app);
 
   if (action === "ACCEPT") {
-    const confirmedDate = app.joiningDetails?.proposedDate || app.joiningDetails?.startDate || new Date(Date.now() + 14 * 86400_000);
-    const joining = await prisma.joiningDetails.upsert({
+    const ymd = dateToYmd(joining.proposedDate ?? joining.startDate);
+    const updated = await prisma.joiningDetails.update({
       where: { applicationId: app.id },
-      create: {
-        applicationId: app.id,
-        startDate: confirmedDate,
-        proposedDate: confirmedDate,
-        confirmedDate,
-        location: "Hybrid",
-        negotiationStatus: "ONBOARDED",
-        onboardedAt: new Date(),
-      },
-      update: {
-        startDate: confirmedDate,
-        confirmedDate,
-        negotiationStatus: "ONBOARDED",
-        onboardedAt: new Date(),
-      },
+      data: { startDate: ymdToDate(ymd), confirmedDate: ymdToDate(ymd), negotiationStatus: "CONFIRMED" },
     });
-    await prisma.onboardingNegotiation.create({
-      data: {
-        applicationId: app.id,
-        actor: "CANDIDATE",
-        action: "ACCEPT",
-        proposedDate: confirmedDate,
-        reason: "Candidate accepted the joining date",
-      },
+    await recordNegotiation(app.id, "CANDIDATE", "ACCEPT", ymd, "Candidate accepted the joining date");
+    await publishMilestone({
+      applicationId: app.id,
+      type: "joining_date_confirmed",
+      actorUserId: userOf(req).id,
+      data: { startDate: updated.startDate.toISOString() },
+      path: portalPath(tenant.slug, app.id),
+      email: { vars: { startDate: formatYmd(ymd), location: updated.location, arrivalTime: updated.arrivalTime ?? "" } },
     });
-    const payroll = await transitionToPayroll(tenant.id, app.id, confirmedDate);
-    return res.json({ ok: true, joining, payroll });
+    await emailRecruiters(app.id, "staff_joining_update", {
+      candidateName: name,
+      message: `${name} accepted ${formatYmd(ymd)} as their joining date. The date is now confirmed.`,
+    });
+    return res.json({ ok: true, joining: updated });
   }
 
-  if (!requestedDate) throw badRequest("requestedDate is required");
-  const reqDateObj = new Date(requestedDate);
-  if (Number.isNaN(reqDateObj.getTime())) throw badRequest("Invalid requestedDate");
-
-  const joining = await prisma.joiningDetails.upsert({
+  if (action !== "COUNTER") throw badRequest("action must be ACCEPT or COUNTER");
+  const ymd = requireFutureYmd(requestedDate, tenant, "Requested date");
+  const why = String(reason || "").trim();
+  if (why.length < 3) throw badRequest("Please give a short reason for the new date");
+  const updated = await prisma.joiningDetails.update({
     where: { applicationId: app.id },
-    create: {
-      applicationId: app.id,
-      startDate: reqDateObj,
-      proposedDate: reqDateObj,
-      candidateRequestedDate: reqDateObj,
-      candidateReason: String(reason || "Requested alternative joining date"),
-      location: "Hybrid",
-      negotiationStatus: "CANDIDATE_REQUESTED",
-    },
-    update: {
-      candidateRequestedDate: reqDateObj,
-      candidateReason: String(reason || "Requested alternative joining date"),
-      negotiationStatus: "CANDIDATE_REQUESTED",
-    },
+    data: { candidateRequestedDate: ymdToDate(ymd), candidateReason: why.slice(0, 500), negotiationStatus: "CANDIDATE_REQUESTED" },
   });
-
-  await prisma.onboardingNegotiation.create({
-    data: {
-      applicationId: app.id,
-      actor: "CANDIDATE",
-      action: "COUNTER",
-      proposedDate: reqDateObj,
-      reason: String(reason || "Candidate requested joining date change"),
-    },
+  await recordNegotiation(app.id, "CANDIDATE", "COUNTER", ymd, why);
+  await internalEvent(app.id, "joining_date_requested", { date: ymd, reason: why }, userOf(req).id);
+  await emailRecruiters(app.id, "staff_joining_update", {
+    candidateName: name,
+    message: `${name} asked to join on ${formatYmd(ymd)} instead. Reason: ${why}. Approve it or propose another date in the Offers & Onboarding tab.`,
   });
-
-  return res.json({ ok: true, joining });
+  return res.json({ ok: true, joining: updated });
 });
 
-/**
- * POST /api/t/:slug/lifecycle/onboarding/:appId/hr-date-decision
- */
+/** POST /api/t/:slug/lifecycle/onboarding/:appId/hr-date-decision (staff) */
 export const hrJoiningDateDecision = ah(async (req, res) => {
-  const tenant = tenantOf(req);
-  const { appId } = req.params;
+  const { tenant, app } = await joiningContext(req);
+  const joining = app.joiningDetails;
+  if (!joining || joining.negotiationStatus !== "CANDIDATE_REQUESTED" || !joining.candidateRequestedDate) {
+    throw conflict("no_candidate_request");
+  }
   const { action, counterDate, reason } = req.body || {};
 
-  const app = await prisma.application.findFirst({
-    where: { id: appId, tenantId: tenant.id },
-    include: { user: true, job: true, joiningDetails: true },
-  });
-  if (!app) throw notFound("application");
-
   if (action === "ACCEPT") {
-    const confirmedDate =
-      app.joiningDetails?.candidateRequestedDate ||
-      app.joiningDetails?.proposedDate ||
-      app.joiningDetails?.startDate ||
-      new Date();
-
-    const joining = await prisma.joiningDetails.update({
+    const ymd = dateToYmd(joining.candidateRequestedDate);
+    if (ymd < todayIn(tenant.timezone)) throw new HttpError(400, "date_in_past", "The requested date has passed; propose a new date instead");
+    const updated = await prisma.joiningDetails.update({
       where: { applicationId: app.id },
-      data: {
-        startDate: confirmedDate,
-        proposedDate: confirmedDate,
-        confirmedDate,
-        negotiationStatus: "ONBOARDED",
-        onboardedAt: new Date(),
-      },
+      data: { startDate: ymdToDate(ymd), proposedDate: ymdToDate(ymd), confirmedDate: ymdToDate(ymd), negotiationStatus: "CONFIRMED" },
     });
-    await prisma.onboardingNegotiation.create({
-      data: {
-        applicationId: app.id,
-        actor: "HR",
-        action: "ACCEPT",
-        proposedDate: confirmedDate,
-        reason: String(reason || "HR accepted candidate requested joining date"),
-      },
+    await recordNegotiation(app.id, "HR", "ACCEPT", ymd, reason || "HR approved the requested joining date");
+    await publishMilestone({
+      applicationId: app.id,
+      type: "joining_date_confirmed",
+      actorUserId: userOf(req).id,
+      data: { startDate: updated.startDate.toISOString() },
+      path: portalPath(tenant.slug, app.id),
+      email: { vars: { startDate: formatYmd(ymd), location: updated.location, arrivalTime: updated.arrivalTime ?? "" } },
     });
-    const payroll = await transitionToPayroll(tenant.id, app.id, confirmedDate);
-
-    const dateStr = confirmedDate.toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" });
-    await sendTemplate({
-      to: app.user.email,
-      template: "offer_accepted",
-      tenant,
-      vars: { jobTitle: app.job.title },
-      heading: `Joining Date Confirmed: ${dateStr}`,
-      body: `Great news! HR has approved your joining date (${dateStr}) for ${app.job.title}. Your onboarding is now complete and your Employee Payroll profile has been created.`,
-      path: `/${tenant.slug}/applications/${app.id}/onboarding`,
-      buttonLabel: "View Onboarding Status",
-    });
-
-    return res.json({ ok: true, joining, payroll });
+    return res.json({ ok: true, joining: updated });
   }
 
-  if (!counterDate) throw badRequest("counterDate is required");
-  const counterObj = new Date(counterDate);
-  if (Number.isNaN(counterObj.getTime())) throw badRequest("Invalid counterDate");
-
-  const joining = await prisma.joiningDetails.update({
+  if (action !== "COUNTER") throw badRequest("action must be ACCEPT or COUNTER");
+  const ymd = requireFutureYmd(counterDate, tenant, "Counter date");
+  const updated = await prisma.joiningDetails.update({
     where: { applicationId: app.id },
-    data: {
-      startDate: counterObj,
-      proposedDate: counterObj,
-      negotiationStatus: "HR_COUNTERED",
-    },
+    data: { startDate: ymdToDate(ymd), proposedDate: ymdToDate(ymd), negotiationStatus: "HR_COUNTERED" },
   });
-  await prisma.onboardingNegotiation.create({
-    data: {
-      applicationId: app.id,
-      actor: "HR",
-      action: "COUNTER",
-      proposedDate: counterObj,
-      reason: String(reason || "HR proposed an alternative joining date"),
-    },
+  await recordNegotiation(app.id, "HR", "COUNTER", ymd, reason);
+  await publishMilestone({
+    applicationId: app.id,
+    type: "joining_date_proposed",
+    actorUserId: userOf(req).id,
+    data: { startDate: updated.startDate.toISOString() },
+    path: portalPath(tenant.slug, app.id),
+    email: { vars: { startDate: formatYmd(ymd), location: updated.location, note: reason ? `\n\nNote from HR: ${reason}` : "" } },
   });
-
-  const dateStr = counterObj.toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" });
-  await sendTemplate({
-    to: app.user.email,
-    template: "onboarding_started",
-    tenant,
-    vars: { jobTitle: app.job.title },
-    heading: `Updated Joining Date Proposed: ${dateStr}`,
-    body: `HR has proposed an updated joining date of ${dateStr} for ${app.job.title}${reason ? ` (${reason})` : ""}. Please open the Candidate Portal to accept or request another date.`,
-    path: `/${tenant.slug}/applications/${app.id}/onboarding`,
-    buttonLabel: "Respond to Joining Date",
-  });
-
-  return res.json({ ok: true, joining });
+  return res.json({ ok: true, joining: updated });
 });
+
+/**
+ * POST /api/t/:slug/lifecycle/onboarding/:appId/confirm-joined (staff)
+ * "Accept as employee": on or after the confirmed joining date, with every required document
+ * verified, the candidate becomes an employee (stage HIRED + employee/payroll record).
+ */
+export const confirmJoined = ah(async (req, res) => {
+  const { tenant, app } = await joiningContext(req);
+  const joining = app.joiningDetails;
+  if (!joining || joining.negotiationStatus !== "CONFIRMED" || !joining.confirmedDate) throw conflict("joining_date_not_confirmed");
+  const ymd = dateToYmd(joining.confirmedDate);
+  if (todayIn(tenant.timezone) < ymd) {
+    throw new HttpError(409, "before_joining_date", `You can accept ${candidateNameOf(app)} as an employee from ${formatYmd(ymd)}`);
+  }
+  const tasks = await prisma.onboardingTask.findMany({ where: { applicationId: app.id } });
+  const pending = tasks.filter((t) => t.required && t.status !== "VERIFIED");
+  if (pending.length) {
+    throw new HttpError(409, "documents_not_verified", `Verify these documents first: ${pending.map((t) => t.title).join(", ")}`);
+  }
+
+  const claimed = await prisma.joiningDetails.updateMany({
+    where: { applicationId: app.id, negotiationStatus: "CONFIRMED" },
+    data: { negotiationStatus: "ONBOARDED", onboardedAt: new Date() },
+  });
+  if (claimed.count === 0) throw conflict("already_joined");
+  await recordNegotiation(app.id, "HR", "JOINED", ymd, `Accepted as employee by ${userOf(req).email}`);
+
+  const employee = await autoPopulateEmployeePayroll(app.id, { joiningDate: ymdToDate(ymd), trigger: "joined", overwriteExisting: true });
+  if (employee) {
+    await prisma.employeePayroll.update({ where: { id: employee.id }, data: { status: "ACTIVE_EMPLOYEE", joiningDate: ymdToDate(ymd) } });
+  }
+  await changeStage(app.id, "HIRED", userOf(req).id, "Joined — accepted as employee");
+  res.json({ ok: true, employee });
+});
+
+// ---------------------------------------------------------------------------------------------
+// Admin pipeline: everyone who reached the final round, from decision to employee.
+// ---------------------------------------------------------------------------------------------
+
+type PipelinePhase =
+  | "AWAITING_BOOKING"
+  | "INTERVIEW_SCHEDULED"
+  | "AWAITING_DECISION"
+  | "NOT_SELECTED"
+  | "NEEDS_OFFER"
+  | "OFFER_DRAFT"
+  | "OFFER_SENT"
+  | "OFFER_DECLINED"
+  | "OFFER_EXPIRED"
+  | "ONBOARDING"
+  | "EMPLOYEE";
+
+/** GET /api/t/:slug/lifecycle/pipeline */
+export const getOfferPipeline = ah(async (req, res) => {
+  const tenant = tenantOf(req);
+  const now = new Date();
+  const [apps, template, docConfigs] = await Promise.all([
+    prisma.application.findMany({
+      where: { tenantId: tenant.id, interviewRounds: { some: { sequence: FINAL_ROUND_SEQUENCE } } },
+      include: {
+        user: { select: { email: true, displayName: true } },
+        candidate: { select: { firstName: true, lastName: true, phone: true, city: true } },
+        job: { select: { id: true, title: true, department: true, location: true, employmentType: true } },
+        offer: true,
+        onboardingTasks: { orderBy: { order: "asc" } },
+        joiningDetails: true,
+        negotiations: { orderBy: { createdAt: "asc" } },
+        payroll: { select: { id: true, employeeId: true, status: true, joiningDate: true } },
+        interviewRounds: { where: { sequence: FINAL_ROUND_SEQUENCE } },
+      },
+      orderBy: { updatedAt: "desc" },
+    }),
+    prisma.offerTemplate.findFirst({ where: { tenantId: tenant.id, isActive: true }, orderBy: { createdAt: "desc" } }),
+    ensureDocConfigs(tenant.id),
+  ]);
+  const today = todayIn(tenant.timezone);
+
+  const items = apps.map((app) => {
+    const round = app.interviewRounds[0]!;
+    const offer = app.offer;
+    const offerStatus = offer?.status === "SENT" && offer.respondBy < now ? "EXPIRED" : offer?.status;
+    const held = round.status === "COMPLETED" || Boolean(round.scheduledStart && round.scheduledStart <= now);
+    const joining = app.joiningDetails;
+    let phase: PipelinePhase;
+    if (app.stage === "HIRED" || joining?.negotiationStatus === "ONBOARDED") phase = "EMPLOYEE";
+    else if (round.hrDecision === "REJECTED") phase = "NOT_SELECTED";
+    else if (round.hrDecision === FINAL_ROUND_SELECTED) {
+      if (!offer) phase = "NEEDS_OFFER";
+      else if (offerStatus === "DRAFT") phase = "OFFER_DRAFT";
+      else if (offerStatus === "SENT") phase = "OFFER_SENT";
+      else if (offerStatus === "DECLINED") phase = "OFFER_DECLINED";
+      else if (offerStatus === "EXPIRED") phase = "OFFER_EXPIRED";
+      else phase = "ONBOARDING";
+    } else if (round.status === "AWAITING_BOOKING") phase = "AWAITING_BOOKING";
+    else if (!held) phase = "INTERVIEW_SCHEDULED";
+    else phase = "AWAITING_DECISION";
+
+    const requiredPending = app.onboardingTasks.filter((t) => t.required && t.status !== "VERIFIED").map((t) => t.title);
+    const confirmedYmd = joining?.confirmedDate ? dateToYmd(joining.confirmedDate) : null;
+    const meta = offerMeta(offer);
+    return {
+      id: app.id,
+      reference: app.reference,
+      stage: app.stage,
+      phase,
+      candidate: { name: candidateNameOf(app), email: app.user.email, phone: app.candidate?.phone ?? null, city: app.candidate?.city ?? null },
+      job: app.job,
+      finalRound: {
+        id: round.id,
+        title: round.title,
+        status: round.status,
+        roomName: round.roomName,
+        scheduledStart: round.scheduledStart,
+        scheduledEnd: round.scheduledEnd,
+        held,
+        attendedAt: round.attendanceJoinedAt,
+        decision: round.hrDecision,
+        score: round.hrScore,
+        feedback: round.hrFeedback,
+        decidedBy: round.hrDecidedBy,
+        decidedAt: round.hrDecidedAt,
+      },
+      offer: offer
+        ? {
+            id: offer.id,
+            status: offerStatus,
+            annualCtc: offer.annualCtc,
+            ctc: offer.ctcBreakdown,
+            joiningDate: meta?.joiningDate ?? null,
+            location: meta?.location ?? null,
+            department: meta?.department ?? null,
+            templateName: meta?.templateName ?? null,
+            generatedText: offer.generatedText,
+            terms: offer.terms,
+            approvedBy: offer.approvedBy,
+            sentAt: offer.sentAt,
+            respondBy: offer.respondBy,
+            respondedAt: offer.respondedAt,
+            signatureName: offer.signatureName,
+            declineReason: offer.declineReason,
+          }
+        : null,
+      documents: app.onboardingTasks.map((t) => ({
+        id: t.id,
+        title: t.title,
+        description: t.description,
+        required: t.required,
+        status: t.status,
+        fileId: t.fileId,
+        fileName: t.fileName,
+        submittedAt: t.submittedAt,
+        reviewedAt: t.reviewedAt,
+        reviewerNote: t.reviewerNote,
+        aiStatus: t.aiOcrStatus,
+        aiSummary: t.aiOcrSummary,
+      })),
+      joining: joining
+        ? {
+            status: joining.negotiationStatus,
+            proposedDate: joining.proposedDate ? dateToYmd(joining.proposedDate) : null,
+            candidateRequestedDate: joining.candidateRequestedDate ? dateToYmd(joining.candidateRequestedDate) : null,
+            candidateReason: joining.candidateReason,
+            confirmedDate: confirmedYmd,
+            location: joining.location,
+            arrivalTime: joining.arrivalTime,
+            notes: joining.notes,
+            onboardedAt: joining.onboardedAt,
+          }
+        : null,
+      negotiations: app.negotiations.map((n) => ({
+        id: n.id,
+        actor: n.actor,
+        action: n.action,
+        date: dateToYmd(n.proposedDate),
+        reason: n.reason,
+        at: n.createdAt,
+      })),
+      employee: app.payroll,
+      requiredDocumentsPending: requiredPending,
+      canAcceptAsEmployee:
+        phase === "ONBOARDING" && joining?.negotiationStatus === "CONFIRMED" && !!confirmedYmd && confirmedYmd <= today && requiredPending.length === 0,
+    };
+  });
+
+  res.json({
+    ok: true,
+    today,
+    template: template ? { id: template.id, name: template.name, fileName: template.fileName, createdAt: template.createdAt } : null,
+    documentConfigs: docConfigs,
+    items,
+  });
+});
+
 
 /**
  * PUT /api/t/:slug/lifecycle/payroll/:payrollId/employee

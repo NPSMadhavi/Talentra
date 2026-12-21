@@ -120,6 +120,14 @@ export function toUiQuestionType(prismaType: QuestionType | string, options: str
   return "MCQ";
 }
 
+/** Type used when grading an answer: keeps NUMBER and TEXT so they are not graded as multiple choice. */
+export function screeningAnswerType(prismaType: QuestionType | string, options: string[] = []): string {
+  const upper = String(prismaType || "").toUpperCase();
+  if (upper === "NUMBER") return "NUMBER";
+  if (upper === "TEXT") return "TEXT";
+  return toUiQuestionType(prismaType, options);
+}
+
 export function computeJdHash(job: Pick<Job, "title" | "department" | "location" | "experienceText" | "workplaceType" | "summary">): string {
   const payload = JSON.stringify({
     title: job.title || "",
@@ -769,7 +777,7 @@ export async function evaluateScreeningAnswersWithAi(params: {
     const prompt = a.prompt || dbQ?.prompt || `Question ${i + 1}`;
     const category = a.category || dbQ?.category || "General";
     const maxPoints = Number(a.points ?? dbQ?.points) > 0 ? Number(a.points ?? dbQ?.points) : 20;
-    const type = String(a.type || (dbQ ? toUiQuestionType(dbQ.type, dbQ.options || []) : "MCQ")).toUpperCase();
+    const type = String(dbQ ? screeningAnswerType(dbQ.type, dbQ.options || []) : a.type || "MCQ").toUpperCase();
     const expectedAnswer = a.expectedAnswer || dbQ?.expectedAnswer || "Relevant, accurate, role-aligned response.";
     const options = a.options && a.options.length > 0 ? a.options : dbQ?.options || [];
     const correctIdx = typeof a.correctOptionIndex === "number" ? a.correctOptionIndex : dbQ?.correctOptionIndex ?? undefined;

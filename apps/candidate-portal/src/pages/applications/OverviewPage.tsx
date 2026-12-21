@@ -208,6 +208,7 @@ export function OverviewPage() {
     /round\s*2|live\s*task/i.test(interviewQuery.data?.title || "");
   const currentIdx = (() => {
     if (st === "HIRED") return 7;
+    if (actionIsRound2 || action?.type === "TAKE_LIVE_TASK") return 3;
     if (st === "ONBOARDING") return 6;
     if (st === "OFFER" || st === "SELECTED") return 5;
     if (st.includes("ROUND_2") || st.includes("LIVE_TASK") || st === "ROUND_1_PASSED" || (st === "INTERVIEW" && (actionIsRound2 || queryIsRound2))) return 3;
@@ -281,6 +282,30 @@ export function OverviewPage() {
     nextHref = `${base}/assessments/${action.inviteId}`;
     nextCta = "Start assessment";
     bottomLeft = "";
+  } else if (action?.type === "TAKE_LIVE_TASK") {
+    const kind = action.domain === "CHEMICAL" ? "process-control simulation" : "live coding task";
+    pillTone = action.ready ? "primary" : "wait";
+    const notOpenYet = !action.started && action.opensAt !== null && new Date(action.opensAt) > new Date();
+    pillLabel = action.ready
+      ? notOpenYet
+        ? `Booked · Opens ${f.dateTime(action.opensAt!)}`
+        : action.dueAt
+          ? `Your turn · Closes ${f.dateTime(action.dueAt)}`
+          : "Your turn"
+      : "Preparing";
+    nextTitle = action.ready
+      ? action.started
+        ? "Finish your Round 2 live task"
+        : `Round 2: ${action.title || "Live task"}`
+      : "Preparing your Round 2 live task";
+    nextSub = action.ready
+      ? `A proctored ${kind}, checked automatically against test cases. Proctoring works like Round 1: camera, microphone, screen sharing and tab switches are monitored.`
+      : "You passed Round 1. Your personalised task is being generated and the link will be emailed to you shortly.";
+    chips = [`${action.durationMinutes} min once you start`, "Proctored", action.domain === "CHEMICAL" ? "Live simulation" : "Test cases"];
+    nextHref = action.ready ? `${base}/assessments/round-2?round=2` : null;
+    nextCta = action.ready ? (action.started ? "Resume live task" : "Open live task") : "";
+    bottomLeft = action.ready ? "" : "Refresh in a minute if the button does not appear.";
+    afterText = "";
   } else if (currentIdx === 3) {
     if (isSlotBooked) {
       pillLabel = "Booked";
@@ -319,6 +344,22 @@ export function OverviewPage() {
       nextSub = "AI is finalizing your assessment questions. This usually takes a few seconds.";
       bottomLeft = "Please refresh in a moment if the start button doesn't appear.";
     }
+  } else if (action?.type === "AWAIT_OFFER") {
+    pillLabel = "Selected";
+    pillTone = "ok";
+    nextTitle = "Congratulations, you have been selected!";
+    nextSub = "You cleared the final round. HR is preparing your offer letter; you will get it by email and here in the portal.";
+    nextHref = null;
+    nextCta = "";
+    bottomLeft = "";
+  } else if (action?.type === "RESPOND_TO_JOINING_DATE") {
+    pillLabel = "Your turn";
+    pillTone = "primary";
+    nextTitle = "Confirm your joining date";
+    nextSub = `HR proposed ${new Date(action.proposedDate).toLocaleDateString(undefined, { timeZone: "UTC", weekday: "long", day: "numeric", month: "long", year: "numeric" })}. Accept it or ask for another date.`;
+    nextHref = `${base}/onboarding`;
+    nextCta = "Respond to joining date";
+    bottomLeft = "";
   } else if (action?.type === "BOOK_INTERVIEW" || action?.type === "ATTEND_INTERVIEW" || currentIdx === 4) {
     if (isSlotBooked) {
       pillLabel = "Booked";
@@ -348,15 +389,15 @@ export function OverviewPage() {
       pillLabel = "Accepted";
       pillTone = "ok";
       nextTitle = "Welcome aboard";
-      nextSub = "Next, upload a few documents so everything is ready for your first day.";
+      nextSub = "Your signed offer is with HR. Next, HR verifies your documents and proposes your joining date.";
       bottomLeft = "Offer accepted";
       nextHref = `${base}/onboarding`;
       nextCta = "Go to onboarding";
     } else {
       pillLabel = "";
       pillTone = "primary";
-      nextTitle = "Your offer letter has been sent to your email";
-      nextSub = "Open the email and accept your offer there. Once you accept, you'll move on to onboarding.";
+      nextTitle = "Your offer letter is ready";
+      nextSub = "Review the letter, upload the requested documents, then sign and submit it here in the portal.";
       bottomLeft = "";
       if (action?.type === "RESPOND_TO_OFFER") {
         nextHref = `${base}/offer`;

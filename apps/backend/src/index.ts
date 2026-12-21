@@ -11,12 +11,30 @@ import { getCachedRemoteHealth } from "./services/proctoring/remote-gpu.service.
 import { attachSocket } from "./services/realtime.service.js";
 import { disconnectAllTenantClients, getTenantDb } from "./services/tenantDbManager.service.js";
 import { logger } from "./utils/logger.js";
+import { hashPassword } from "./services/password.service.js";
+
+/** First run: create the initial Super Admin from SUPER_ADMIN_EMAIL / SUPER_ADMIN_PASSWORD if there is none. */
+async function bootstrapSuperAdmin() {
+  const email = env.SUPER_ADMIN_EMAIL?.trim().toLowerCase();
+  const password = env.SUPER_ADMIN_PASSWORD;
+  if (!email || !password) return;
+  if ((await masterPrisma.superAdmin.count()) > 0) return;
+  if (password.length < 12) {
+    logger.warn("SUPER_ADMIN_PASSWORD must be at least 12 characters; initial Super Admin not created");
+    return;
+  }
+  await masterPrisma.superAdmin.create({
+    data: { email, name: email.split("@")[0] || "Super Admin", passwordHash: await hashPassword(password) },
+  });
+  logger.info({ email }, "Initial Super Admin created");
+}
 
 const server = createServer(createApp());
 attachSocket(server);
 
 server.listen(env.API_PORT, "0.0.0.0", () => {
   logger.info(`API listening on :${env.API_PORT}`);
+  void bootstrapSuperAdmin().catch((err) => logger.error({ err }, "Super Admin bootstrap failed"));
   // Pre-warm remote GPU proctoring health check in the background
   void Promise.allSettled([
     initializeOnnxPipeline(false),

@@ -144,8 +144,8 @@ export function InterviewsModule({
 }: InterviewsModuleProps) {
   const activeInterviewer: AdminInterviewerInfo = useMemo(() => {
     if (currentAdmin?.name) return currentAdmin;
-    const email = sessionStorage.getItem("admin_email") || "admin@brutallyhired.com";
-    const name = sessionStorage.getItem("admin_name") || (email === "admin@brutallyhired.com" ? "Tanuja HR" : email.split("@")[0] || "Interviewer");
+    const email = sessionStorage.getItem("admin_email") || "";
+    const name = sessionStorage.getItem("admin_name") || email.split("@")[0] || "Interviewer";
     const role = sessionStorage.getItem("admin_role") || "ADMIN";
     return { name, email, role };
   }, [currentAdmin]);
@@ -170,14 +170,7 @@ export function InterviewsModule({
       try {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed)) {
-          return parsed.filter(
-            (item: any) =>
-              !(
-                (item?.id === "int-1" && item?.candidateName === "Priya Nair") ||
-                (item?.id === "int-2" && item?.candidateName === "Rahul Sharma") ||
-                (item?.id === "int-3" && item?.candidateName === "Aditya Kumar")
-              )
-          );
+          return parsed;
         }
       } catch {}
     }
@@ -229,7 +222,7 @@ export function InterviewsModule({
   const [scheduleSelectedRoundNum, setScheduleSelectedRoundNum] = useState<number>(
     assessmentRounds[0]?.roundNumber || 1
   );
-  const [scheduleInterviewer, setScheduleInterviewer] = useState("Arun K. (Principal Architect)");
+  const [scheduleInterviewer, setScheduleInterviewer] = useState("");
   const [scheduleDateTime, setScheduleDateTime] = useState("Tomorrow at 10:00 AM");
   const [scheduleStatus, setScheduleStatus] = useState<"PENDING" | "IN_PROGRESS" | "COMPLETED" | "SCHEDULED">("SCHEDULED");
   const [notice, setNotice] = useState("");
@@ -250,7 +243,7 @@ export function InterviewsModule({
       setScheduleJobTitle("Software Developer");
     }
     setScheduleSelectedRoundNum(assessmentRounds[0]?.roundNumber || 1);
-    setScheduleInterviewer("Arun K. (Principal Architect)");
+    setScheduleInterviewer("");
     setScheduleDateTime("Tomorrow at 10:00 AM");
     setScheduleStatus("SCHEDULED");
     setScheduleModalOpen(true);

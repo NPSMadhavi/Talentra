@@ -6,9 +6,10 @@ import path from "node:path";
 import { aiEnabled, env } from "../config/env.js";
 import { logger } from "../utils/logger.js";
 import { callAiJson, generateCandidateAssessmentQuestions } from "./ai.service.js";
+import { inviteRound2LiveTask } from "./round2Automation.service.js";
 import { sendTrackedTemplate } from "./email.service.js";
 import { internalEvent, publishMilestone } from "./notification.service.js";
-import { evaluateScreeningAnswersWithAi, readJobScreeningPolicy, toUiQuestionType, type PerQuestionEvaluation } from "./screeningAi.service.js";
+import { evaluateScreeningAnswersWithAi, readJobScreeningPolicy, screeningAnswerType, type PerQuestionEvaluation } from "./screeningAi.service.js";
 import { scoreApplication } from "./scoring.service.js";
 import { curateJobMcqBank, drawRandomizedCandidateMcqs, generateMcqBank100, getJobMcqBank } from "./mcqBank.service.js";
 
@@ -61,7 +62,7 @@ export async function onApplicationSubmittedAuto(applicationId: string) {
     return {
       questionId: q.id,
       prompt: q.prompt,
-      type: toUiQuestionType(q.type, q.options || []),
+      type: screeningAnswerType(q.type, q.options || []),
       category: q.category || "General",
       points: q.points || 20,
       answer: ansStr,
@@ -317,8 +318,8 @@ export async function ensureDefaultRound1Slots(tenantSlug: string, jobId: string
             startTime: t.start,
             endTime: t.end,
             durationMinutes: 60,
-            interviewerName: "Tanuja HR (Talent Acquisition Lead)",
-            interviewerEmail: "hr@brutallyhired.com",
+            interviewerName: "",
+            interviewerEmail: "",
             mode: "PROCTORED_ASSESSMENT",
             status: "AVAILABLE",
             createdAt: now.toISOString(),
@@ -384,7 +385,6 @@ export async function bookRound1SlotAndSchedule(
         scheduledStart: startsAt,
         scheduledEnd: endsAt,
         roomName: `bh-r1-${app.id.slice(-8)}-${crypto.randomBytes(3).toString("hex")}`,
-        panelists: { create: [{ name: "Tanuja HR", title: "Talent Acquisition Lead" }] },
       },
     });
   } else {
@@ -444,8 +444,8 @@ export async function bookRound1SlotAndSchedule(
       startTime: startTimeStr,
       endTime: endTimeStr,
       durationMinutes: 60,
-      interviewerName: "Tanuja HR (Talent Acquisition Lead)",
-      interviewerEmail: "hr@brutallyhired.com",
+      interviewerName: "",
+      interviewerEmail: app.tenant.supportEmail ?? "",
       mode: "PROCTORED_ASSESSMENT",
       status: "BOOKED",
       bookedCandidateId: app.id,
@@ -710,7 +710,7 @@ export async function onRound1SubmittedAuto(attemptId: string) {
 
   const app = attempt.invite.application;
   const threshold = app.tenant.eligibilityThreshold ?? 60;
-  const passed = attempt.autoScore === null || attempt.autoScore >= threshold;
+  const passed = attempt.autoScore !== null && attempt.autoScore >= threshold;
 
   if (!passed) {
     const holdReason = `Round 1 technical assessment score (${attempt.autoScore}%) was below the ${threshold}% threshold.`;
@@ -732,88 +732,9 @@ export async function onRound1SubmittedAuto(attemptId: string) {
     return;
   }
 
-  // Passed Round 1 -> Advance to Round 2 slot booking (3-day expiry) + AI task
-  const threeDaysFromNow = new Date(Date.now() + 72 * 3600 * 1000);
-  await prisma.application.update({
-    where: { id: app.id },
-    data: { stage: "INTERVIEW", holdReason: null },
-  });
-
-  let round2 = await prisma.interviewRound.findFirst({
-    where: { applicationId: app.id, sequence: 2 },
-  });
-  if (!round2) {
-    round2 = await prisma.interviewRound.create({
-      data: {
-        applicationId: app.id,
-        sequence: 2,
-        title: "Round 2: Live Task & Technical Assessment",
-        description: "Select a time slot within 3 days. Your assessment link will be sent 24 hours before your booked slot and opens at the slot start time.",
-        durationMinutes: 60,
-        status: "AWAITING_BOOKING",
-        bookByAt: threeDaysFromNow,
-        roomName: `bh-r2-${app.id.slice(-8)}-${crypto.randomBytes(3).toString("hex")}`,
-      },
-    });
-  }
-
-  // Create default bookable slots for the next 3 days on Round 2 if no future unbooked slots exist
-  const futureSlotsCount = await prisma.interviewSlot.count({
-    where: { roundId: round2.id, bookedAt: null, startsAt: { gt: new Date(Date.now() + 60 * 60_000) } },
-  });
-  if (futureSlotsCount === 0) {
-    const now = new Date();
-    const slotHours = [10, 12, 15, 17];
-    const slotRows: Array<{ roundId: string; startsAt: Date; endsAt: Date }> = [];
-    for (let dayOffset = 1; dayOffset <= 3; dayOffset++) {
-      for (const hour of slotHours) {
-        const startsAt = new Date(now.getFullYear(), now.getMonth(), now.getDate() + dayOffset, hour, 0, 0, 0);
-        const endsAt = new Date(startsAt.getTime() + 60 * 60_000);
-        slotRows.push({ roundId: round2.id, startsAt, endsAt });
-      }
-    }
-    await prisma.interviewSlot.createMany({ data: slotRows, skipDuplicates: true });
-  }
-
-  // Ensure Round 2 TechnicalProjectAssessment (AI task) exists
-  const existingTask = await prisma.technicalProjectAssessment.findUnique({
-    where: { applicationId: app.id },
-  });
-  if (!existingTask) {
-    await prisma.technicalProjectAssessment.create({
-      data: {
-        applicationId: app.id,
-        tenantId: app.tenantId,
-        jobId: app.jobId,
-        status: "GENERATED",
-        taskSpec: {
-          title: `Round 2 Task: ${app.job.title}`,
-          problemStatement: `Complete the AI-evaluated practical engineering task for ${app.job.title}. Your workspace opens at your booked slot start time.`,
-          requirements: ["Clean architecture", "Edge-case handling", "Clear documentation"],
-        },
-        durationMinutes: 60,
-        dueAt: threeDaysFromNow,
-      },
-    });
-  }
-
+  // Passed Round 1 -> Round 2 live task (generated and emailed automatically).
   await internalEvent(app.id, "round1_passed", { score: attempt.autoScore }, app.userId);
-
-  const slotBookingPath = `/applications/${app.id}`;
-  await sendTrackedTemplate({
-    tenantId: app.tenantId,
-    applicationId: app.id,
-    to: app.user.email,
-    template: "interview_invited",
-    tenant: app.tenant,
-    vars: {
-      jobTitle: app.job.title,
-      roundTitle: round2.title,
-      bookByAt: threeDaysFromNow.toLocaleString(),
-    },
-    path: slotBookingPath,
-    dedupKey: `r1-passed-book-r2-${app.id}`,
-  });
+  await inviteRound2LiveTask(app.id);
 }
 
 /**

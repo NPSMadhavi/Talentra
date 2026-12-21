@@ -3,7 +3,7 @@ import type {
   MilestoneKey, NoticePeriodKey, OfferStatusKey, OnboardingStatusKey, PublicEventType, QuestionTypeKey, StaffRoleKey,
 } from "./enums.js";
 import type { MilestoneState } from "./journey.js";
-import type { ResumeSummary } from "./schemas/candidate.js";
+import type { EducationEntry, GenderKey, ResumeSummary } from "./schemas/candidate.js";
 
 export interface ApiErrorBody {
   error: { code: string; message?: string; fields?: Record<string, string[]> };
@@ -34,6 +34,8 @@ export interface SessionUser {
   email: string;
   emailVerified: boolean;
   displayName: string | null;
+  /** Candidate sign-in username, when the account was registered with one. */
+  username?: string | null;
   identities: { provider: AuthProviderKey; email: string | null; createdAt: string }[];
   staffOf: { tenantSlug: string; role: StaffRoleKey }[];
 }
@@ -74,6 +76,19 @@ export interface ProfileDto {
   city: string | null;
   experience: ExperienceBandKey | null;
   noticePeriod: NoticePeriodKey | null;
+  /** YYYY-MM-DD */
+  dateOfBirth: string | null;
+  gender: GenderKey | null;
+  addressLine: string | null;
+  state: string | null;
+  country: string | null;
+  postalCode: string | null;
+  currentCompany: string | null;
+  currentDesignation: string | null;
+  skills: string[];
+  linkedinUrl: string | null;
+  portfolioUrl: string | null;
+  education: EducationEntry[];
 }
 
 export type ResumeReadStatus = "NONE" | "READING" | "READ" | "UNAVAILABLE";
@@ -114,10 +129,13 @@ export type NextAction =
   | { type: "AWAIT_REVIEW" }
   | { type: "TAKE_ASSESSMENT"; inviteId: string; dueAt: string; title: string; durationMinutes: number }
   | { type: "AWAIT_ASSESSMENT_REVIEW" }
+  | { type: "TAKE_LIVE_TASK"; ready: boolean; started: boolean; title: string | null; domain: "IT" | "CHEMICAL" | null; durationMinutes: number; dueAt: string | null; opensAt: string | null }
   | { type: "BOOK_INTERVIEW"; roundId: string; title: string; durationMinutes: number; bookByAt: string | null }
   | { type: "ATTEND_INTERVIEW"; roundId: string; title: string; startsAt: string; endsAt: string }
   | { type: "AWAIT_DECISION" }
-  | { type: "RESPOND_TO_OFFER"; respondBy: string }
+  | { type: "AWAIT_OFFER" }
+  | { type: "RESPOND_TO_OFFER"; respondBy: string; missingDocuments: number }
+  | { type: "RESPOND_TO_JOINING_DATE"; proposedDate: string }
   | { type: "COMPLETE_ONBOARDING"; pending: number; startDate: string | null }
   | { type: "READY_TO_START"; startDate: string | null }
   | { type: "CLOSED"; reason: "WITHDRAWN" | "NOT_SELECTED" | "OFFER_DECLINED" };
@@ -146,6 +164,8 @@ export interface ApplicationOverview {
 
 export interface AssessmentInviteDto {
   id: string;
+  applicationId: string;
+  roundNumber: number;
   title: string;
   description: string | null;
   durationMinutes: number;
@@ -211,6 +231,19 @@ export interface OfferDto {
   respondedAt: string | null;
   signatureName: string | null;
   recruiter: { name: string | null; title: string | null; email: string } | null;
+  /** Annual cost to company and its monthly/annual split. */
+  annualCtc: number | null;
+  compensation: { label: string; monthly: number; annual: number }[];
+  /** Proposed joining date written into the letter (YYYY-MM-DD). */
+  joiningDate: string | null;
+  location: string | null;
+  letterText: string | null;
+  /** Same-origin URL of the offer letter PDF (signed copy once accepted). */
+  pdfUrl: string;
+  declineReason: string | null;
+  /** Documents the hiring team asked for; required ones must be uploaded before accepting. */
+  documents: OnboardingDto["tasks"];
+  missingDocuments: string[];
 }
 
 export interface OnboardingDto {
@@ -225,6 +258,16 @@ export interface OnboardingDto {
     submittedAt: string | null;
   }[];
   joining: JoiningDetailsDto | null;
+  /** Joining-date agreement between candidate and HR. */
+  negotiation: {
+    status: "PROPOSED" | "HR_COUNTERED" | "CANDIDATE_REQUESTED" | "CONFIRMED" | "ONBOARDED";
+    proposedDate: string | null;
+    requestedDate: string | null;
+    requestReason: string | null;
+    confirmedDate: string | null;
+    history: { actor: "HR" | "CANDIDATE"; action: string; date: string; reason: string | null; at: string }[];
+  } | null;
+  hired: boolean;
 }
 
 export interface NotificationDto {

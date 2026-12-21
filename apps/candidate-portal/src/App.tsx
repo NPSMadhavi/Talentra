@@ -9,7 +9,6 @@ import { AdminResetPasswordPage } from "@/pages/admin/AdminResetPasswordPage";
 import { SuperAdminPage } from "@/pages/admin/SuperAdminPage";
 import { ApplicationsListPage } from "@/pages/applications/ApplicationsListPage";
 import { OverviewPage } from "@/pages/applications/OverviewPage";
-import { ScreeningTestPage } from "@/pages/applications/ScreeningTestPage";
 import { ApplyEntry } from "@/pages/apply/ApplyEntry";
 import { ApplyLayout } from "@/pages/apply/ApplyLayout";
 import { DetailsStep } from "@/pages/apply/DetailsStep";
@@ -22,6 +21,7 @@ import { AssessmentsPage } from "@/pages/assessment/AssessmentsPage";
 import { AuthErrorPage } from "@/pages/auth/AuthErrorPage";
 import { LinkAccountPage } from "@/pages/auth/LinkAccountPage";
 import { SignInPage } from "@/pages/auth/SignInPage";
+import { CandidateResetPasswordPage } from "@/pages/auth/CandidateResetPasswordPage";
 import { VerifyEmailPage } from "@/pages/auth/VerifyEmailPage";
 import { InterviewPage } from "@/pages/interviews/InterviewPage";
 import { InterviewsPage } from "@/pages/interviews/InterviewsPage";
@@ -55,6 +55,8 @@ const router = createBrowserRouter([
   { path: "/why", element: <LandingPage /> },
   { path: "/contact", element: <LandingPage /> },
   { path: "/signin", element: <SignInPage /> },
+  { path: "/register", element: <Navigate to="/signin?mode=register" replace /> },
+  { path: "/reset-password", element: <CandidateResetPasswordPage /> },
   { path: "/apply/:jobRef", element: <ApplyEntry /> },
   {
     element: <RequireAuth />,
@@ -149,16 +151,9 @@ const router = createBrowserRouter([
               { path: "applications/:appId/assessments", element: <AssessmentsPage /> },
               { path: "applications/:appId/assessments/:inviteId", element: <AssessmentPage /> },
               { path: "applications/:appId/assessment/:inviteId", element: <AssessmentPage /> },
-              { path: "interviews", element: <InterviewsPage /> },
-              { path: "interviews/:roundId", element: <InterviewPage /> },
-              {
-                path: "interviews/:roundId/join",
-                element: (
-                  <Suspense fallback={<PageLoader />}>
-                    <JoinPage />
-                  </Suspense>
-                ),
-              },
+              // Pages that need an application id: without one, send the candidate to their list.
+              { path: "interviews/*", element: <Navigate to="../applications" replace /> },
+              { path: "interviews", element: <Navigate to="../applications" replace /> },
               { path: "applications/:appId/interviews", element: <InterviewsPage /> },
               { path: "applications/:appId/interviews/:roundId", element: <InterviewPage /> },
               {
@@ -169,8 +164,8 @@ const router = createBrowserRouter([
                   </Suspense>
                 ),
               },
-              { path: "offer", element: <OfferPage /> },
-              { path: "onboarding", element: <OnboardingPage /> },
+              { path: "offer", element: <Navigate to="../applications" replace /> },
+              { path: "onboarding", element: <Navigate to="../applications" replace /> },
               { path: "applications/:appId/offer", element: <OfferPage /> },
               { path: "applications/:appId/onboarding", element: <OnboardingPage /> },
               { path: "notifications", element: <NotificationsPage /> },

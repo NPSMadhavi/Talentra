@@ -92,15 +92,6 @@ const STANDARD_ROUNDS = [
   { roundNumber: 3, name: "Round 3: Leadership, Product Strategy & Culture Alignment", duration: 45 },
 ];
 
-export const PRESET_INTERVIEWERS = [
-  { name: "Shared Interview Panel", email: "panel@brutallyhired.com", title: "Shared / All Interviewers" },
-  { name: "Tanuja HR", email: "hr@brutallyhired.com", title: "Talent Acquisition Lead" },
-  { name: "Arun K. (Principal Architect)", email: "arun@brutallyhired.com", title: "Principal System Architect" },
-  { name: "Vikram M. (Staff Engineer)", email: "vikram@brutallyhired.com", title: "Staff Backend Engineer" },
-  { name: "Sarah L. (Engineering Lead)", email: "sarah@brutallyhired.com", title: "Engineering Lead" },
-  { name: "Lead System Architect", email: "architect@brutallyhired.com", title: "Lead Architect" },
-  { name: "CUSTOM", email: "", title: "+ Custom Interviewer..." },
-];
 
 function formatTime12h(timeStr: string): string {
   if (!timeStr) return "";
@@ -293,25 +284,25 @@ export function InterviewSlotsModule({ jobs, applications, tenant, currentAdmin 
   // Logged-in interviewer identity (derived from login session, never from a dropdown)
   const activeInterviewer: AdminInterviewerInfo = useMemo(() => {
     if (currentAdmin?.name) return currentAdmin;
-    const email = sessionStorage.getItem("admin_email") || "admin@brutallyhired.com";
-    const name = sessionStorage.getItem("admin_name") || (email === "admin@brutallyhired.com" ? "Tanuja HR" : email.split("@")[0] || "Interviewer");
+    const email = sessionStorage.getItem("admin_email") || "";
+    const name = sessionStorage.getItem("admin_name") || email.split("@")[0] || "Interviewer";
     const role = sessionStorage.getItem("admin_role") || "ADMIN";
     return { name, email, role };
   }, [currentAdmin]);
 
   // Selected Job Role
-  const [selectedJobId, setSelectedJobId] = useState<string>(() => jobs[0]?.id || "default");
+  const [selectedJobId, setSelectedJobId] = useState<string>(() => jobs[0]?.id || "");
   const selectedJob = jobs.find((j) => j.id === selectedJobId) || jobs[0] || {
-    id: "default",
-    title: "Software Developer",
-    department: "Engineering",
-    location: "Visakhapatnam (Hybrid)",
-    experience: "1+ years",
-    keywords: "TypeScript, React, Node.js",
+    id: "",
+    title: "",
+    department: "",
+    location: "",
+    experience: "",
+    keywords: "",
     workplaceType: "HYBRID",
     status: "OPEN",
-    applicantCount: 1,
-    externalRef: "software-developer",
+    applicantCount: 0,
+    externalRef: "",
   };
 
   // Selected Round Number (1, 2, 3)
@@ -341,154 +332,10 @@ export function InterviewSlotsModule({ jobs, applications, tenant, currentAdmin 
       }
     } catch {}
 
-    const sampleDate = formatLocalDateInput(new Date());
-    return [
-      {
-        id: "slot-sample-1",
-        jobId: jobs[0]?.id || "default",
-        jobTitle: jobs[0]?.title || "Software Developer",
-        roundNumber: 1,
-        roundName: "Round 1: Technical & Architecture Practical Assignment",
-        date: sampleDate,
-        startTime: "10:00",
-        endTime: "11:00",
-        durationMinutes: 60,
-        interviewerName: "Tanuja HR",
-        interviewerEmail: "hr@brutallyhired.com",
-        mode: "LIVEKIT_VIDEO",
-        status: "COMPLETED",
-        meetingLink: `https://meet.livekit.io/brutallyhired-r1-tech-100`,
-        createdAt: new Date().toISOString(),
-      },
-      {
-        id: "slot-sample-2",
-        jobId: jobs[0]?.id || "default",
-        jobTitle: jobs[0]?.title || "Software Developer",
-        roundNumber: 1,
-        roundName: "Round 1: Technical & Architecture Practical Assignment",
-        date: sampleDate,
-        startTime: "11:30",
-        endTime: "12:30",
-        durationMinutes: 60,
-        interviewerName: "Tanuja HR",
-        interviewerEmail: "hr@brutallyhired.com",
-        mode: "LIVEKIT_VIDEO",
-        status: "AVAILABLE",
-        meetingLink: `https://meet.livekit.io/brutallyhired-r1-tech-1130`,
-        createdAt: new Date().toISOString(),
-      },
-      {
-        id: "slot-sample-3",
-        jobId: jobs[0]?.id || "default",
-        jobTitle: jobs[0]?.title || "Software Developer",
-        roundNumber: 1,
-        roundName: "Round 1: Technical & Architecture Practical Assignment",
-        date: sampleDate,
-        startTime: "14:00",
-        endTime: "15:00",
-        durationMinutes: 60,
-        interviewerName: "Tanuja HR",
-        interviewerEmail: "hr@brutallyhired.com",
-        mode: "LIVEKIT_VIDEO",
-        status: "BOOKED",
-        bookedCandidateId: applications[0]?.id || "app-101",
-        bookedCandidateName: applications[0]?.candidateName || "Amirti Tanuja",
-        bookedCandidateEmail: applications[0]?.email || "amirtitanuja12@gmail.com",
-        meetingLink: `https://meet.livekit.io/brutallyhired-r1-tech-1400`,
-        createdAt: new Date().toISOString(),
-      },
-      {
-        id: "slot-sample-4",
-        jobId: jobs[0]?.id || "default",
-        jobTitle: jobs[0]?.title || "Software Developer",
-        roundNumber: 1,
-        roundName: "Round 1: Technical & Architecture Practical Assignment",
-        date: sampleDate,
-        startTime: "16:00",
-        endTime: "17:00",
-        durationMinutes: 60,
-        interviewerName: "Tanuja HR",
-        interviewerEmail: "hr@brutallyhired.com",
-        mode: "LIVEKIT_VIDEO",
-        status: "AVAILABLE",
-        meetingLink: `https://meet.livekit.io/brutallyhired-r1-tech-1600`,
-        createdAt: new Date().toISOString(),
-      },
-      {
-        id: "slot-sample-5",
-        jobId: jobs[0]?.id || "default",
-        jobTitle: jobs[0]?.title || "Software Developer",
-        roundNumber: 1,
-        roundName: "Round 1: Technical & Architecture Practical Assignment",
-        date: sampleDate,
-        startTime: "17:00",
-        endTime: "18:00",
-        durationMinutes: 60,
-        interviewerName: "Tanuja HR",
-        interviewerEmail: "hr@brutallyhired.com",
-        mode: "GOOGLE_MEET",
-        status: "AVAILABLE",
-        meetingLink: `https://meet.google.com/bh-abc-defg`,
-        createdAt: new Date().toISOString(),
-      },
-      {
-        id: "slot-sample-6",
-        jobId: jobs[0]?.id || "default",
-        jobTitle: jobs[0]?.title || "Software Developer",
-        roundNumber: 1,
-        roundName: "Round 1: Technical & Architecture Practical Assignment",
-        date: sampleDate,
-        startTime: "18:00",
-        endTime: "19:00",
-        durationMinutes: 60,
-        interviewerName: "Tanuja HR",
-        interviewerEmail: "hr@brutallyhired.com",
-        mode: "MS_TEAMS",
-        status: "AVAILABLE",
-        meetingLink: `https://teams.microsoft.com/l/meetup-join/19:sample`,
-        createdAt: new Date().toISOString(),
-      },
-      {
-        id: "slot-sample-7",
-        jobId: jobs[0]?.id || "default",
-        jobTitle: jobs[0]?.title || "Software Developer",
-        roundNumber: 1,
-        roundName: "Round 1: Technical & Architecture Practical Assignment",
-        date: "2026-11-24",
-        startTime: "10:00",
-        endTime: "11:00",
-        durationMinutes: 60,
-        interviewerName: "Tanuja HR",
-        interviewerEmail: "hr@brutallyhired.com",
-        mode: "LIVEKIT_VIDEO",
-        status: "COMPLETED",
-        meetingLink: `https://meet.livekit.io/brutallyhired-r1-tech-24`,
-        createdAt: new Date().toISOString(),
-      },
-      {
-        id: "slot-sample-8",
-        jobId: jobs[0]?.id || "default",
-        jobTitle: jobs[0]?.title || "Software Developer",
-        roundNumber: 1,
-        roundName: "Round 1: Technical & Architecture Practical Assignment",
-        date: "2026-11-26",
-        startTime: "11:00",
-        endTime: "12:00",
-        durationMinutes: 60,
-        interviewerName: "Tanuja HR",
-        interviewerEmail: "hr@brutallyhired.com",
-        mode: "OFFLINE",
-        status: "AVAILABLE",
-        meetingLink: "Brutallyhired HQ, 4th Floor, Suite A",
-        createdAt: new Date().toISOString(),
-      },
-    ];
+    return [];
   });
 
   // Generator State
-  const [selectedInterviewerPreset, setSelectedInterviewerPreset] = useState<string>("Shared Interview Panel");
-  const [genInterviewer, setGenInterviewer] = useState<string>("Shared Interview Panel");
-  const [genEmail, setGenEmail] = useState<string>("panel@brutallyhired.com");
   const [genMode, setGenMode] = useState<MeetingMode>("LIVEKIT_VIDEO");
   const [genStartTime, setGenStartTime] = useState<string>("10:00");
   const [genEndTime, setGenEndTime] = useState<string>("17:00");
@@ -773,21 +620,6 @@ export function InterviewSlotsModule({ jobs, applications, tenant, currentAdmin 
       next[d] = false;
     });
     setExpandedDates(next);
-  };
-
-  // Handle Preset Interviewer Selection
-  const handleSelectInterviewerPreset = (val: string) => {
-    setSelectedInterviewerPreset(val);
-    if (val === "CUSTOM") {
-      setGenInterviewer("");
-      setGenEmail("");
-    } else {
-      const found = PRESET_INTERVIEWERS.find((p) => p.name === val);
-      if (found) {
-        setGenInterviewer(found.name);
-        setGenEmail(found.email);
-      }
-    }
   };
 
   const buildSlotsForDate = (targetDate: string, existingForKeep: InterviewSlotItem[]) => {

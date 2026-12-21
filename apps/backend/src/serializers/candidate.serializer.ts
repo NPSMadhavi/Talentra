@@ -7,6 +7,7 @@ import type {
   JobQuestion,
   JoiningDetails,
   Offer,
+  OnboardingNegotiation,
   OnboardingTask,
   Admin,
   User,
@@ -89,7 +90,9 @@ export const joiningDto = (j: JoiningDetails | null | undefined): JoiningDetails
 export const recruiterDto = (u: (User & { admins: Admin[] }) | null, tenantId: string) =>
   u ? { name: u.displayName, title: u.admins.find((s) => s.tenantId === tenantId)?.title ?? null, email: u.email } : null;
 
-export const offerDto = (o: Offer, letter: FileObject | null, recruiter: OfferDto["recruiter"]): OfferDto => ({
+type OfferBaseDto = Pick<OfferDto, "id" | "status" | "terms" | "message" | "letter" | "respondBy" | "sentAt" | "respondedAt" | "signatureName" | "recruiter">;
+
+export const offerDto = (o: Offer, letter: FileObject | null, recruiter: OfferDto["recruiter"]): OfferBaseDto => ({
   id: o.id,
   status: o.status,
   terms: Array.isArray(o.terms) ? (o.terms as { label: string; value: string }[]) : [],
@@ -102,7 +105,12 @@ export const offerDto = (o: Offer, letter: FileObject | null, recruiter: OfferDt
   recruiter,
 });
 
-export const onboardingDto = (tasks: (OnboardingTask & { file: FileObject | null })[], joining: JoiningDetails | null): OnboardingDto => ({
+export const onboardingDto = (
+  tasks: (OnboardingTask & { file: FileObject | null })[],
+  joining: JoiningDetails | null,
+  negotiations: OnboardingNegotiation[] = [],
+  hired = false,
+): OnboardingDto => ({
   tasks: [...tasks]
     .sort((a, b) => a.order - b.order)
     .map((t) => ({
@@ -116,4 +124,21 @@ export const onboardingDto = (tasks: (OnboardingTask & { file: FileObject | null
       submittedAt: iso(t.submittedAt),
     })),
   joining: joiningDto(joining),
+  negotiation: joining
+    ? {
+        status: joining.negotiationStatus as NonNullable<OnboardingDto["negotiation"]>["status"],
+        proposedDate: joining.proposedDate ? joining.proposedDate.toISOString().slice(0, 10) : null,
+        requestedDate: joining.candidateRequestedDate ? joining.candidateRequestedDate.toISOString().slice(0, 10) : null,
+        requestReason: joining.candidateReason,
+        confirmedDate: joining.confirmedDate ? joining.confirmedDate.toISOString().slice(0, 10) : null,
+        history: negotiations.map((n) => ({
+          actor: n.actor === "HR" ? "HR" : "CANDIDATE",
+          action: n.action,
+          date: n.proposedDate.toISOString().slice(0, 10),
+          reason: n.reason,
+          at: n.createdAt.toISOString(),
+        })),
+      }
+    : null,
+  hired,
 });

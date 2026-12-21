@@ -1,19 +1,34 @@
+/**
+ * Round 2 live task: generation, candidate-safe view and test-case grading.
+ *
+ *  IT:       console program checked against stdin/stdout test cases (codeRunner).
+ *  CHEMICAL: plant-control + QC simulation checked against state assertions.
+ *
+ * Grading is decided by test results only; the AI review is feedback for staff.
+ */
 import type { ResumeSummary } from "@verity/shared";
-import vm from "node:vm";
-import ts from "typescript";
-import { aiEnabled, env } from "../config/env.js";
+import { env } from "../config/env.js";
 import { logger } from "../utils/logger.js";
 import { callAiJson } from "./ai.service.js";
 import {
   DEFAULT_CHEMICAL_ASSERTIONS,
-  DEFAULT_CHEMICAL_BATCH_SAMPLES,
   DEFAULT_CHEMICAL_CONTROLS,
   simulateChemicalPlantState,
   type ChemicalBatchSample,
   type ChemicalControlInputs,
   type ChemicalStateAssertion,
 } from "./chemicalPhysics.service.js";
-import { runItSandbox, type ItSandboxRuntime } from "./itSandboxRunner.service.js";
+import { isCodeLanguage, LANGUAGE_LABELS, runCodeTests, type CodeLanguage, type CodeRunSummary, type CodeTestStatus } from "./codeRunner.service.js";
+import {
+  generateCodingTask,
+  int,
+  rngFrom,
+  ROUND2_PASS_PERCENTAGE,
+  type CodingChallenge,
+  type Rng,
+} from "./codingChallenge.service.js";
+
+export type ItSandboxRuntime = "node" | "typescript" | "python" | "java" | "react";
 
 export interface Round2Criterion {
   id: string;
@@ -27,12 +42,7 @@ export interface Round2TestCase {
   title: string;
   input: string;
   expectedBehavior: string;
-}
-
-export interface Round2StarterFile {
-  filename: string;
-  language: string;
-  content: string;
+  hidden?: boolean;
 }
 
 export interface Round2OrchestratorProfile {
@@ -43,19 +53,27 @@ export interface Round2OrchestratorProfile {
   runtime?: ItSandboxRuntime;
 }
 
+export interface ChemicalRobustnessCheck {
+  id: string;
+  title: string;
+  feedTempDeltaC?: number;
+  feedFlowFactor?: number;
+}
+
 export interface Round2TaskSpec {
-  domain?: "IT" | "CHEMICAL";
+  domain: "IT" | "CHEMICAL";
   orchestratorProfile?: Round2OrchestratorProfile;
-  itSandbox?: {
-    runtime: ItSandboxRuntime;
-    runnerMode: "DOCKER_ISOLATED" | "VM_SANDBOX";
-    entryFile: string;
-  };
+  itSandbox?: { runtime: ItSandboxRuntime; runnerMode: "LOCAL_PROCESS"; entryFile: string };
+  codingChallenge?: CodingChallenge;
   chemicalSandbox?: {
-    scenarioType: "CSTR_REACTOR" | "DISTILLATION_COLUMN" | "QC_BATCH_LAB";
+    scenarioType: "CSTR_REACTOR";
     initialControls: ChemicalControlInputs;
     batchSamples: ChemicalBatchSample[];
     targetAssertions: ChemicalStateAssertion[];
+    qcRule: string;
+    /** Server-only hidden disturbance tests. */
+    robustnessChecks?: ChemicalRobustnessCheck[];
+    passPercentage: number;
   };
   title: string;
   description: string;
@@ -68,7 +86,7 @@ export interface Round2TaskSpec {
   implementationInstructions: string[];
   evaluationCriteria: Round2Criterion[];
   testCases: Round2TestCase[];
-  starterFiles: Round2StarterFile[];
+  starterFiles: Array<{ filename: string; language: string; content: string }>;
   durationMinutes: number;
   totalMarks: number;
   difficulty: "EASY" | "MEDIUM" | "HARD";
@@ -83,73 +101,48 @@ export interface SubmissionFile {
   content: string;
 }
 
-export interface AutomatedValidationResult {
-  syntaxValid: boolean;
-  diagnostics: string[];
-  metrics: {
-    fileCount: number;
-    totalLines: number;
-    codeLines: number;
-    functionsDetected: number;
-    hasErrorHandling: boolean;
-    hasValidation: boolean;
-    hasTests: boolean;
-    securityWarnings: string[];
-  };
-  testExecutionResults: Array<{
-    testCase: string;
-    passed: boolean;
-    details: string;
-  }>;
+export interface Round2TestResult {
+  id: string;
+  title: string;
+  category: string;
+  hidden: boolean;
+  passed: boolean;
+  status: CodeTestStatus | "PASSED" | "FAILED";
+  expected?: string;
+  actual?: string;
+  timeMs?: number;
+  stderr?: string;
+  input?: string;
 }
 
 export interface Round2AiReport {
   overallScore: number;
   maxScore: number;
   percentage: number;
-  criteriaScores: Array<{
-    criterion: string;
-    score: number;
-    maxScore: number;
-    feedback: string;
-  }>;
+  passPercentage: number;
+  passed: boolean;
+  testSummary: { passed: number; total: number; visiblePassed: number; visibleTotal: number; hiddenPassed: number; hiddenTotal: number };
+  testResults: Round2TestResult[];
+  /** Same data, legacy shape used by the admin workflow screen. */
+  testExecutionResults: Array<{ testCase: string; passed: boolean; details: string }>;
+  criteriaScores: Array<{ criterion: string; score: number; maxScore: number; feedback: string }>;
+  language?: CodeLanguage;
+  compileOutput?: string;
+  chemicalState?: unknown;
   skillsDemonstrated: string[];
   skillsMissing: string[];
-  functionalRequirementsCompleted: string[];
-  functionalRequirementsMissing: string[];
   codeQualityAnalysis: string;
   technicalStrengths: string[];
   weaknessesAndImprovements: string[];
-  testExecutionResults: Array<{
-    testCase: string;
-    passed: boolean;
-    details: string;
-  }>;
-  automatedValidation: AutomatedValidationResult;
   summary: string;
-  recommendation: "PASS" | "FAIL" | "MANUAL_REVIEW";
+  recommendation: "PASS" | "FAIL";
   confidence: number;
   evaluationLimitations: string;
   evaluatedAt: string;
   evaluatedModel: string;
 }
 
-const ROUND2_GENERATOR_SYSTEM_PROMPT = `You are a Principal Engineering Architect for Brutallyhired.
-Your task is to design a personalized, realistic, reasonable-scope Technical Project Assessment (Round 2) for a candidate based strictly on:
-1. Complete Job Description & Responsibilities
-2. Candidate's Actual Resume (skills, projects, experience level)
-3. Admin-Selected Difficulty Level (EASY, MEDIUM, or HARD)
-
-Difficulty Calibration Rules:
-- EASY: Build a single focused, clean feature/module/API endpoint or UI component using the candidate's primary resume stack (completable in ~45-60 mins in a local IDE).
-- MEDIUM: Build 2-3 integrated components/endpoints with input validation, error handling, and unit tests aligned with both the JD and resume (completable in ~60-90 mins in a local IDE).
-- HARD: Build an end-to-end mini-service/workflow with edge-case handling, concurrency/state safety, performance awareness, and test cases (realistic for ~90 mins, never an enterprise-sized multi-day system).
-
-Rules:
-- Tailor the project directly to the overlap between the JD and the candidate's Resume skills.
-- Keep scope practical and reasonable for a candidate working in their own external IDE (VS Code, PyCharm, IntelliJ, etc.).
-- evaluationCriteria maxMarks MUST sum to exactly 100.
-- Output ONLY valid JSON matching the exact schema requested. No markdown fences or extra commentary.`;
+// ── orchestrator ───────────────────────────────────────────────────────────
 
 export function detectOrchestratorProfile(input: {
   jobTitle: string;
@@ -160,924 +153,452 @@ export function detectOrchestratorProfile(input: {
   resumeText?: string | null;
   resumeSummary?: ResumeSummary | null;
 }): Round2OrchestratorProfile {
-  const combined = [
-    input.jobTitle,
-    input.jobDescription,
-    input.responsibilities,
-    ...(input.requiredSkills || []),
-    ...(input.preferredSkills || []),
-    ...(input.resumeSummary?.skills || []),
-    input.resumeText,
-  ]
+  // Domain is decided by the job, never by the candidate's resume.
+  const jobText = [input.jobTitle, input.jobDescription, input.responsibilities, ...(input.requiredSkills || []), ...(input.preferredSkills || [])]
     .filter(Boolean)
     .join(" ")
     .toLowerCase();
-
   const chemicalKeywords = [
-    "chemical",
-    "process engineer",
-    "reactor",
-    "cstr",
-    "distillation",
-    "p&id",
-    "valve",
-    "piping",
-    "hplc",
-    "gc-ms",
-    "titration",
-    "qc ",
-    "quality control",
-    "gmp",
-    "formulation",
-    "polymer",
-    "petrochemical",
-    "catalysis",
-    "thermodynamics",
-    "mass balance",
-    "heat exchanger",
-    "pharma",
-    "chemist",
-    "batch",
-    "plant operation",
+    "chemical", "process engineer", "reactor", "cstr", "distillation", "p&id", "hplc", "gc-ms", "titration",
+    "quality control", "gmp", "formulation", "polymer", "petrochemical", "catalysis", "thermodynamics",
+    "mass balance", "heat exchanger", "pharma", "chemist", "plant operation",
   ];
-  const chemMatches = chemicalKeywords.filter((kw) => combined.includes(kw));
-  const isChemical = chemMatches.length >= 2 || /\b(chemical|chemist|process\s+engineer|petrochemical|pharma)\b/i.test(input.jobTitle);
+  const chemMatches = chemicalKeywords.filter((kw) => jobText.includes(kw));
+  const isChemical = chemMatches.length >= 2 || /\b(chemical|chemist|process\s+engineer|petrochemical|pharma\w*)\b/i.test(input.jobTitle);
 
   const expStr = `${input.jobTitle} ${input.resumeSummary?.totalExperience || ""}`.toLowerCase();
-  const seniority: "JUNIOR" | "MID" | "SENIOR" | "PRINCIPAL" =
-    expStr.includes("principal") || expStr.includes("staff") || expStr.includes("lead")
+  const seniority: Round2OrchestratorProfile["seniority"] =
+    /principal|staff|lead/.test(expStr)
       ? "PRINCIPAL"
-      : expStr.includes("senior") || expStr.includes("sr.") || /\b([5-9]|1\d)\s*\+?\s*yrs?/i.test(expStr)
-      ? "SENIOR"
-      : expStr.includes("junior") || expStr.includes("intern") || expStr.includes("fresher")
-      ? "JUNIOR"
-      : "MID";
+      : expStr.includes("senior") || expStr.includes("sr.") || /\b([5-9]|1\d)\s*\+?\s*(yrs?|years?)/i.test(expStr)
+        ? "SENIOR"
+        : /junior|intern|fresher|graduate/.test(expStr)
+          ? "JUNIOR"
+          : "MID";
 
   if (isChemical) {
-    return {
-      domain: "CHEMICAL",
-      sandboxEngine: "CHEMICAL_SANDBOX",
-      seniority,
-      stackOrUnitOps: ["CSTR Reactor", "Distillation Column", "Control Valves", "QC Batch Data"],
-    };
+    return { domain: "CHEMICAL", sandboxEngine: "CHEMICAL_SANDBOX", seniority, stackOrUnitOps: ["CSTR Reactor", "Distillation Column", "Control Valves", "QC Batch Data"] };
   }
 
+  const combined = `${jobText} ${(input.resumeSummary?.skills || []).join(" ")}`.toLowerCase();
   let runtime: ItSandboxRuntime = "node";
-  if (/\b(python|django|fastapi|flask|pandas|pytorch|ml|machine learning|data engineer)\b/.test(combined)) {
-    runtime = "python";
-  } else if (/\b(java|spring|springboot|maven|gradle)\b/.test(combined)) {
-    runtime = "java";
-  } else if (/\b(react|next\.js|nextjs|frontend|tsx|jsx)\b/.test(combined)) {
-    runtime = "react";
-  }
+  if (/\b(python|django|fastapi|flask|pandas|pytorch|machine learning|data engineer)\b/.test(combined)) runtime = "python";
+  else if (/\b(java|spring|springboot|maven|gradle|kotlin)\b/.test(combined)) runtime = "java";
+  else if (/\b(typescript|react|next\.js|nextjs|angular|frontend)\b/.test(combined)) runtime = "typescript";
 
   const stack = (input.requiredSkills?.length ? input.requiredSkills : input.resumeSummary?.skills || []).slice(0, 5);
+  return { domain: "IT", sandboxEngine: "IT_SANDBOX", seniority, stackOrUnitOps: stack.length ? stack : [runtime], runtime };
+}
+
+// ── chemical scenario ──────────────────────────────────────────────────────
+
+const QC_SPEC = { specAssayMin: 99.0, specMoistureMax: 0.25, specImpurityMax: 100 };
+export const QC_RULE =
+  "QUARANTINE if impurity is more than 3× its limit or assay is more than 3.0 points below the minimum. Otherwise REWORK if any result is out of spec. Otherwise RELEASE.";
+
+export function qcDecision(b: Pick<ChemicalBatchSample, "assayPct" | "moisturePct" | "impurityPpm" | "specAssayMin" | "specMoistureMax" | "specImpurityMax">) {
+  if (b.impurityPpm > 3 * b.specImpurityMax || b.assayPct < b.specAssayMin - 3) return "QUARANTINE" as const;
+  if (b.assayPct < b.specAssayMin || b.moisturePct > b.specMoistureMax || b.impurityPpm > b.specImpurityMax) return "REWORK" as const;
+  return "RELEASE" as const;
+}
+
+const r2 = (n: number) => Math.round(n * 100) / 100;
+
+function generateBatches(r: Rng, count: number): ChemicalBatchSample[] {
+  const kinds: Array<"RELEASE" | "REWORK" | "QUARANTINE"> = ["RELEASE", "REWORK", "QUARANTINE"];
+  while (kinds.length < count) kinds.push(kinds[int(r, 0, 2)]!);
+  for (let i = kinds.length - 1; i > 0; i--) {
+    const j = int(r, 0, i);
+    [kinds[i], kinds[j]] = [kinds[j]!, kinds[i]!];
+  }
+  const base = int(r, 2400, 2900);
+  return kinds.map((kind, i) => {
+    let assayPct = r2(99 + r() * 0.9);
+    let moisturePct = r2(0.05 + r() * 0.17);
+    let impurityPpm = int(r, 15, 95);
+    if (kind === "REWORK") {
+      const which = int(r, 0, 2);
+      if (which === 0) assayPct = r2(97.2 + r() * 1.6);
+      if (which === 1) moisturePct = r2(0.27 + r() * 0.3);
+      if (which === 2) impurityPpm = int(r, 110, 280);
+    } else if (kind === "QUARANTINE") {
+      if (r() < 0.5) impurityPpm = int(r, 320, 900);
+      else assayPct = r2(92 + r() * 3.5);
+    }
+    const sample = { batchId: `BATCH-${base + i}`, product: "API-Solvent Grade A", assayPct, moisturePct, impurityPpm, ...QC_SPEC };
+    return { ...sample, expectedDecision: qcDecision(sample) };
+  });
+}
+
+const PLANT_ASSERTIONS = DEFAULT_CHEMICAL_ASSERTIONS.filter((a) => a.metric !== "batchQcScore");
+
+function upsetControls(r: Rng, feedTempC: number): ChemicalControlInputs {
+  for (let i = 0; i < 400; i++) {
+    const c: ChemicalControlInputs = {
+      feedFlowLpm: int(r, 30, 95),
+      feedTempC,
+      coolantValvePct: int(r, 10, 95),
+      agitatorRpm: int(r, 8, 50) * 10,
+      catalystDoseGpm: int(r, 8, 42),
+      refluxRatio: int(r, 6, 50) / 10,
+      reboilerDutyKw: int(r, 16, 72) * 5,
+      reliefValvePct: int(r, 0, 60),
+      batchDecisions: {},
+    };
+    const failing = simulateChemicalPlantState(c, [], PLANT_ASSERTIONS).assertionResults.filter((a) => !a.passed).length;
+    if (failing >= 3) return c;
+  }
+  return { ...DEFAULT_CHEMICAL_CONTROLS, feedTempC, coolantValvePct: 15, catalystDoseGpm: 38, batchDecisions: {} };
+}
+
+export function chemicalScenario(seed: string) {
+  const r = rngFrom(`chem:${seed}`);
+  const feedTempC = int(r, 38, 52);
   return {
-    domain: "IT",
-    sandboxEngine: "IT_SANDBOX",
-    seniority,
-    stackOrUnitOps: stack.length ? stack : [runtime.toUpperCase(), "TypeScript", "REST API"],
-    runtime,
+    scenarioType: "CSTR_REACTOR" as const,
+    initialControls: upsetControls(r, feedTempC),
+    batchSamples: generateBatches(r, 4),
+    targetAssertions: PLANT_ASSERTIONS,
+    qcRule: QC_RULE,
+    robustnessChecks: [
+      { id: "robust-feed-temp", title: "Robustness: feed temperature +6 °C upset", feedTempDeltaC: 6 },
+      { id: "robust-feed-flow", title: "Robustness: feed flow +10% surge", feedFlowFactor: 1.1 },
+    ],
+    passPercentage: ROUND2_PASS_PERCENTAGE,
   };
 }
 
+// ── generation ─────────────────────────────────────────────────────────────
+
 export async function generateRound2TechnicalProject(input: {
+  seed: string;
   jobTitle: string;
   jobDescription?: string | null;
   requiredSkills?: string[];
   preferredSkills?: string[];
   responsibilities?: string | null;
-  candidateName?: string | null;
   resumeText?: string | null;
   resumeSummary?: ResumeSummary | null;
   difficulty?: "EASY" | "MEDIUM" | "HARD";
   durationMinutes?: number;
+  useAi?: boolean;
 }): Promise<Round2TaskSpec> {
-  const role = (input.jobTitle || "Software Developer").trim();
-  const diff = input.difficulty || "MEDIUM";
-  const durationMinutes = input.durationMinutes || 90;
-  const reqSkills = input.requiredSkills?.length ? input.requiredSkills : input.resumeSummary?.skills?.slice(0, 6) || [];
-  const prefSkills = input.preferredSkills || [];
-  const candSkills = input.resumeSummary?.skills || [];
-  const candExp = input.resumeSummary?.totalExperience || "1-3 years";
-  const candRole = input.resumeSummary?.currentRole || role;
-  const orchestratorProfile = detectOrchestratorProfile(input);
+  const role = input.jobTitle.trim() || "Engineer";
+  const difficulty = input.difficulty || "MEDIUM";
+  const profile = detectOrchestratorProfile(input);
+  const generatedAt = new Date().toISOString();
 
-  if (orchestratorProfile.domain === "CHEMICAL") {
+  if (profile.domain === "CHEMICAL") {
+    const scenario = chemicalScenario(input.seed);
+    const durationMinutes = input.durationMinutes || 45;
     return {
       domain: "CHEMICAL",
-      orchestratorProfile,
-      chemicalSandbox: {
-        scenarioType: "CSTR_REACTOR",
-        initialControls: DEFAULT_CHEMICAL_CONTROLS,
-        batchSamples: DEFAULT_CHEMICAL_BATCH_SAMPLES,
-        targetAssertions: DEFAULT_CHEMICAL_ASSERTIONS,
-      },
-      title: `${role} — Process Control & QC Batch Simulation`,
-      description: `Stabilize an exothermic CSTR Reactor + Distillation Column P&ID train and classify QC laboratory batch samples for ${role}.`,
-      problemStatement: `You are operating a coupled jacketed CSTR Reactor feeding a continuous Distillation Column for ${role}. Tune feed flow, coolant jacket valve, agitator RPM, catalyst dosing, reflux ratio, reboiler duty, and pressure relief to bring the unit to safe steady-state (78–92°C, ≤ 3.6 bar, ≥ 98.5% overhead purity, ≥ 84% yield, zero alarms) and disposition the 3 QC analytical batch samples.`,
-      objectives: [
-        "Stabilize reactor jacket temperature (78°C–92°C) and vessel pressure (≤ 3.6 bar) without runaway alarms",
-        "Optimize distillation reflux ratio and reboiler duty to achieve ≥ 98.5% overhead purity without column flooding (≤ 78%)",
-        "Correctly classify HPLC/moisture/impurity QC batch data into RELEASE, REWORK, or QUARANTINE",
-      ],
-      functionalRequirements: [
-        "FR1: Tune CSTR coolant valve, catalyst feed, and agitation to balance exothermic heat removal.",
-        "FR2: Adjust distillation reflux ratio and reboiler duty to hit ≥ 98.5% overhead purity and ≥ 84% overall yield.",
-        "FR3: Maintain column hydraulic flooding ≤ 78% and clear all safety alarms.",
-        "FR4: Evaluate all QC analytical batch records against assay, moisture, and impurity specifications.",
-      ],
-      technicalRequirements: [
-        "Apply mass/energy balance principles across coupled reactor-column unit operations.",
-        "Prevent thermal runaway (> 102°C) and over-pressure (> 4.0 bar) excursions.",
-        "Document root-cause process tuning decisions in the engineering rationale.",
-      ],
-      requiredTechnologies: orchestratorProfile.stackOrUnitOps,
-      expectedDeliverables: [
-        "Validated steady-state P&ID operating parameters (all 7 assertions passing)",
-        "Completed QC batch disposition decisions",
-        "Process engineering rationale & safety notes",
-      ],
+      orchestratorProfile: profile,
+      chemicalSandbox: scenario,
+      title: `${role}: Reactor Stabilisation & QC Release`,
+      description: "Bring an upset CSTR + distillation train back to safe steady state and disposition the QC batches.",
+      problemStatement: `The plant is running off-spec. Feed arrives at ${scenario.initialControls.feedTempC} °C, which you cannot change. Use the coolant valve, agitator, catalyst feed, reflux ratio, reboiler duty and relief valve to bring the reactor to 78–92 °C at ≤ 3.6 bar with ≥ 98.5% overhead purity, ≥ 84% yield, flooding ≤ 78% and no alarms. Then decide RELEASE / REWORK / QUARANTINE for every QC batch.`,
+      objectives: ["Stabilise reactor temperature and pressure", "Meet purity and yield targets without flooding", "Disposition every QC batch correctly"],
+      functionalRequirements: PLANT_ASSERTIONS.map((a) => a.title),
+      technicalRequirements: [`QC rule: ${QC_RULE}`, "Your operating point must also tolerate small feed disturbances (hidden checks)."],
+      requiredTechnologies: profile.stackOrUnitOps,
+      expectedDeliverables: ["Final operating parameters", "QC decisions", "Short engineering rationale"],
       implementationInstructions: [
-        "Inspect the live P&ID schematic and initial alarms.",
-        "Tune control valves, agitator, reflux ratio, and reboiler duty, then click 'Simulate Physics & Check Assertions'.",
-        "Review the QC Batch Lab Data table and assign RELEASE / REWORK / QUARANTINE for each batch.",
+        "Adjust the controls and press Run Simulation to see which plant targets pass.",
+        "QC batch decisions and disturbance checks are graded only when you submit.",
+        `You pass with at least ${scenario.passPercentage}% of all checks and no runaway risk.`,
       ],
       evaluationCriteria: [
-        { id: "c1", name: "Reactor Thermal & Pressure Stability", description: "Steady-state jacket control within safe limits", maxMarks: 30 },
-        { id: "c2", name: "Separation Purity & Process Yield", description: "Distillate ≥ 98.5%, yield ≥ 84%, flooding ≤ 78%", maxMarks: 30 },
-        { id: "c3", name: "QC Batch Data Disposition", description: "Accurate assay/moisture/impurity classification", maxMarks: 20 },
-        { id: "c4", name: "Process Safety & Engineering Rationale", description: "Zero alarms and clear engineering explanation", maxMarks: 20 },
+        { id: "plant", name: "Plant targets", description: "Visible steady-state checks", maxMarks: 50 },
+        { id: "qc", name: "QC disposition", description: "Hidden: one check per batch", maxMarks: 33 },
+        { id: "robust", name: "Robustness", description: "Hidden: feed disturbance checks", maxMarks: 17 },
       ],
-      testCases: DEFAULT_CHEMICAL_ASSERTIONS.map((a) => ({
+      testCases: PLANT_ASSERTIONS.map((a) => ({
         id: a.id,
         title: a.title,
         input: `Metric: ${a.metric}`,
-        expectedBehavior: a.op === "between" ? `${a.target}–${a.targetMax}${a.unit || ""}` : `${a.op === "gte" ? "≥ " : a.op === "lte" ? "≤ " : ""}${a.target}${a.unit || ""}`,
+        expectedBehavior: a.op === "between" ? `${a.target}–${a.targetMax}${a.unit || ""}` : `${a.op === "gte" ? "≥ " : a.op === "lte" ? "≤ " : ""}${a.target}${a.unit ? ` ${a.unit}` : ""}`,
       })),
       starterFiles: [],
       durationMinutes,
       totalMarks: 100,
-      difficulty: diff,
-      scoringRubric: {
-        "90-100": "All steady-state physics & QC assertions pass with zero safety alarms",
-        "70-89": "Safe operation with minor purity/yield optimization remaining",
-        "50-69": "Partial stabilization or active warning alarms",
-        "0-49": "Runaway/flooding condition or incomplete QC disposition",
-      },
-      generatedAt: new Date().toISOString(),
-      generatedModel: "chemical-orchestrator-v1",
+      difficulty,
+      scoringRubric: { pass: `≥ ${scenario.passPercentage}% of checks and plant not in runaway risk`, fail: "Below threshold or runaway risk" },
+      generatedAt,
+      generatedModel: "chemical-scenario-v2",
     };
   }
 
-  const prompt = `Design a personalized Round 2 Technical Project Assessment.
-
-Job Title: ${role}
-Difficulty: ${diff}
-Time Limit: ${durationMinutes} minutes
-Job Summary: ${(input.jobDescription || input.responsibilities || `Build production-ready software as a ${role}`).slice(0, 900)}
-Required Skills: ${reqSkills.slice(0, 8).join(", ") || role}
-Candidate Skills: ${candSkills.slice(0, 10).join(", ") || "Not specified"} (${candExp})
-Resume Excerpt: ${(input.resumeText || "").slice(0, 800)}
-
-Return ONLY concise valid JSON matching this structure:
-{
-  "title": "Concise Project Title",
-  "description": "2 sentence overview",
-  "problemStatement": "Clear engineering problem statement tailored to the role and candidate skills",
-  "functionalRequirements": ["FR1: ...", "FR2: ...", "FR3: ...", "FR4: ..."],
-  "requiredTechnologies": ["Tech 1", "Tech 2", "Tech 3"],
-  "testCases": [
-    { "id": "tc1", "title": "Happy Path", "input": "Valid payload", "expectedBehavior": "Expected output" },
-    { "id": "tc2", "title": "Validation / Edge Case", "input": "Invalid payload", "expectedBehavior": "Structured error" }
-  ]
-}`;
-
-  if (aiEnabled && env.AI_BASE_URL) {
-    try {
-      const parsed = await callAiJson<any>({
-        message: prompt,
-        systemPrompt: ROUND2_GENERATOR_SYSTEM_PROMPT,
-        temperature: 0.2,
-        timeoutMs: 25_000,
-      });
-
-        if (parsed && parsed.title && Array.isArray(parsed.functionalRequirements) && parsed.functionalRequirements.length > 0) {
-          const criteria: Round2Criterion[] = Array.isArray(parsed.evaluationCriteria) && parsed.evaluationCriteria.length > 0
-            ? parsed.evaluationCriteria.map((c: any, i: number) => ({
-                id: String(c.id || `c${i + 1}`),
-                name: String(c.name || `Criterion ${i + 1}`),
-                description: String(c.description || ""),
-                maxMarks: Math.max(5, Number(c.maxMarks) || 25),
-              }))
-            : [
-                { id: "c1", name: "Functional Correctness", description: "Core requirements implemented", maxMarks: 35 },
-                { id: "c2", name: "Code Quality & Architecture", description: "Clean, modular design", maxMarks: 25 },
-                { id: "c3", name: "Error Handling & Validation", description: "Edge cases and security", maxMarks: 20 },
-                { id: "c4", name: "Tests & Documentation", description: "Verification and rationale", maxMarks: 20 },
-              ];
-
-          const totalMarks = criteria.reduce((sum, c) => sum + c.maxMarks, 0);
-
-          const starterFiles = Array.isArray(parsed.starterFiles) && parsed.starterFiles.length > 0
-            ? parsed.starterFiles.map((f: any) => ({
-                filename: String(f.filename || "src/index.ts"),
-                language: String(f.language || "typescript"),
-                content: String(f.content || ""),
-              }))
-            : buildDefaultStarterFiles(role, reqSkills, orchestratorProfile.runtime);
-
-          return {
-            domain: "IT",
-            orchestratorProfile,
-            itSandbox: {
-              runtime: orchestratorProfile.runtime || "node",
-              runnerMode: "DOCKER_ISOLATED",
-              entryFile: starterFiles[0]?.filename || "src/index.ts",
-            },
-            title: String(parsed.title).trim(),
-            description: String(parsed.description || parsed.problemStatement || "").trim(),
-            problemStatement: String(parsed.problemStatement || parsed.description || "").trim(),
-            objectives: Array.isArray(parsed.objectives) ? parsed.objectives.map(String) : ["Deliver a clean, working solution"],
-            functionalRequirements: parsed.functionalRequirements.map(String),
-            technicalRequirements: Array.isArray(parsed.technicalRequirements) ? parsed.technicalRequirements.map(String) : [],
-            requiredTechnologies: Array.isArray(parsed.requiredTechnologies) && parsed.requiredTechnologies.length > 0
-              ? parsed.requiredTechnologies.map(String)
-              : reqSkills.slice(0, 5),
-            expectedDeliverables: Array.isArray(parsed.expectedDeliverables)
-              ? parsed.expectedDeliverables.map(String)
-              : ["Complete source code", "Architecture rationale", "Test cases"],
-            implementationInstructions: Array.isArray(parsed.implementationInstructions)
-              ? parsed.implementationInstructions.map(String)
-              : ["Implement all functional requirements", "Add input validation and error handling", "Document design choices"],
-            evaluationCriteria: criteria,
-            testCases: Array.isArray(parsed.testCases) && parsed.testCases.length > 0
-              ? parsed.testCases.map((tc: any, idx: number) => ({
-                  id: String(tc.id || `tc${idx + 1}`),
-                  title: String(tc.title || `Test Case ${idx + 1}`),
-                  input: String(tc.input || "Standard input"),
-                  expectedBehavior: String(tc.expectedBehavior || "Expected behavior"),
-                }))
-              : [
-                  { id: "tc1", title: "Core Functionality", input: "Valid input", expectedBehavior: "Produces expected output" },
-                  { id: "tc2", title: "Validation & Error Handling", input: "Invalid input", expectedBehavior: "Returns structured error" },
-                ],
-            starterFiles,
-            durationMinutes,
-            totalMarks,
-            difficulty: diff,
-            scoringRubric: parsed.scoringRubric && typeof parsed.scoringRubric === "object"
-              ? parsed.scoringRubric
-              : {
-                  "90-100": "Exceptional production-ready implementation",
-                  "70-89": "Strong working solution meeting core criteria",
-                  "50-69": "Partial solution with missing edge cases",
-                  "0-49": "Incomplete submission",
-                },
-            generatedAt: new Date().toISOString(),
-            generatedModel: env.AI_MODEL || "qwen3.5:9b",
-          };
-        }
-      } catch (err) {
-        logger.warn({ err }, "Round 2 LLM project generation failed, using fast fallback");
-      }
-    }
-
-  // Deterministic role-aware fallback if LLM is temporarily unreachable
-  const stack = reqSkills.length > 0 ? reqSkills.slice(0, 5) : [role, "TypeScript", "REST API", "Testing"];
-  const starterFiles = buildDefaultStarterFiles(role, reqSkills, orchestratorProfile.runtime);
+  const skills = (input.requiredSkills?.length ? input.requiredSkills : input.resumeSummary?.skills || []).slice(0, 8);
+  const coding = await generateCodingTask({
+    seed: input.seed,
+    jobTitle: role,
+    skills,
+    seniority: profile.seniority,
+    preferredRuntime: profile.runtime,
+    useAi: input.useAi,
+  });
+  const ch = coding.challenge;
+  const durationMinutes = input.durationMinutes || 60;
+  const hiddenCount = ch.tests.filter((t) => t.hidden).length;
   return {
     domain: "IT",
-    orchestratorProfile,
-    itSandbox: {
-      runtime: orchestratorProfile.runtime || "node",
-      runnerMode: "DOCKER_ISOLATED",
-      entryFile: starterFiles[0]?.filename || "src/index.ts",
-    },
-    title: `${role} — Practical Engineering Challenge`,
-    description: `Design and implement a production-grade module tailored for the ${role} position using ${stack.join(", ")}.`,
-    problemStatement: `Build a reliable, well-structured service/component for ${role} that validates inputs, handles edge cases gracefully, and includes automated verification.`,
-    objectives: [
-      `Demonstrate practical proficiency in ${stack.slice(0, 3).join(", ")}`,
-      "Structure code cleanly with clear separation of concerns",
-      "Handle invalid inputs, failures, and boundary conditions safely",
-    ],
-    functionalRequirements: [
-      "FR1: Implement the primary domain workflow with typed data models and validation.",
-      "FR2: Expose clean interfaces/endpoints with deterministic state transitions.",
-      "FR3: Implement structured error handling and meaningful failure responses.",
-      "FR4: Include automated test cases verifying happy paths and edge cases.",
-    ],
-    technicalRequirements: [
-      `Use ${stack[0] || role} best practices and modular file organization.`,
-      "Avoid hardcoded secrets, unsafe evaluations, or unhandled promise rejections.",
-      "Document architectural trade-offs and complexity considerations.",
-    ],
-    requiredTechnologies: stack,
-    expectedDeliverables: [
-      "Complete source code files",
-      "Architecture & implementation rationale",
-      "Unit/integration test cases",
-    ],
+    orchestratorProfile: profile,
+    itSandbox: { runtime: profile.runtime || "node", runnerMode: "LOCAL_PROCESS", entryFile: "main" },
+    codingChallenge: ch,
+    title: coding.title,
+    description: coding.description,
+    problemStatement: coding.problemStatement,
+    objectives: ["Read the input from stdin and print the exact expected output", "Handle edge cases", "Stay within the time limit on large inputs"],
+    functionalRequirements: [`Input: ${ch.inputFormat}`, `Output: ${ch.outputFormat}`],
+    technicalRequirements: ch.constraints,
+    requiredTechnologies: ch.languages.map((l) => LANGUAGE_LABELS[l]),
+    expectedDeliverables: ["A program that passes the test cases"],
     implementationInstructions: [
-      "Review the starter files and problem statement carefully.",
-      "Implement all functional and technical requirements cleanly.",
-      "Verify edge cases and explain your design decisions before submitting.",
+      "Choose a language. Your program reads stdin and writes stdout.",
+      `Run executes the ${ch.samples.length} sample tests. Submit runs all ${ch.tests.length} tests (${hiddenCount} hidden).`,
+      `You pass with at least ${ch.passPercentage}% of test cases.`,
     ],
     evaluationCriteria: [
-      { id: "c1", name: "Functional Correctness", description: "Requirements implemented accurately", maxMarks: 35 },
-      { id: "c2", name: "Code Quality & Architecture", description: "Clean, modular organization", maxMarks: 25 },
-      { id: "c3", name: "Error Handling & Security", description: "Validation and edge-case safety", maxMarks: 20 },
-      { id: "c4", name: "Testing & Documentation", description: "Test coverage and rationale", maxMarks: 20 },
+      { id: "samples", name: "Sample tests", description: "Visible examples", maxMarks: Math.round((ch.samples.length / ch.tests.length) * 100) },
+      { id: "hidden", name: "Hidden tests", description: "Edge cases, typical cases and a large input", maxMarks: 100 - Math.round((ch.samples.length / ch.tests.length) * 100) },
     ],
-    testCases: [
-      { id: "tc1", title: "Happy Path Execution", input: "Valid domain payload", expectedBehavior: "Processes and returns expected result" },
-      { id: "tc2", title: "Validation Failure", input: "Missing or invalid fields", expectedBehavior: "Throws or returns structured validation error" },
-      { id: "tc3", title: "Idempotency / Edge Case", input: "Duplicate or boundary input", expectedBehavior: "Handles safely without corrupting state" },
-    ],
-    starterFiles,
+    testCases: ch.tests.map((t) => ({ id: t.id, title: t.title || t.id, input: t.input, expectedBehavior: t.expectedOutput, hidden: Boolean(t.hidden) })),
+    starterFiles: [],
     durationMinutes,
     totalMarks: 100,
-    difficulty: diff,
-    scoringRubric: {
-      "90-100": "Production-ready implementation with full validation and tests",
-      "70-89": "Working solution covering core requirements",
-      "50-69": "Partial implementation missing error handling or tests",
-      "0-49": "Incomplete or non-functional submission",
-    },
-    generatedAt: new Date().toISOString(),
-    generatedModel: "fallback-architect",
+    difficulty,
+    scoringRubric: { pass: `≥ ${ch.passPercentage}% of test cases`, fail: `< ${ch.passPercentage}% of test cases` },
+    generatedAt,
+    generatedModel: ch.source === "ai" ? env.AI_MODEL || "ai" : "problem-bank",
   };
 }
 
-function buildDefaultStarterFiles(role: string, skills: string[], runtime?: ItSandboxRuntime): Round2StarterFile[] {
-  const lower = `${role} ${skills.join(" ")}`.toLowerCase();
-  if (runtime === "java" || lower.includes("java") || lower.includes("spring")) {
-    return [
-      {
-        filename: "Solution.java",
-        language: "java",
-        content: `// ${role} - Round 2 Java Sandbox Solution\nimport java.util.*;\n\npublic class Solution {\n    public static Map<String, Object> processRequest(Map<String, Object> payload) {\n        if (payload == null || payload.isEmpty()) {\n            throw new IllegalArgumentException("Invalid payload");\n        }\n        Map<String, Object> result = new HashMap<>(payload);\n        result.put("status", "ok");\n        return result;\n    }\n\n    public static void main(String[] args) {\n        System.out.println(processRequest(Map.of("id", 101)));\n    }\n}\n`,
-      },
-    ];
+/** What the candidate may see: no hidden tests, no expected QC decisions. */
+export function candidateTaskSpec(spec: Round2TaskSpec | null | undefined) {
+  if (!spec) return spec;
+  const out: Record<string, unknown> = { ...spec, testCases: (spec.testCases || []).filter((t) => !t.hidden) };
+  if (spec.codingChallenge) {
+    const { tests, ...rest } = spec.codingChallenge;
+    out.codingChallenge = { ...rest, totalTests: tests.length, hiddenTestCount: tests.filter((t) => t.hidden).length };
   }
-  if (runtime === "python" || lower.includes("python") || lower.includes("ai") || lower.includes("ml") || lower.includes("django") || lower.includes("fastapi")) {
-    return [
-      {
-        filename: "main.py",
-        language: "python",
-        content: `"""${role} - Round 2 Technical Solution"""\nfrom typing import Any, Dict\n\ndef process_request(payload: Dict[str, Any]) -> Dict[str, Any]:\n    if not isinstance(payload, dict):\n        raise ValueError("Payload must be a dictionary")\n    # TODO: Implement core logic\n    return {"status": "ok", "data": payload}\n`,
-      },
-      {
-        filename: "test_main.py",
-        language: "python",
-        content: `from main import process_request\n\ndef test_valid_request():\n    res = process_request({"id": 1})\n    assert res["status"] == "ok"\n`,
-      },
-    ];
-  }
-  if (lower.includes("react") || lower.includes("frontend")) {
-    return [
-      {
-        filename: "src/App.tsx",
-        language: "typescript",
-        content: `import React, { useState } from "react";\n\nexport function FeatureWorkspace() {\n  const [status, setStatus] = useState<"idle" | "loading" | "ready">("idle");\n  // TODO: Implement state, validation, and API integration\n  return <div>Status: {status}</div>;\n}\n`,
-      },
-      {
-        filename: "src/App.test.tsx",
-        language: "typescript",
-        content: `// Add component & validation tests here\n`,
-      },
-    ];
-  }
-  return [
-    {
-      filename: "src/index.ts",
-      language: "typescript",
-      content: `// ${role} - Round 2 Technical Implementation\nexport async function executeTask(input: Record<string, unknown>) {\n  if (!input || typeof input !== "object") {\n    throw new Error("Invalid input payload");\n  }\n  // TODO: Implement required business logic & error handling\n  return { ok: true, input };\n}\n`,
-    },
-    {
-      filename: "src/index.test.ts",
-      language: "typescript",
-      content: `// Add unit/integration tests verifying requirements and edge cases\n`,
-    },
-  ];
-}
-
-/**
- * Static code analysis & automated deliverable validation for Round 2 submissions.
- */
-export function runStaticAndAutomatedValidation(
-  taskSpec: Round2TaskSpec,
-  submissionFiles: SubmissionFile[],
-  architectureNotes: string,
-  repoUrl?: string | null,
-): AutomatedValidationResult {
-  const diagnostics: string[] = [];
-  const securityWarnings: string[] = [];
-  let totalLines = 0;
-  let codeLines = 0;
-  let functionsDetected = 0;
-  let hasErrorHandling = false;
-  let hasValidation = false;
-  let hasTests = false;
-  let syntaxValid = true;
-
-  const validFiles = submissionFiles.filter((f) => f && f.filename && typeof f.content === "string");
-
-  for (const file of validFiles) {
-    const content = file.content;
-    const lines = content.split("\n");
-    totalLines += lines.length;
-    const nonEmpty = lines.filter((l) => l.trim().length > 0 && !l.trim().startsWith("//") && !l.trim().startsWith("#"));
-    codeLines += nonEmpty.length;
-
-    const lowerName = file.filename.toLowerCase();
-    const lowerContent = content.toLowerCase();
-
-    if (lowerName.includes("test") || lowerName.includes("spec") || /\b(describe|it|test|assert|expect)\s*\(/.test(content)) {
-      hasTests = true;
-    }
-    if (/\b(try|catch|except|throw|raise|finally)\b/.test(content)) {
-      hasErrorHandling = true;
-    }
-    if (/\b(zod|joi|yup|pydantic|validate|schema|typeof|instanceof|if\s*\(!)\b/i.test(content)) {
-      hasValidation = true;
-    }
-
-    // Security checks
-    if (/\beval\s*\(/.test(content) || /\bnew Function\s*\(/.test(content)) {
-      securityWarnings.push(`${file.filename}: Unsafe dynamic code execution (eval/Function) detected.`);
-    }
-    if (/(api_key|secret|password)\s*=\s*["'][^"']{6,}["']/i.test(content)) {
-      securityWarnings.push(`${file.filename}: Potential hardcoded credential or secret detected.`);
-    }
-    if (/SELECT\s+.*\$\{.*\}|SELECT\s+.*\+\s*\w+/i.test(content)) {
-      securityWarnings.push(`${file.filename}: Potential raw SQL string interpolation detected.`);
-    }
-
-    // TypeScript / JavaScript real AST syntax check
-    if (/\.(ts|tsx|js|jsx)$/i.test(lowerName)) {
-      const scriptKind = lowerName.endsWith(".tsx")
-        ? ts.ScriptKind.TSX
-        : lowerName.endsWith(".jsx")
-        ? ts.ScriptKind.JSX
-        : lowerName.endsWith(".js")
-        ? ts.ScriptKind.JS
-        : ts.ScriptKind.TS;
-      const sourceFile = ts.createSourceFile(file.filename, content, ts.ScriptTarget.Latest, true, scriptKind);
-      const parseDiagnostics = (sourceFile as any).parseDiagnostics as ts.Diagnostic[] | undefined;
-      if (parseDiagnostics && parseDiagnostics.length > 0) {
-        syntaxValid = false;
-        for (const d of parseDiagnostics.slice(0, 5)) {
-          const msg = ts.flattenDiagnosticMessageText(d.messageText, " ");
-          diagnostics.push(`${file.filename}: Syntax error - ${msg}`);
-        }
-      }
-      const fnMatches = content.match(/\b(function\s+\w+|const\s+\w+\s*=\s*(?:async\s*)?\(|=>\s*\{|class\s+\w+)/g);
-      functionsDetected += fnMatches ? fnMatches.length : 0;
-    } else if (lowerName.endsWith(".py")) {
-      const fnMatches = content.match(/^\s*(?:async\s+)?(?:def|class)\s+\w+/gm);
-      functionsDetected += fnMatches ? fnMatches.length : 0;
-      // Basic Python indentation/bracket balance check
-      const openParens = (content.match(/\(/g) || []).length;
-      const closeParens = (content.match(/\)/g) || []).length;
-      if (openParens !== closeParens) {
-        syntaxValid = false;
-        diagnostics.push(`${file.filename}: Unbalanced parentheses (${openParens} open vs ${closeParens} close).`);
-      }
-    } else if (lowerContent.includes("function") || lowerContent.includes("def ")) {
-      functionsDetected += 1;
-    }
-  }
-
-  if (validFiles.length === 0) {
-    syntaxValid = false;
-    diagnostics.push("No source code files were submitted.");
-  }
-  if (codeLines < 10 && !repoUrl) {
-    diagnostics.push("Submitted code has very few implementation lines (< 10 non-comment lines).");
-  }
-
-  // Secure isolated sandbox execution (node:vm, zero fs/process/net, 1500ms timeout)
-  let isolatedExecPassed = false;
-  let isolatedExecSummary = "No executable JS/TS entrypoints detected.";
-  const executableFiles = validFiles.filter((f) => /\.(ts|js)$/i.test(f.filename) && !f.filename.toLowerCase().includes("test"));
-  const testFiles = validFiles.filter((f) => /\.(test|spec)\.(ts|js)$/i.test(f.filename));
-
-  if (executableFiles.length > 0 && syntaxValid) {
-    try {
-      const logs: string[] = [];
-      const sandboxExports: Record<string, any> = {};
-      const sandboxContext = vm.createContext(
-        {
-          console: {
-            log: (...args: any[]) => logs.push(args.map(String).join(" ")),
-            error: (...args: any[]) => logs.push(`ERR: ${args.map(String).join(" ")}`),
-            warn: (...args: any[]) => logs.push(`WARN: ${args.map(String).join(" ")}`),
-          },
-          exports: sandboxExports,
-          module: { exports: sandboxExports },
-          JSON,
-          Math,
-          Date,
-          Array,
-          Object,
-          String,
-          Number,
-          Boolean,
-          Promise,
-          Error,
-        },
-        { codeGeneration: { strings: false, wasm: false } },
-      );
-
-      for (const ef of executableFiles) {
-        const jsOut = ts.transpileModule(ef.content, {
-          compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-        }).outputText;
-        vm.runInContext(jsOut, sandboxContext, { timeout: 1500 });
-      }
-
-      const exportedKeys = Object.keys(sandboxContext.module?.exports || sandboxExports);
-      // Run lightweight test assertions if test files exist
-      let testsRan = 0;
-      let testsPassed = 0;
-      if (testFiles.length > 0) {
-        (sandboxContext as any).describe = (_name: string, fn: () => void) => { try { fn(); } catch {} };
-        (sandboxContext as any).it = (_name: string, fn: () => void) => {
-          testsRan++;
-          try { fn(); testsPassed++; } catch (err: any) { diagnostics.push(`Test failed (${_name}): ${err?.message || err}`); }
-        };
-        (sandboxContext as any).test = (sandboxContext as any).it;
-        (sandboxContext as any).expect = (actual: any) => ({
-          toBe: (exp: any) => { if (actual !== exp) throw new Error(`Expected ${exp}, got ${actual}`); },
-          toEqual: (exp: any) => { if (JSON.stringify(actual) !== JSON.stringify(exp)) throw new Error(`Expected ${JSON.stringify(exp)}, got ${JSON.stringify(actual)}`); },
-          toBeTruthy: () => { if (!actual) throw new Error(`Expected truthy, got ${actual}`); },
-        });
-        (sandboxContext as any).require = () => sandboxContext.module?.exports || sandboxExports;
-
-        for (const tf of testFiles) {
-          const testJs = ts.transpileModule(tf.content, {
-            compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-          }).outputText;
-          vm.runInContext(testJs, sandboxContext, { timeout: 1500 });
-        }
-      }
-
-      isolatedExecPassed = exportedKeys.length > 0 && (testsRan === 0 || testsPassed === testsRan);
-      isolatedExecSummary = `Isolated VM executed ${executableFiles.length} module(s); exports=[${exportedKeys.join(", ")}]; tests=${testsPassed}/${testsRan}`;
-    } catch (vmErr: any) {
-      isolatedExecPassed = false;
-      isolatedExecSummary = `Isolated VM execution error: ${vmErr?.message || vmErr}`;
-      diagnostics.push(isolatedExecSummary);
-    }
-  }
-
-  const testExecutionResults = (taskSpec.testCases || []).map((tc) => {
-    const keywordMatch =
-      codeLines >= 15 &&
-      syntaxValid &&
-      (isolatedExecPassed || hasTests || hasValidation || hasErrorHandling);
-    return {
-      testCase: `${tc.title}: ${tc.expectedBehavior}`,
-      passed: Boolean(keywordMatch),
-      details: !syntaxValid
-        ? "Blocked by syntax errors in submitted source files."
-        : codeLines < 15
-        ? "Insufficient implementation code to satisfy test case."
-        : isolatedExecPassed
-        ? isolatedExecSummary
-        : hasTests
-        ? "Verified against submitted test suite & static AST checks."
-        : "Static structure & control-flow verified; explicit unit test assertion recommended.",
+  if (spec.chemicalSandbox) {
+    const { robustnessChecks, ...rest } = spec.chemicalSandbox;
+    out.chemicalSandbox = {
+      ...rest,
+      batchSamples: rest.batchSamples.map(({ expectedDecision: _hidden, ...b }) => b),
+      hiddenCheckCount: rest.batchSamples.length + (robustnessChecks?.length ?? 0),
     };
-  });
+  }
+  return out;
+}
 
+// ── chemical grading ───────────────────────────────────────────────────────
+
+export function runChemicalChecks(spec: Round2TaskSpec, controls: Partial<ChemicalControlInputs> | null | undefined, includeHidden: boolean) {
+  const cfg = spec.chemicalSandbox!;
+  // Feed temperature is a plant condition, not a candidate control.
+  const inputs = { ...cfg.initialControls, ...(controls || {}), feedTempC: cfg.initialControls.feedTempC };
+  const { state } = simulateChemicalPlantState(inputs, cfg.batchSamples, cfg.targetAssertions);
+  const plant = simulateChemicalPlantState(inputs, [], cfg.targetAssertions).assertionResults;
+  const results: Round2TestResult[] = plant.map((a) => ({
+    id: a.id,
+    title: a.title,
+    category: "Plant targets",
+    hidden: false,
+    passed: a.passed,
+    status: a.passed ? "PASSED" : "FAILED",
+    expected: a.expected,
+    actual: a.actual,
+  }));
+  if (includeHidden) {
+    const decisions = inputs.batchDecisions || {};
+    for (const b of cfg.batchSamples) {
+      const got = decisions[b.batchId];
+      results.push({
+        id: `qc-${b.batchId}`,
+        title: `QC disposition ${b.batchId}`,
+        category: "QC disposition",
+        hidden: true,
+        passed: got === b.expectedDecision,
+        status: got === b.expectedDecision ? "PASSED" : "FAILED",
+        expected: b.expectedDecision,
+        actual: got || "No decision",
+      });
+    }
+    for (const check of cfg.robustnessChecks || []) {
+      const disturbed = {
+        ...inputs,
+        feedTempC: inputs.feedTempC + (check.feedTempDeltaC || 0),
+        feedFlowLpm: Math.round(Number(inputs.feedFlowLpm) * (check.feedFlowFactor || 1)),
+      };
+      const s = simulateChemicalPlantState(disturbed, [], cfg.targetAssertions).state;
+      const ok = s.safetyStatus !== "RUNAWAY_RISK" && s.reactorTempC <= 94 && s.reactorPressureBar <= 3.6;
+      results.push({
+        id: check.id,
+        title: check.title,
+        category: "Robustness",
+        hidden: true,
+        passed: ok,
+        status: ok ? "PASSED" : "FAILED",
+        expected: "≤ 94 °C, ≤ 3.6 bar, no runaway",
+        actual: `${s.reactorTempC} °C, ${s.reactorPressureBar} bar, ${s.safetyStatus}`,
+      });
+    }
+  }
+  const decided = Object.values(inputs.batchDecisions || {}).filter(Boolean).length;
   return {
-    syntaxValid,
-    diagnostics,
-    metrics: {
-      fileCount: validFiles.length,
-      totalLines,
-      codeLines,
-      functionsDetected,
-      hasErrorHandling,
-      hasValidation,
-      hasTests,
-      securityWarnings,
-    },
-    testExecutionResults,
+    state,
+    results,
+    /** Candidate-safe live state: does not reveal whether QC decisions are right. */
+    publicState: { ...state, batchCorrectCount: decided, batchQcScore: undefined },
   };
 }
 
-const ROUND2_EVALUATOR_SYSTEM_PROMPT = `You are a Principal Technical Assessor for Brutallyhired.
-Evaluate a candidate's Round 2 Technical Project submission strictly against the provided Task Specification, Scoring Rubric, and Automated Static Analysis results.
+// ── grading ────────────────────────────────────────────────────────────────
 
-Rules:
-- Score each criterion fairly based on actual submitted code, completeness, architecture, error handling, security, and tests.
-- If the submission is empty, stub-only, or fails to address requirements, score low honestly.
-- Never auto-approve or auto-hire: provide an objective recommendation ("PASS", "FAIL", or "MANUAL_REVIEW") for HR review.
-- Output ONLY valid JSON matching the exact schema requested.`;
+function summarise(results: Round2TestResult[]) {
+  const vis = results.filter((r) => !r.hidden);
+  const hid = results.filter((r) => r.hidden);
+  return {
+    passed: results.filter((r) => r.passed).length,
+    total: results.length,
+    visiblePassed: vis.filter((r) => r.passed).length,
+    visibleTotal: vis.length,
+    hiddenPassed: hid.filter((r) => r.passed).length,
+    hiddenTotal: hid.length,
+  };
+}
 
-export async function evaluateRound2TechnicalProject(input: {
-  jobTitle: string;
-  taskSpec: Round2TaskSpec;
-  submissionFiles: SubmissionFile[];
-  architectureNotes: string;
-  repoUrl?: string | null;
-  candidateSkills?: string[];
+function byCategory(results: Round2TestResult[], totalMarks = 100) {
+  const cats = [...new Set(results.map((r) => r.category))];
+  return cats.map((c) => {
+    const rs = results.filter((r) => r.category === c);
+    const passed = rs.filter((r) => r.passed).length;
+    const max = Math.round((rs.length / Math.max(1, results.length)) * totalMarks);
+    return { criterion: c, score: Math.round((passed / rs.length) * max), maxScore: max, feedback: `${passed}/${rs.length} passed` };
+  });
+}
+
+export async function gradeRound2Submission(input: {
+  spec: Round2TaskSpec;
+  language?: string;
+  code?: string;
   chemicalState?: Partial<ChemicalControlInputs> | null;
 }): Promise<Round2AiReport> {
-  // Chemical Sandbox Unified Assertion & Physics Grading
-  if (input.taskSpec.domain === "CHEMICAL" || input.taskSpec.chemicalSandbox) {
-    const chemCfg = input.taskSpec.chemicalSandbox;
-    const { state, assertionResults } = simulateChemicalPlantState(
-      input.chemicalState || chemCfg?.initialControls,
-      chemCfg?.batchSamples || DEFAULT_CHEMICAL_BATCH_SAMPLES,
-      chemCfg?.targetAssertions || DEFAULT_CHEMICAL_ASSERTIONS,
-    );
+  const { spec } = input;
+  const evaluatedAt = new Date().toISOString();
 
-    const findAssert = (id: string) => assertionResults.find((a) => a.id === id)?.passed ?? false;
-    const c1Score = Math.round(((findAssert("chem-temp") ? 0.5 : 0.1) + (findAssert("chem-pressure") ? 0.5 : 0.1)) * 30);
-    const c2Score = Math.round(
-      ((findAssert("chem-purity") ? 0.45 : 0.1) + (findAssert("chem-yield") ? 0.35 : 0.1) + (findAssert("chem-flood") ? 0.2 : 0)) * 30,
-    );
-    const c3Score = Math.round((state.batchQcScore / 100) * 20);
-    const hasNotes = (input.architectureNotes || "").trim().length >= 30;
-    const c4Score = Math.round(((state.safetyStatus === "SAFE" ? 0.65 : state.safetyStatus === "WARNING" ? 0.25 : 0) + (hasNotes ? 0.35 : 0.1)) * 20);
-
-    const criteriaScores = [
-      {
-        criterion: input.taskSpec.evaluationCriteria[0]?.name || "Reactor Thermal & Pressure Stability",
-        score: Math.max(0, Math.min(30, c1Score)),
-        maxScore: 30,
-        feedback: `Reactor Temp: ${state.reactorTempC}°C, Pressure: ${state.reactorPressureBar} bar.`,
-      },
-      {
-        criterion: input.taskSpec.evaluationCriteria[1]?.name || "Separation Purity & Process Yield",
-        score: Math.max(0, Math.min(30, c2Score)),
-        maxScore: 30,
-        feedback: `Overhead Purity: ${state.overheadPurityPct}%, Yield: ${state.yieldPct}%, Flooding: ${state.floodingPct}%.`,
-      },
-      {
-        criterion: input.taskSpec.evaluationCriteria[2]?.name || "QC Batch Data Disposition",
-        score: Math.max(0, Math.min(20, c3Score)),
-        maxScore: 20,
-        feedback: `QC Batch accuracy: ${state.batchCorrectCount}/${state.batchTotalCount} (${state.batchQcScore}%).`,
-      },
-      {
-        criterion: input.taskSpec.evaluationCriteria[3]?.name || "Process Safety & Engineering Rationale",
-        score: Math.max(0, Math.min(20, c4Score)),
-        maxScore: 20,
-        feedback: `Safety status: ${state.safetyStatus} (${state.alarms.length} alarm(s)); rationale: ${(input.architectureNotes || "").trim().length} chars.`,
-      },
-    ];
-
-    const overallScore = criteriaScores.reduce((s, c) => s + c.score, 0);
-    const percentage = Math.round((overallScore / 100) * 100);
-    const passedCount = assertionResults.filter((a) => a.passed).length;
-    const testExecutionResults = assertionResults.map((a) => ({
-      testCase: a.title,
-      passed: a.passed,
-      details: `Actual: ${a.actual} | Expected: ${a.expected}`,
-    }));
-
+  if (spec.domain === "CHEMICAL" && spec.chemicalSandbox) {
+    const { state, results } = runChemicalChecks(spec, input.chemicalState, true);
+    const summary = summarise(results);
+    const pct = Math.round((summary.passed / Math.max(1, summary.total)) * 100);
+    const passPct = spec.chemicalSandbox.passPercentage ?? ROUND2_PASS_PERCENTAGE;
+    const safe = state.safetyStatus !== "RUNAWAY_RISK";
+    const passed = pct >= passPct && safe;
     return {
-      overallScore,
+      overallScore: pct,
       maxScore: 100,
-      percentage,
-      criteriaScores,
-      skillsDemonstrated: assertionResults.filter((a) => a.passed).map((a) => a.title).slice(0, 4),
-      skillsMissing: assertionResults.filter((a) => !a.passed).map((a) => a.title),
-      functionalRequirementsCompleted: assertionResults.filter((a) => a.passed).map((a) => a.title),
-      functionalRequirementsMissing: assertionResults.filter((a) => !a.passed).map((a) => a.title),
-      codeQualityAnalysis: `Chemical State-Machine Physics Engine verified ${passedCount}/${assertionResults.length} process assertions. Safety state: ${state.safetyStatus}.`,
-      technicalStrengths: [
-        ...(state.safetyStatus === "SAFE" ? ["Maintained zero thermal runaway or over-pressure alarms"] : []),
-        ...(state.overheadPurityPct >= 98.5 ? [`Achieved ${state.overheadPurityPct}% distillate purity`] : []),
-        ...(state.batchQcScore === 100 ? ["100% accurate QC batch disposition"] : []),
-      ],
-      weaknessesAndImprovements: [
-        ...state.alarms,
-        ...assertionResults.filter((a) => !a.passed).map((a) => `Unmet target: ${a.title} (actual ${a.actual}, expected ${a.expected})`),
-      ],
-      testExecutionResults,
-      automatedValidation: {
-        syntaxValid: state.safetyStatus !== "RUNAWAY_RISK",
-        diagnostics: state.alarms,
-        metrics: {
-          fileCount: 1,
-          totalLines: 1,
-          codeLines: 1,
-          functionsDetected: assertionResults.length,
-          hasErrorHandling: state.safetyStatus === "SAFE",
-          hasValidation: state.batchQcScore >= 66,
-          hasTests: passedCount > 0,
-          securityWarnings: state.safetyStatus === "RUNAWAY_RISK" ? state.alarms : [],
-        },
-        testExecutionResults,
-      },
-      summary: `Chemical Sandbox Engine evaluated ${passedCount}/${assertionResults.length} state assertions with overall score ${overallScore}/100 (${percentage}%). Safety status: ${state.safetyStatus}.`,
-      recommendation: percentage >= 70 ? "PASS" : percentage >= 50 ? "MANUAL_REVIEW" : "FAIL",
-      confidence: 0.94,
-      evaluationLimitations: "Deterministic coupled CSTR-Distillation steady-state physics model + QC batch assertion engine.",
-      evaluatedAt: new Date().toISOString(),
-      evaluatedModel: "chemical-physics-assertion-engine",
+      percentage: pct,
+      passPercentage: passPct,
+      passed,
+      testSummary: summary,
+      testResults: results,
+      testExecutionResults: results.map((r) => ({ testCase: r.title, passed: r.passed, details: `expected ${r.expected ?? "-"}, got ${r.actual ?? "-"}` })),
+      criteriaScores: byCategory(results),
+      chemicalState: state,
+      skillsDemonstrated: [...new Set(results.filter((r) => r.passed).map((r) => r.category))],
+      skillsMissing: [...new Set(results.filter((r) => !r.passed).map((r) => r.category))],
+      codeQualityAnalysis: `Final state: ${state.reactorTempC} °C, ${state.reactorPressureBar} bar, purity ${state.overheadPurityPct}%, yield ${state.yieldPct}%, flooding ${state.floodingPct}%, ${state.safetyStatus}.`,
+      technicalStrengths: results.filter((r) => r.passed).map((r) => r.title),
+      weaknessesAndImprovements: results.filter((r) => !r.passed).map((r) => `${r.title}: expected ${r.expected}, got ${r.actual}`),
+      summary: `${summary.passed}/${summary.total} checks passed (${pct}%).${safe ? "" : " Plant left in runaway risk."} ${passed ? "Meets" : "Does not meet"} the ${passPct}% pass mark.`,
+      recommendation: passed ? "PASS" : "FAIL",
+      confidence: 1,
+      evaluationLimitations: "Graded by deterministic process simulation and QC rules.",
+      evaluatedAt,
+      evaluatedModel: "chemical-simulator",
     };
   }
 
-  const automatedValidation = runStaticAndAutomatedValidation(
-    input.taskSpec,
-    input.submissionFiles,
-    input.architectureNotes,
-    input.repoUrl,
-  );
-  // Augment IT static checks with live sandbox execution
-  const sandboxExec = await runItSandbox({
-    runtime: input.taskSpec.itSandbox?.runtime,
-    files: input.submissionFiles,
-    taskSpec: input.taskSpec,
-  }).catch(() => null);
-  if (sandboxExec && sandboxExec.testResults.length > 0) {
-    automatedValidation.testExecutionResults = sandboxExec.testResults.map((tr) => ({
-      testCase: tr.title,
-      passed: tr.passed,
-      details: `[${sandboxExec.runnerMode}] ${tr.details}`,
-    }));
-  }
-
-  const combinedFilesText = input.submissionFiles
-    .map((f) => `--- FILE: ${f.filename} ---\n${f.content.slice(0, 3500)}`)
-    .join("\n\n")
-    .slice(0, 12000);
-
-  const criteriaList = input.taskSpec.evaluationCriteria
-    .map((c) => `- ${c.name} (max ${c.maxMarks} marks): ${c.description}`)
-    .join("\n");
-
-  const prompt = `Evaluate this Round 2 Technical Project submission.
-
-Role: ${input.jobTitle}
-Project Title: ${input.taskSpec.title}
-Required Technologies: ${input.taskSpec.requiredTechnologies.join(", ")}
-Functional Requirements:
-${input.taskSpec.functionalRequirements.map((r, i) => `${i + 1}. ${r}`).join("\n")}
-
-Evaluation Criteria (Total ${input.taskSpec.totalMarks} marks):
-${criteriaList}
-
-Automated Static Analysis Results:
-- Syntax Valid: ${automatedValidation.syntaxValid}
-- Files Submitted: ${automatedValidation.metrics.fileCount}, Non-empty Code Lines: ${automatedValidation.metrics.codeLines}, Functions Detected: ${automatedValidation.metrics.functionsDetected}
-- Error Handling Present: ${automatedValidation.metrics.hasErrorHandling}
-- Input Validation Present: ${automatedValidation.metrics.hasValidation}
-- Test Cases Included: ${automatedValidation.metrics.hasTests}
-- Diagnostics: ${automatedValidation.diagnostics.join("; ") || "None"}
-- Security Warnings: ${automatedValidation.metrics.securityWarnings.join("; ") || "None"}
-
-Candidate Architecture & Explanation:
-${(input.architectureNotes || "None provided").slice(0, 3000)}
-
-Repository / Demo URL: ${input.repoUrl || "Not provided"}
-
-Submitted Source Files:
-${combinedFilesText || "No files submitted"}
-
-Return ONLY valid JSON matching this exact structure:
-{
-  "criteriaScores": [
-    { "criterion": "Criterion Name", "score": 28, "maxScore": 35, "feedback": "Specific feedback referencing code" }
-  ],
-  "skillsDemonstrated": ["Skill 1", "Skill 2"],
-  "skillsMissing": ["Missing Skill 1"],
-  "functionalRequirementsCompleted": ["FR1: ..."],
-  "functionalRequirementsMissing": ["FR4: ..."],
-  "codeQualityAnalysis": "Detailed analysis of code organization, readability, typing, and patterns.",
-  "technicalStrengths": ["Strength 1", "Strength 2"],
-  "weaknessesAndImprovements": ["Weakness/Improvement 1", "Weakness/Improvement 2"],
-  "summary": "3-4 sentence executive evaluation summary for HR.",
-  "recommendation": "PASS",
-  "confidence": 0.9,
-  "evaluationLimitations": "Note any limitations (e.g., runtime environment not executed live, static + LLM review only)."
-}`;
-
-  if (aiEnabled && env.AI_BASE_URL) {
-    try {
-      const parsed = await callAiJson<any>({
-        message: prompt,
-        systemPrompt: ROUND2_EVALUATOR_SYSTEM_PROMPT,
-        temperature: 0.1,
-        timeoutMs: 90_000,
-      });
-
-      if (parsed && Array.isArray(parsed.criteriaScores) && parsed.criteriaScores.length > 0) {
-        const criteriaScores = input.taskSpec.evaluationCriteria.map((c, idx) => {
-          const matched =
-            parsed.criteriaScores.find((ps: any) => String(ps.criterion || "").toLowerCase().includes(c.name.toLowerCase().slice(0, 12))) ||
-            parsed.criteriaScores[idx];
-          const rawScore = matched ? Number(matched.score) || 0 : 0;
-          const clamped = Math.max(0, Math.min(c.maxMarks, Math.round(rawScore)));
-          return {
-            criterion: c.name,
-            score: clamped,
-            maxScore: c.maxMarks,
-            feedback: String(matched?.feedback || "Evaluated against rubric."),
-          };
-        });
-
-        const overallScore = criteriaScores.reduce((s, c) => s + c.score, 0);
-        const maxScore = criteriaScores.reduce((s, c) => s + c.maxScore, 0) || 100;
-        const percentage = Math.round((overallScore / maxScore) * 100);
-        const recRaw = String(parsed.recommendation || "").toUpperCase();
-        const recommendation: "PASS" | "FAIL" | "MANUAL_REVIEW" =
-          recRaw === "PASS" || recRaw === "FAIL" || recRaw === "MANUAL_REVIEW"
-            ? recRaw
-            : percentage >= 70
-            ? "PASS"
-            : percentage >= 50
-            ? "MANUAL_REVIEW"
-            : "FAIL";
-
-        return {
-          overallScore,
-          maxScore,
-          percentage,
-          criteriaScores,
-          skillsDemonstrated: Array.isArray(parsed.skillsDemonstrated) ? parsed.skillsDemonstrated.map(String) : [],
-          skillsMissing: Array.isArray(parsed.skillsMissing) ? parsed.skillsMissing.map(String) : [],
-          functionalRequirementsCompleted: Array.isArray(parsed.functionalRequirementsCompleted)
-            ? parsed.functionalRequirementsCompleted.map(String)
-            : [],
-          functionalRequirementsMissing: Array.isArray(parsed.functionalRequirementsMissing)
-            ? parsed.functionalRequirementsMissing.map(String)
-            : [],
-          codeQualityAnalysis: String(parsed.codeQualityAnalysis || "Code quality reviewed against project criteria."),
-          technicalStrengths: Array.isArray(parsed.technicalStrengths) ? parsed.technicalStrengths.map(String) : [],
-          weaknessesAndImprovements: Array.isArray(parsed.weaknessesAndImprovements)
-            ? parsed.weaknessesAndImprovements.map(String)
-            : [],
-          testExecutionResults: automatedValidation.testExecutionResults,
-          automatedValidation,
-          summary: String(parsed.summary || "Technical project evaluated by AI against the predefined rubric."),
-          recommendation,
-          confidence: typeof parsed.confidence === "number" ? Math.max(0.1, Math.min(1, parsed.confidence)) : 0.85,
-          evaluationLimitations: String(
-            parsed.evaluationLimitations || "Static AST analysis and LLM rubric evaluation performed; full runtime container execution requires manual verification if needed."
-          ),
-          evaluatedAt: new Date().toISOString(),
-          evaluatedModel: env.AI_MODEL || "qwen3.5:9b",
-        };
-      }
-    } catch (err) {
-      logger.warn({ err }, "Round 2 LLM evaluation failed, using deterministic static rubric evaluation");
-    }
-  }
-
-  // Deterministic fallback based on real static analysis metrics
-  const m = automatedValidation.metrics;
-  const codeRatio = Math.min(1, m.codeLines / 45);
-  const c1Score = Math.round((automatedValidation.syntaxValid ? 0.5 : 0.2) * 35 + codeRatio * 0.5 * 35);
-  const c2Score = Math.round((m.functionsDetected >= 2 ? 0.7 : 0.3) * 25 + (m.fileCount >= 2 ? 0.3 : 0.1) * 25);
-  const c3Score = Math.round(((m.hasErrorHandling ? 0.5 : 0.1) + (m.hasValidation ? 0.5 : 0.1) - (m.securityWarnings.length ? 0.2 : 0)) * 20);
-  const c4Score = Math.round(((m.hasTests ? 0.6 : 0.1) + ((input.architectureNotes || "").trim().length > 60 ? 0.4 : 0.1)) * 20);
-
-  const criteriaScores = [
-    { criterion: input.taskSpec.evaluationCriteria[0]?.name || "Functional Correctness", score: Math.max(0, Math.min(35, c1Score)), maxScore: 35, feedback: `Detected ${m.codeLines} code lines; syntax valid: ${automatedValidation.syntaxValid}.` },
-    { criterion: input.taskSpec.evaluationCriteria[1]?.name || "Code Quality & Architecture", score: Math.max(0, Math.min(25, c2Score)), maxScore: 25, feedback: `Submitted ${m.fileCount} file(s) with ${m.functionsDetected} function/class definitions.` },
-    { criterion: input.taskSpec.evaluationCriteria[2]?.name || "Error Handling & Security", score: Math.max(0, Math.min(20, c3Score)), maxScore: 20, feedback: `Error handling: ${m.hasErrorHandling}, validation: ${m.hasValidation}, security warnings: ${m.securityWarnings.length}.` },
-    { criterion: input.taskSpec.evaluationCriteria[3]?.name || "Testing & Documentation", score: Math.max(0, Math.min(20, c4Score)), maxScore: 20, feedback: `Tests detected: ${m.hasTests}; architecture rationale length: ${(input.architectureNotes || "").trim().length} chars.` },
-  ];
-  const overallScore = criteriaScores.reduce((s, c) => s + c.score, 0);
-  const percentage = Math.round((overallScore / 100) * 100);
-
+  const ch = spec.codingChallenge;
+  if (!ch) throw new Error("round2_task_has_no_tests");
+  const language: CodeLanguage = isCodeLanguage(input.language) && ch.languages.includes(input.language) ? input.language : ch.defaultLanguage;
+  const code = String(input.code || "");
+  const run: CodeRunSummary = code.trim()
+    ? await runCodeTests({ language, code, tests: ch.tests })
+    : {
+        language,
+        compiled: false,
+        compileOutput: "No code submitted.",
+        results: ch.tests.map((t) => ({ id: t.id, title: t.title || t.id, hidden: Boolean(t.hidden), passed: false, status: "COMPILE_ERROR" as const, timeMs: 0 })),
+        passed: 0,
+        total: ch.tests.length,
+        scorePct: 0,
+      };
+  const results: Round2TestResult[] = run.results.map((r) => ({
+    id: r.id,
+    title: r.title,
+    category: r.hidden ? "Hidden tests" : "Sample tests",
+    hidden: r.hidden,
+    passed: r.passed,
+    status: r.status,
+    timeMs: r.timeMs,
+    ...(r.hidden ? {} : { input: r.input, expected: r.expectedOutput, actual: r.actualOutput, stderr: r.stderr }),
+  }));
+  const summary = summarise(results);
+  const pct = run.scorePct;
+  const passed = pct >= ch.passPercentage;
+  const failing = results.filter((r) => !r.passed);
   return {
-    overallScore,
+    overallScore: pct,
     maxScore: 100,
-    percentage,
-    criteriaScores,
-    skillsDemonstrated: input.taskSpec.requiredTechnologies.slice(0, m.codeLines >= 20 ? 3 : 1),
-    skillsMissing: m.hasTests ? [] : ["Automated Unit Testing"],
-    functionalRequirementsCompleted: m.codeLines >= 20 ? input.taskSpec.functionalRequirements.slice(0, 2) : [],
-    functionalRequirementsMissing: m.codeLines >= 20 ? input.taskSpec.functionalRequirements.slice(2) : input.taskSpec.functionalRequirements,
-    codeQualityAnalysis: `Static analysis checked ${m.fileCount} file(s), ${m.codeLines} code lines, ${m.functionsDetected} functions. Syntax valid: ${automatedValidation.syntaxValid}.`,
-    technicalStrengths: [
-      ...(automatedValidation.syntaxValid ? ["Clean syntax passing TypeScript/Python structural checks"] : []),
-      ...(m.hasErrorHandling ? ["Includes explicit error handling blocks"] : []),
-      ...(m.hasValidation ? ["Includes input validation logic"] : []),
-    ],
-    weaknessesAndImprovements: [
-      ...(!m.hasTests ? ["Add automated unit/integration test cases"] : []),
-      ...(!m.hasErrorHandling ? ["Add structured try/catch error handling"] : []),
-      ...automatedValidation.diagnostics,
-      ...m.securityWarnings,
-    ],
-    testExecutionResults: automatedValidation.testExecutionResults,
-    automatedValidation,
-    summary: `Static & rubric evaluation scored ${overallScore}/100 (${percentage}%). ${automatedValidation.syntaxValid ? "Code passes structural syntax checks." : "Syntax or completeness issues detected."}`,
-    recommendation: percentage >= 70 ? "PASS" : percentage >= 50 ? "MANUAL_REVIEW" : "FAIL",
-    confidence: 0.72,
-    evaluationLimitations: "Fallback deterministic static rubric used because LLM service was unavailable.",
-    evaluatedAt: new Date().toISOString(),
-    evaluatedModel: "static-rubric-analyzer",
+    percentage: pct,
+    passPercentage: ch.passPercentage,
+    passed,
+    testSummary: summary,
+    testResults: results,
+    testExecutionResults: results.map((r) => ({ testCase: r.title, passed: r.passed, details: `${r.status}${r.timeMs ? ` · ${r.timeMs} ms` : ""}` })),
+    criteriaScores: byCategory(results),
+    language,
+    compileOutput: run.compileOutput || undefined,
+    skillsDemonstrated: passed ? [LANGUAGE_LABELS[language]] : [],
+    skillsMissing: [],
+    codeQualityAnalysis: run.compiled ? "Automated review pending." : `Compilation failed: ${run.compileOutput.slice(0, 300)}`,
+    technicalStrengths: [],
+    weaknessesAndImprovements: failing.map((r) => `${r.title}: ${r.status}`),
+    summary: `${summary.passed}/${summary.total} test cases passed (${pct}%) in ${LANGUAGE_LABELS[language]}. ${passed ? "Meets" : "Does not meet"} the ${ch.passPercentage}% pass mark.`,
+    recommendation: passed ? "PASS" : "FAIL",
+    confidence: 1,
+    evaluationLimitations: "Pass/fail is decided by test cases only; the code review below is advisory.",
+    evaluatedAt,
+    evaluatedModel: "test-runner",
+  };
+}
+
+/** Advisory AI code review for staff. Never changes the pass/fail decision. */
+export async function aiCodeReview(input: { jobTitle: string; spec: Round2TaskSpec; language: string; code: string; report: Round2AiReport }) {
+  const parsed = await callAiJson<{ summary?: string; strengths?: string[]; improvements?: string[] }>({
+    systemPrompt: "You are a senior engineer reviewing a hiring live-coding submission. Output ONLY valid JSON.",
+    message: `Role: ${input.jobTitle}
+Problem: ${input.spec.title}: ${input.spec.problemStatement.slice(0, 800)}
+Language: ${input.language}
+Test result: ${input.report.summary}
+Code:
+${input.code.slice(0, 6000)}
+
+Return JSON {"summary": "2-3 sentences on correctness approach, complexity and readability", "strengths": ["..."], "improvements": ["..."]}`,
+    temperature: 0.1,
+    timeoutMs: 60_000,
+  }).catch((err) => {
+    logger.warn({ err }, "Round 2 AI code review failed");
+    return null;
+  });
+  if (!parsed?.summary) return null;
+  return {
+    codeQualityAnalysis: String(parsed.summary),
+    technicalStrengths: Array.isArray(parsed.strengths) ? parsed.strengths.map(String).slice(0, 6) : [],
+    weaknessesAndImprovements: Array.isArray(parsed.improvements) ? parsed.improvements.map(String).slice(0, 6) : [],
+    reviewModel: env.AI_MODEL || "ai",
   };
 }

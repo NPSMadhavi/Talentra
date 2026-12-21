@@ -8,30 +8,48 @@ import type { useProctoring } from "@/hooks/useProctoring";
 import { useProctoringLab } from "@/hooks/useProctoringLab";
 import { useClientVisionProctor } from "@/hooks/useClientVisionProctor";
 import { shouldAcceptViolation } from "@/lib/proctoringRules";
+import { formatAlertTime, postProctoringAlert } from "@/lib/proctoringAlerts";
 import { GazeCalibrationModal } from "@/components/proctoring/ProctoringLabPanel";
 import type { ProctoringViolationReport } from "./AssessmentRunner";
 import { ChemicalSandboxWorkspace, type ChemicalBatchSampleDto, type ChemicalControlState } from "./ChemicalSandboxWorkspace";
-import { ItSandboxWorkspace, type ItRuntime } from "./ItSandboxWorkspace";
+import { ItSandboxWorkspace, type CodeLanguage, type CodingChallengeDto } from "./ItSandboxWorkspace";
+
+export interface Round2TestResultDto {
+  id: string;
+  title: string;
+  category: string;
+  hidden: boolean;
+  passed: boolean;
+  status: string;
+  expected?: string;
+  actual?: string;
+  timeMs?: number;
+}
+
+export interface Round2ResultDto {
+  passedRound2?: boolean;
+  outcome?: "PASSED" | "REJECTED" | "ON_HOLD";
+  aiReport?: {
+    overallScore: number;
+    passPercentage: number;
+    passed: boolean;
+    summary: string;
+    testSummary: { passed: number; total: number; visiblePassed: number; visibleTotal: number; hiddenPassed: number; hiddenTotal: number };
+    testResults: Round2TestResultDto[];
+  };
+}
 
 export interface Round2TaskSpecDto {
   domain?: "IT" | "CHEMICAL";
-  orchestratorProfile?: {
-    domain: "IT" | "CHEMICAL";
-    sandboxEngine: "IT_SANDBOX" | "CHEMICAL_SANDBOX";
-    seniority: string;
-    stackOrUnitOps: string[];
-    runtime?: ItRuntime;
-  };
-  itSandbox?: {
-    runtime: ItRuntime;
-    runnerMode: string;
-    entryFile: string;
-  };
+  codingChallenge?: CodingChallengeDto;
   chemicalSandbox?: {
     scenarioType: string;
     initialControls: Omit<ChemicalControlState, "batchDecisions"> & { batchDecisions?: Record<string, "RELEASE" | "QUARANTINE" | "REWORK"> };
     batchSamples: ChemicalBatchSampleDto[];
     targetAssertions: Array<{ id: string; title: string; metric: string; op: string; target: number | string; targetMax?: number; unit?: string }>;
+    qcRule?: string;
+    hiddenCheckCount?: number;
+    passPercentage?: number;
   };
   title: string;
   description: string;
@@ -43,7 +61,7 @@ export interface Round2TaskSpecDto {
   expectedDeliverables: string[];
   implementationInstructions: string[];
   evaluationCriteria: Array<{ id: string; name: string; description: string; maxMarks: number }>;
-  testCases: Array<{ id: string; title: string; input: string; expectedBehavior: string }>;
+  testCases: Array<{ id: string; title: string; input: string; expectedBehavior: string; hidden?: boolean }>;
   starterFiles: Array<{ filename: string; language: string; content: string }>;
   durationMinutes: number;
   totalMarks: number;
@@ -68,7 +86,6 @@ export function Round2ProjectWorkspace({
   project,
   appId,
   candidateName,
-  candidateEmail,
   jobTitle,
   proctor,
   portMonitorOnline,
@@ -79,42 +96,39 @@ export function Round2ProjectWorkspace({
   project: Round2ProjectDto;
   appId: string;
   candidateName: string;
-  candidateEmail: string;
   jobTitle: string;
   proctor: ReturnType<typeof useProctoring>;
   portMonitorOnline: boolean;
   labSessionId?: string | null;
   labCalibrated?: boolean;
-  onSubmitted: (result: { aiReport?: any }) => void;
+  onSubmitted: (result: Round2ResultDto) => void;
 }) {
   const tenant = useTenantCtx();
   const spec = project.taskSpec;
-  const isChemicalDomain =
-    spec.domain === "CHEMICAL" ||
-    Boolean(spec.chemicalSandbox) ||
-    /\b(chemical|chemist|process\s+engineer|reactor|distillation|petrochemical|pharma)\b/i.test(`${jobTitle} ${spec.title}`);
-
-  const [files, setFiles] = useState<Array<{ filename: string; language: string; content: string }>>(() => {
+  const isChemicalDomain = spec.domain === "CHEMICAL" && Boolean(spec.chemicalSandbox);
+  const challenge = spec.codingChallenge;
+  const draftKey = `bh_r2_draft_${appId}_${project.id}`;
+  const readDraft = (): Record<string, any> => {
     try {
-      const draft = localStorage.getItem(`bh_r2_draft_${appId}`);
-      if (draft) {
-        const parsed = JSON.parse(draft);
-        if (Array.isArray(parsed.files) && parsed.files.length > 0) return parsed.files;
-      }
-    } catch {}
-    return spec.starterFiles?.length
-      ? spec.starterFiles
-      : [{ filename: "src/index.ts", language: "typescript", content: "// External IDE implementation\n" }];
+      return JSON.parse(localStorage.getItem(draftKey) || "{}") || {};
+    } catch {
+      return {};
+    }
+  };
+
+  const [language, setLanguage] = useState<CodeLanguage>(() => {
+    const saved = readDraft().language;
+    return challenge?.languages.includes(saved) ? saved : challenge?.defaultLanguage ?? "python";
   });
+  const [codeByLanguage, setCodeByLanguage] = useState<Record<string, string>>(() => ({
+    ...(challenge?.starterCode ?? {}),
+    ...(readDraft().codeByLanguage ?? {}),
+  }));
+  const code = codeByLanguage[language] ?? "";
 
   const [chemicalControls, setChemicalControls] = useState<ChemicalControlState>(() => {
-    try {
-      const draft = localStorage.getItem(`bh_r2_draft_${appId}`);
-      if (draft) {
-        const parsed = JSON.parse(draft);
-        if (parsed.chemicalControls) return parsed.chemicalControls;
-      }
-    } catch {}
+    const saved = readDraft().chemicalControls;
+    if (saved) return saved;
     const init = spec.chemicalSandbox?.initialControls;
     return {
       feedFlowLpm: init?.feedFlowLpm ?? 55,
@@ -129,22 +143,10 @@ export function Round2ProjectWorkspace({
     };
   });
 
-  const [architectureNotes, setArchitectureNotes] = useState<string>(() => {
-    try {
-      const draft = localStorage.getItem(`bh_r2_draft_${appId}`);
-      if (draft) {
-        const parsed = JSON.parse(draft);
-        if (typeof parsed.architectureNotes === "string") return parsed.architectureNotes;
-      }
-    } catch {}
-    return "";
-  });
-  const [repoUrl, setRepoUrl] = useState<string>("");
+  const [architectureNotes, setArchitectureNotes] = useState<string>(() => String(readDraft().architectureNotes ?? ""));
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [confirmSubmit, setConfirmSubmit] = useState(false);
-  const [hrOutputConfirmed, setHrOutputConfirmed] = useState(false);
-  const hrEmail = "chandra2001ks@gmail.com";
 
   // Timer based on startedAt + durationMinutes
   const [leftSeconds, setLeftSeconds] = useState(() => {
@@ -168,12 +170,12 @@ export function Round2ProjectWorkspace({
     isOnline: portMonitorOnline,
   });
 
-  // Autosave draft locally
+  // Autosave a local draft so a refresh does not lose work.
   useEffect(() => {
     try {
-      localStorage.setItem(`bh_r2_draft_${appId}`, JSON.stringify({ files, chemicalControls, architectureNotes, repoUrl }));
+      localStorage.setItem(draftKey, JSON.stringify({ language, codeByLanguage, chemicalControls, architectureNotes }));
     } catch {}
-  }, [appId, files, chemicalControls, architectureNotes, repoUrl]);
+  }, [draftKey, language, codeByLanguage, chemicalControls, architectureNotes]);
 
   // Countdown timer
   useEffect(() => {
@@ -220,92 +222,23 @@ export function Round2ProjectWorkspace({
         severity = "CRITICAL";
       }
 
-      setViolationReports((prev) => {
-        if (prev.length >= 5) return prev;
-        const num = prev.length + 1;
-        const nextReport: ProctoringViolationReport = {
-          id: `r2-rep-${num}-${Date.now()}`,
-          incidentNumber: num,
-          eventType,
-          description,
-          timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }),
-          severity: num >= 5 ? "CRITICAL" : severity,
-          source,
-        };
-        const updated = [...prev, nextReport];
-
-        try {
-          localStorage.setItem(`bh_proctoring_reports_${appId}`, JSON.stringify(updated));
-          const rawSess = localStorage.getItem("bh_assessment_sessions");
-          const sessions = rawSess ? JSON.parse(rawSess) : [];
-          const arr = Array.isArray(sessions) ? sessions : [];
-          const existingIdx = arr.findIndex((s: any) => s.candidateId === appId && s.roundNumber === 2);
-          const auditEvent = {
-            id: nextReport.id,
-            type: nextReport.eventType,
-            description: nextReport.description,
-            severity: nextReport.severity,
-            source: nextReport.source,
-            timestamp: nextReport.timestamp,
-          };
-          if (existingIdx >= 0) {
-            arr[existingIdx] = {
-              ...arr[existingIdx],
-              riskScore: Math.min(100, updated.length * 20),
-              riskLevel: updated.length >= 3 ? "HIGH" : "LOW",
-              status: updated.length >= 5 ? "FLAGGED_REVIEW" : arr[existingIdx].status,
-              auditTrail: [...(arr[existingIdx].auditTrail || []), auditEvent],
-            };
-          } else {
-            arr.unshift({
-              id: `sess-r2-${appId}`,
-              candidateId: appId,
-              candidateName,
-              candidateEmail,
-              assessmentTitle: `Round 2: ${spec.title}`,
-              roundNumber: 2,
-              mode: "STANDARD_WEB",
-              status: updated.length >= 3 ? "FLAGGED_REVIEW" : "IN_PROGRESS",
-              aiSignals: {
-                faceVisibilityPct: Math.max(50, 95 - updated.length * 9),
-                extraPersonsCount: 0,
-                phoneDetected: eventType.includes("phone"),
-                monitorCount: hardwareState.displaysCount,
-                focusLossCount: 0,
-                interruptionsCount: updated.length,
-              },
-              riskScore: Math.min(100, updated.length * 20),
-              riskLevel: updated.length >= 3 ? "HIGH" : "LOW",
-              auditTrail: [auditEvent],
-            });
-          }
-          localStorage.setItem("bh_assessment_sessions", JSON.stringify(arr));
-        } catch {}
-
-        fetch(`/api/t/${tenant.slug}/proctoring/telemetry`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", "x-verity-csrf": "1" },
-          body: JSON.stringify({
-            candidateId: appId,
-            candidateName,
-            candidateEmail,
-            jobTitle,
-            eventType,
-            description,
-            severity: nextReport.severity,
-            violationCount: updated.length,
-            hardwareSnapshot: hardwareState,
-            evidenceData: { incidentNumber: num, source, round: 2, timestamp: nextReport.timestamp },
-          }),
-        }).catch(() => {});
-
-        if (updated.length >= 5) {
-          setIsDisqualified(true);
-        }
-        return updated;
+      void postProctoringAlert(tenant.slug, { applicationId: appId, eventType, description, severity, source }).then((data) => {
+        if (!data) return;
+        setViolationReports(
+          data.alerts.map((a) => ({
+            id: `alert-${a.incidentNumber}`,
+            incidentNumber: a.incidentNumber,
+            eventType: a.eventType,
+            description: a.description,
+            timestamp: formatAlertTime(a.at),
+            severity: a.severity,
+            source: a.source,
+          })),
+        );
+        if (data.terminated) setIsDisqualified(true);
       });
     },
-    [appId, candidateEmail, candidateName, jobTitle, tenant.slug],
+    [appId, tenant.slug],
   );
 
   // Unified Client Vision AI + Optional Lab Session Telemetry
@@ -341,34 +274,66 @@ export function Round2ProjectWorkspace({
   }, [proctor.camera, isDisqualified]);
 
   useEffect(() => {
-    if (isDisqualified || violationReports.length >= 5) {
-      finishedRef.current = true;
-      try {
-        localStorage.setItem(`bh_assessment_disqualified_${appId}`, "1");
-        const rawApps = localStorage.getItem("bh_admin_applications");
-        if (rawApps) {
-          const apps = JSON.parse(rawApps);
-          if (Array.isArray(apps)) {
-            const updated = apps.map((a: any) =>
-              a.id === appId
-                ? {
-                    ...a,
-                    stage: "ON_HOLD",
-                    holdReason: "Round 2 assessment paused & placed on hold after 5 proctoring integrity alerts (pending HR review).",
-                    assessmentTerminated: true,
-                  }
-                : a
-            );
-            localStorage.setItem("bh_admin_applications", JSON.stringify(updated));
-          }
-        }
-      } catch {}
-      void proctoringLab.stop();
-      void proctor.stop();
-    }
-  }, [isDisqualified, violationReports.length, appId]);
-  // Tab-switch & window-blur are intentionally disabled in Round 2 so candidates can use external IDEs.
-  // Full-screen share ("monitor"), Proctoring-Lab Vision AI, and Port Monitor 4899 remain active.
+    if (!isDisqualified) return;
+    finishedRef.current = true;
+    void proctoringLab.stop();
+    void proctor.stop();
+  }, [isDisqualified]);
+
+  // Camera, microphone and screen-share health are alerts in Round 2 as well.
+  useEffect(() => {
+    if (isDisqualified) return;
+    const offs: Array<() => void> = [];
+    const watch = (track: MediaStreamTrack | undefined, eventType: string, label: string) => {
+      if (!track) return;
+      const onEnded = () => recordViolation(eventType, `${label} was turned off or disconnected.`, "CRITICAL", "DEVICE_MONITOR");
+      const onMute = () => recordViolation(eventType, `${label} stopped sending data (muted, covered or blocked).`, "HIGH", "DEVICE_MONITOR");
+      track.addEventListener("ended", onEnded);
+      track.addEventListener("mute", onMute);
+      offs.push(() => {
+        track.removeEventListener("ended", onEnded);
+        track.removeEventListener("mute", onMute);
+      });
+    };
+    watch(proctor.camera?.getVideoTracks()[0], "camera_disconnected", "Camera");
+    watch(proctor.camera?.getAudioTracks()[0], "microphone_disconnected", "Microphone");
+    watch(proctor.screen?.getVideoTracks()[0], "screen_capture_stopped", "Screen sharing");
+    return () => offs.forEach((off) => off());
+  }, [isDisqualified, proctor.camera, proctor.screen, recordViolation]);
+
+  // Browser proctoring, same as Round 1: tab switches, window focus loss, leaving full screen and
+  // copy/paste outside the code editor are alerts.
+  useEffect(() => {
+    if (isDisqualified) return;
+    const onBlur = () => recordViolation("window_blur", "Window focus lost: switched to another application or window.", "HIGH", "BROWSER_FOCUS");
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") {
+        recordViolation("tab_hidden", "Browser tab hidden: switched tab or minimised the live task.", "HIGH", "BROWSER_FOCUS");
+      }
+    };
+    const onFullscreen = () => {
+      if (!document.fullscreenElement) recordViolation("fullscreen_exit", "Exited full-screen mode during the live task.", "HIGH", "BROWSER_FOCUS");
+    };
+    // The code editor handles its own clipboard events; anything reaching the document is outside it.
+    const onClipboard = (e: ClipboardEvent) => {
+      e.preventDefault();
+      recordViolation(e.type, `Clipboard ${e.type} outside the code editor was blocked.`, "MEDIUM", "BROWSER_FOCUS");
+    };
+    window.addEventListener("blur", onBlur);
+    document.addEventListener("visibilitychange", onVisibility);
+    document.addEventListener("fullscreenchange", onFullscreen);
+    document.addEventListener("copy", onClipboard);
+    document.addEventListener("cut", onClipboard);
+    document.addEventListener("paste", onClipboard);
+    return () => {
+      window.removeEventListener("blur", onBlur);
+      document.removeEventListener("visibilitychange", onVisibility);
+      document.removeEventListener("fullscreenchange", onFullscreen);
+      document.removeEventListener("copy", onClipboard);
+      document.removeEventListener("cut", onClipboard);
+      document.removeEventListener("paste", onClipboard);
+    };
+  }, [isDisqualified, recordViolation]);
 
   // Port Monitor 4899 polling (localhost only, stops on failure)
   useEffect(() => {
@@ -407,7 +372,7 @@ export function Round2ProjectWorkspace({
     };
   }, [recordViolation]);
 
-  const handleSubmitProject = async (forcedDisqualified = false) => {
+  const handleSubmitProject = async () => {
     if (finishedRef.current) return;
     finishedRef.current = true;
     setSubmitting(true);
@@ -415,37 +380,43 @@ export function Round2ProjectWorkspace({
     try {
       const res = await fetch(`/api/t/${tenant.slug}/workflow/applications/${appId}/round2/submit`, {
         method: "POST",
+        credentials: "include",
         headers: { "Content-Type": "application/json", "x-verity-csrf": "1" },
-        body: JSON.stringify({
-          submissionFiles: files,
-          architectureNotes,
-          repoUrl,
-          chemicalState: isChemicalDomain ? chemicalControls : undefined,
-          proctoringReports: violationReports,
-          disqualified: forcedDisqualified || isDisqualified,
-        }),
+        body: JSON.stringify(
+          isChemicalDomain
+            ? { chemicalState: chemicalControls, architectureNotes }
+            : { language, code, architectureNotes },
+        ),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         const errObj = data?.error;
-        const msg =
-          (typeof errObj === "object" && errObj !== null ? errObj.message || errObj.code : undefined) ||
-          data?.message ||
-          (typeof errObj === "string" ? errObj : undefined) ||
-          `Failed to submit Round 2 project (HTTP ${res.status}).`;
-        throw new Error(msg);
+        const codeStr = typeof errObj === "object" && errObj !== null ? errObj.code || errObj.message : errObj;
+        throw new Error(
+          codeStr === "already_submitted"
+            ? "This live task was already submitted."
+            : codeStr || `Failed to submit Round 2 (HTTP ${res.status}).`,
+        );
       }
       await proctoringLab.stop();
       proctor.stop();
-      localStorage.removeItem(`bh_r2_draft_${appId}`);
-      onSubmitted({ aiReport: data.aiReport });
-    } catch (err: any) {
+      if (document.fullscreenElement) await document.exitFullscreen().catch(() => undefined);
+      localStorage.removeItem(draftKey);
+      onSubmitted(data as Round2ResultDto);
+    } catch (err) {
       finishedRef.current = false;
-      setSubmitError(err?.message || "Submission failed. Please retry.");
+      setSubmitError(err instanceof Error ? err.message : "Submission failed. Please retry.");
+      setConfirmSubmit(true);
     } finally {
       setSubmitting(false);
     }
   };
+
+  // Time is up: submit whatever is there.
+  useEffect(() => {
+    if (leftSeconds === 0 && !finishedRef.current && !isDisqualified) void handleSubmitProject();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [leftSeconds, isDisqualified]);
 
   if (isDisqualified) {
     return (
@@ -457,7 +428,7 @@ export function Round2ProjectWorkspace({
             Your session has been paused and placed on hold for review. Your current deliverables will be logged with the session report, and our team will contact you shortly.
           </p>
           <div className="flex justify-center gap-3">
-            <Button loading={submitting} onClick={() => void handleSubmitProject(true)}>
+            <Button loading={submitting} onClick={() => void handleSubmitProject()}>
               Record & Exit Session
             </Button>
             <Link to={`/${tenant.slug}/applications/${appId}`} className="inline-flex items-center px-4 py-2 text-sm font-semibold text-ink">
@@ -521,7 +492,7 @@ export function Round2ProjectWorkspace({
             <Button variant="ghost" onClick={() => setConfirmSubmit(false)} disabled={submitting}>
               Cancel
             </Button>
-            <Button loading={submitting} onClick={() => void handleSubmitProject(false)}>
+            <Button loading={submitting} onClick={() => void handleSubmitProject()}>
               Confirm Submit
             </Button>
           </div>
@@ -531,110 +502,133 @@ export function Round2ProjectWorkspace({
 
       {/* Split-Screen Workspace: Left = Task + Notes + Camera | Right = Compiler OR Live Chemical Lab */}
       <div className="grid gap-5 lg:grid-cols-12 items-start">
-        {/* Left Pane: Task & Notes */}
+        {/* Left pane: task, samples, notes, camera */}
         <div className="lg:col-span-4 space-y-4">
           <section className="card p-5 space-y-3.5">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="text-sm font-bold text-ink">Task</h2>
-              <span className="text-[11px] font-semibold text-ink-muted">{spec.totalMarks || 100} pts</span>
-            </div>
-            <p className="text-xs text-ink-2 leading-relaxed">{spec.problemStatement || spec.description}</p>
+            <h2 className="text-sm font-bold text-ink">Task</h2>
+            <p className="whitespace-pre-line text-xs leading-relaxed text-ink-2">{spec.problemStatement || spec.description}</p>
 
-            {spec.functionalRequirements?.length > 0 && (
-              <div className="space-y-1.5 pt-1">
-                <h3 className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">Requirements</h3>
-                <ul className="space-y-1 text-xs text-ink-2 list-disc pl-4">
-                  {spec.functionalRequirements.map((fr, idx) => (
-                    <li key={idx}>{fr}</li>
-                  ))}
-                </ul>
-              </div>
-            )}
-
-            {spec.testCases?.length > 0 && (
-              <div className="space-y-1.5 pt-1">
-                <h3 className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
-                  {isChemicalDomain ? "Target Specs" : "Sample Cases"}
-                </h3>
-                <div className="space-y-1.5">
-                  {spec.testCases.slice(0, 4).map((tc) => (
-                    <div key={tc.id} className="rounded-lg border border-line bg-canvas px-2.5 py-2 text-[11px]">
-                      <p className="font-semibold text-ink">{tc.title}</p>
-                      <p className="text-emerald-700 mt-0.5">{tc.expectedBehavior}</p>
+            {challenge && (
+              <>
+                <div className="space-y-1">
+                  <h3 className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">Input</h3>
+                  <p className="whitespace-pre-line text-xs text-ink-2">{challenge.inputFormat}</p>
+                </div>
+                <div className="space-y-1">
+                  <h3 className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">Output</h3>
+                  <p className="whitespace-pre-line text-xs text-ink-2">{challenge.outputFormat}</p>
+                </div>
+                {challenge.constraints.length > 0 && (
+                  <div className="space-y-1">
+                    <h3 className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">Constraints</h3>
+                    <ul className="list-disc space-y-0.5 pl-4 text-xs text-ink-2">
+                      {challenge.constraints.map((c) => (
+                        <li key={c}>{c}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                <div className="space-y-2">
+                  <h3 className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">Examples</h3>
+                  {challenge.samples.map((smp, idx) => (
+                    <div key={smp.id} className="grid grid-cols-2 gap-2 text-[11px]">
+                      <div>
+                        <p className="mb-0.5 font-semibold text-ink-muted">Input {idx + 1}</p>
+                        <pre className="max-h-40 overflow-auto whitespace-pre-wrap rounded-lg border border-line bg-canvas p-2 font-mono">{smp.input}</pre>
+                      </div>
+                      <div>
+                        <p className="mb-0.5 font-semibold text-ink-muted">Output {idx + 1}</p>
+                        <pre className="max-h-40 overflow-auto whitespace-pre-wrap rounded-lg border border-line bg-canvas p-2 font-mono">{smp.output}</pre>
+                      </div>
                     </div>
                   ))}
                 </div>
-              </div>
+                <p className="rounded-lg bg-brand-soft/50 px-3 py-2 text-[11px] font-medium text-ink-2">
+                  Submit runs all {challenge.totalTests} test cases ({challenge.hiddenTestCount} hidden). You pass with at least {challenge.passPercentage}%.
+                </p>
+              </>
+            )}
+
+            {isChemicalDomain && spec.chemicalSandbox && (
+              <>
+                <div className="space-y-1.5">
+                  <h3 className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">Plant targets</h3>
+                  <ul className="list-disc space-y-0.5 pl-4 text-xs text-ink-2">
+                    {spec.testCases.map((tc) => (
+                      <li key={tc.id}>{tc.title}</li>
+                    ))}
+                  </ul>
+                </div>
+                <p className="rounded-lg bg-brand-soft/50 px-3 py-2 text-[11px] font-medium text-ink-2">
+                  Feed temperature is fixed at {spec.chemicalSandbox.initialControls.feedTempC} °C. On submit, {spec.chemicalSandbox.hiddenCheckCount ?? 0} hidden checks (QC decisions and feed disturbances) are added. You pass with at least {spec.chemicalSandbox.passPercentage ?? 70}% of all checks and no runaway risk.
+                </p>
+              </>
             )}
           </section>
 
-          <section className="card p-4 space-y-3">
-            <div className="space-y-1">
-              <label className="text-xs font-bold text-ink">Notes</label>
-              <textarea
-                rows={3}
-                value={architectureNotes}
-                onChange={(e) => setArchitectureNotes(e.target.value)}
-                placeholder={isChemicalDomain ? "Summarize your process adjustments & QC reasoning..." : "Brief approach or edge-case notes..."}
-                className="w-full rounded-xl border border-line-2 p-2.5 text-xs leading-relaxed focus:border-brand focus:outline-none"
-              />
-            </div>
-            {!isChemicalDomain && (
-              <div className="space-y-1">
-                <label className="text-xs font-bold text-ink">Repo / Link (Optional)</label>
-                <input
-                  type="url"
-                  value={repoUrl}
-                  onChange={(e) => setRepoUrl(e.target.value)}
-                  placeholder="https://github.com/..."
-                  className="h-9 w-full rounded-xl border border-line-2 px-3 text-xs focus:border-brand focus:outline-none"
-                />
-              </div>
-            )}
+          <section className="card p-4 space-y-1">
+            <label htmlFor="r2-notes" className="text-xs font-bold text-ink">
+              Notes (optional)
+            </label>
+            <textarea
+              id="r2-notes"
+              rows={3}
+              value={architectureNotes}
+              onChange={(e) => setArchitectureNotes(e.target.value)}
+              placeholder={isChemicalDomain ? "Summarise your process adjustments and QC reasoning..." : "Approach, complexity, edge cases..."}
+              className="w-full rounded-xl border border-line-2 p-2.5 text-xs leading-relaxed focus:border-brand focus:outline-none"
+            />
           </section>
 
           <section className="card p-3.5 space-y-2.5">
             <div className="flex items-center justify-between text-xs">
-              <span className="font-bold text-ink">Proctoring Feed</span>
-              <span className="text-[11px] font-medium text-emerald-700">
-                {proctor.checks.screen === "ok" ? "Screen Shared" : "Active"}
+              <span className="font-bold text-ink">Proctoring</span>
+              <span className={clsx("text-[11px] font-medium", violationReports.length ? "text-amber-700" : "text-emerald-700")}>
+                {violationReports.length}/5 alerts
               </span>
             </div>
-            <div className="relative aspect-video w-full overflow-hidden rounded-xl bg-slate-950 border border-line">
+            <div className="relative aspect-video w-full overflow-hidden rounded-xl border border-line bg-slate-950">
               <video ref={camPreviewRef} autoPlay muted playsInline className="h-full w-full object-cover" />
               {!proctor.camera && (
-                <div className="absolute inset-0 flex items-center justify-center text-[11px] text-slate-300">
-                  Camera initializing...
-                </div>
+                <div className="absolute inset-0 flex items-center justify-center text-[11px] text-slate-300">Camera initializing...</div>
               )}
             </div>
+            {violationReports.length > 0 && (
+              <ul className="space-y-1 text-[11px] text-amber-900">
+                {violationReports.slice(-3).map((v) => (
+                  <li key={v.id} className="rounded-lg bg-amber-50 px-2 py-1">
+                    #{v.incidentNumber} {v.description}
+                  </li>
+                ))}
+              </ul>
+            )}
           </section>
         </div>
 
-        {/* Right Pane: Compiler Workspace OR Live Chemical Process & QC Lab */}
+        {/* Right pane: code editor or live plant simulation */}
         <div className="lg:col-span-8 min-w-0">
-          {isChemicalDomain ? (
+          {isChemicalDomain && spec.chemicalSandbox ? (
             <ChemicalSandboxWorkspace
               tenantSlug={tenant.slug}
               appId={appId}
               controls={chemicalControls}
-              batchSamples={
-                spec.chemicalSandbox?.batchSamples || [
-                  { batchId: "BATCH-2401", product: "API-Solvent Grade A", assayPct: 99.4, moisturePct: 0.12, impurityPpm: 45, specAssayMin: 99.0, specMoistureMax: 0.25, specImpurityMax: 100 },
-                  { batchId: "BATCH-2402", product: "API-Solvent Grade A", assayPct: 97.6, moisturePct: 0.42, impurityPpm: 135, specAssayMin: 99.0, specMoistureMax: 0.25, specImpurityMax: 100 },
-                  { batchId: "BATCH-2403", product: "API-Solvent Grade A", assayPct: 94.1, moisturePct: 0.95, impurityPpm: 680, specAssayMin: 99.0, specMoistureMax: 0.25, specImpurityMax: 100 },
-                ]
-              }
+              batchSamples={spec.chemicalSandbox.batchSamples}
+              qcRule={spec.chemicalSandbox.qcRule}
               onChangeControls={setChemicalControls}
             />
-          ) : (
+          ) : challenge ? (
             <ItSandboxWorkspace
               tenantSlug={tenant.slug}
               appId={appId}
-              initialRuntime={spec.itSandbox?.runtime || spec.orchestratorProfile?.runtime || "node"}
-              files={files}
-              onChangeFiles={setFiles}
+              challenge={challenge}
+              language={language}
+              code={code}
+              onChangeLanguage={setLanguage}
+              onChangeCode={(next) => setCodeByLanguage((prev) => ({ ...prev, [language]: next }))}
+              onClipboardViolation={(kind, detail) => recordViolation(kind, detail, "MEDIUM", "BROWSER_FOCUS")}
             />
+          ) : (
+            <div className="card p-6 text-sm text-ink-muted">This live task is still being prepared. Please reload in a minute.</div>
           )}
         </div>
       </div>

@@ -2,7 +2,6 @@
   "common": {
     "appName": "TalentraAI",
     "poweredBy": "Powered by TalentraAI",
-    
     "loading": "Loading…",
     "save": "Save",
     "saving": "Saving…",
@@ -96,12 +95,17 @@
     "assessment_submitted": "This assessment has already been submitted.",
     "onboarding_locked": "Onboarding opens when you accept your offer.",
     "offer_not_found": "There’s no offer to show yet.",
-    "offer_expired": "This offer has expired.",
+    "offer_expired": "This offer has expired. Please contact the hiring team.",
     "application_incomplete": "A few things are missing before you can submit.",
     "email_not_verified": "Please confirm your email address first.",
     "cannot_withdraw": "This application can’t be withdrawn now.",
     "csrf_header_missing": "Your session needs refreshing. Reload the page and try again.",
-    "route_not_found": "That page doesn’t exist."
+    "route_not_found": "That page doesn’t exist.",
+    "documents_required": "Upload all required documents before signing your offer.",
+    "offer_already_answered": "You have already responded to this offer.",
+    "task_already_verified": "This document is already verified.",
+    "documents_closed": "Documents can't be changed at this stage.",
+    "no_date_to_respond_to": "There is no joining date waiting for your response."
   },
   "providers": {
     "GOOGLE": "Google",
@@ -506,6 +510,18 @@
     "hired": {
       "title": "Welcome to the team",
       "body": ""
+    },
+    "final_round_selected": {
+      "title": "Selected after the final round",
+      "body": "Your offer letter is being prepared."
+    },
+    "joining_date_proposed": {
+      "title": "Joining date proposed",
+      "body": "{{date}}"
+    },
+    "joining_date_confirmed": {
+      "title": "Joining date confirmed",
+      "body": "{{date}}"
     }
   },
   "assessment": {

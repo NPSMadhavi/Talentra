@@ -1,4 +1,4 @@
-import { invalidateApplication, useAssessment, useStartAttempt } from "@/api/hooks";
+import { invalidateApplication, useAssessment, useMe, useOverview, useStartAttempt } from "@/api/hooks";
 import { useTenantCtx } from "@/components/layout/TenantContext";
 import { Button } from "@/components/ui/Button";
 import { CheckRow, Fact, Pill } from "@/components/ui/Card";
@@ -16,7 +16,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useParams } from "react-router-dom";
 import { AssessmentRunner, type Round1SubmissionResult } from "./AssessmentRunner";
-import { Round2ProjectWorkspace, type Round2ProjectDto } from "./Round2ProjectWorkspace";
+import { Round2ProjectWorkspace, type Round2ProjectDto, type Round2ResultDto } from "./Round2ProjectWorkspace";
+import { Round2ResultPanel } from "./Round2ResultPanel";
 
 function CheckLine({ icon, label, state }: { icon: React.ReactNode; label: string; state: CheckState }) {
   const { t } = useTranslation();
@@ -43,153 +44,42 @@ export function AssessmentPage() {
   const { t } = useTranslation();
   const f = useFormat();
   const qc = useQueryClient();
-  const { appId: rawAppId = "", inviteId: rawInviteId = "" } = useParams();
-  const inviteId = rawInviteId || "assess-1";
-  const isRound2 = useMemo(() => {
-    return (
-      rawInviteId.includes("round-2") ||
-      rawInviteId.includes("r2") ||
-      (typeof window !== "undefined" && window.location.search.includes("round=2"))
-    );
-  }, [rawInviteId]);
+  const { appId: rawAppId = "", inviteId = "" } = useParams();
+  const isRound2 = useMemo(
+    () =>
+      inviteId.includes("round-2") ||
+      inviteId.includes("r2") ||
+      (typeof window !== "undefined" && window.location.search.includes("round=2")),
+    [inviteId],
+  );
 
-  const appId =
-    rawAppId ||
-    (rawInviteId.startsWith("r1-") ? rawInviteId.split("-")[1] : "") ||
-    (rawInviteId.startsWith("invite-") ? rawInviteId.replace(/^invite-/, "").replace(/-round-.*$/, "") : "") ||
-    (() => {
-      try {
-        const raw = localStorage.getItem("bh_admin_applications");
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          if (Array.isArray(parsed) && parsed[0]?.id) return parsed[0].id;
-        }
-      } catch { }
-      return "cmwssnj7e0003vnvsanhlfhqg";
-    })();
+  const q = useAssessment(tenant.slug, inviteId, !isRound2);
+  const appId = rawAppId || q.data?.applicationId || "";
+  const me = useMe("candidate");
+  const overview = useOverview(tenant.slug, appId);
+  const candidateName = me.data?.displayName || me.data?.email || "";
+  const candidateEmail = me.data?.email || "";
+  const jobTitle = overview.data?.job.title || "";
+  const appStage = overview.data?.stage;
 
-  const candidateApp = useMemo(() => {
-    try {
-      const raw = localStorage.getItem("bh_admin_applications");
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          return parsed.find((a: any) => a.id === appId) || null;
-        }
-      }
-    } catch { }
-    return null;
-  }, [appId]);
-
-  const q = useAssessment(tenant.slug, inviteId);
   const start = useStartAttempt(tenant.slug, inviteId);
   const proctor = useProctoring(tenant.slug);
   const precheckLab = useProctoringLab({
     roundLabel: isRound2 ? "Round 2 (Coding)" : "Round 1 (MCQ)",
-    candidateName: candidateApp?.candidateName || "Candidate",
+    candidateName,
     manageStopOnUnmount: false,
   });
   const [attempt, setAttempt] = useState<AttemptDto | null>(null);
   const [round2Project, setRound2Project] = useState<Round2ProjectDto | null>(null);
   const [round2Started, setRound2Started] = useState(false);
   const [round2LinkExpired, setRound2LinkExpired] = useState(false);
-  const [round2AiReport, setRound2AiReport] = useState<any>(null);
+  const [round2StartError, setRound2StartError] = useState<string | null>(null);
+  const [round2Result, setRound2Result] = useState<Round2ResultDto | null>(null);
   const [round1ReviewResult, setRound1ReviewResult] = useState<Round1SubmissionResult | null>(null);
   const [finalScore, setFinalScore] = useState<number | null>(null);
   const [agreed, setAgreed] = useState(false);
   const [done, setDone] = useState(false);
   const [systemVerified, setSystemVerified] = useState(false);
-  const [adminAdmitted, setAdminAdmitted] = useState(false);
-
-  useEffect(() => {
-    const checkAdmitted = () => {
-      const cid = candidateApp?.id || appId;
-      try {
-        if (localStorage.getItem(`bh_exam_admitted_${cid}`) === "1" || candidateApp?.examAdmitted) {
-          setAdminAdmitted(true);
-          return;
-        }
-        const rawMap = localStorage.getItem("bh_exam_admitted_map");
-        if (rawMap) {
-          const map = JSON.parse(rawMap);
-          const emailKey = (candidateApp?.email || "").toLowerCase();
-          const nameKey = (candidateApp?.candidateName || "").toLowerCase();
-          if ((emailKey && map[emailKey]) || (nameKey && map[nameKey])) {
-            setAdminAdmitted(true);
-            return;
-          }
-        }
-        const rawInts = localStorage.getItem("bh_admin_interviews");
-        if (rawInts) {
-          const parsed = JSON.parse(rawInts);
-          if (Array.isArray(parsed)) {
-            const match = parsed.find(
-              (it: any) =>
-                it.status === "IN_PROGRESS" &&
-                (it.candidateId === cid ||
-                  (candidateApp?.email && it.candidateEmail?.toLowerCase() === candidateApp.email.toLowerCase()) ||
-                  (candidateApp?.candidateName && it.candidateName?.toLowerCase() === candidateApp.candidateName.toLowerCase()))
-            );
-            if (match) {
-              setAdminAdmitted(true);
-              return;
-            }
-          }
-        }
-      } catch { }
-      setAdminAdmitted(false);
-    };
-    checkAdmitted();
-    window.addEventListener("storage", checkAdmitted);
-    window.addEventListener("bh_application_updated", checkAdmitted);
-    const id = window.setInterval(checkAdmitted, 2000);
-    return () => {
-      window.removeEventListener("storage", checkAdmitted);
-      window.removeEventListener("bh_application_updated", checkAdmitted);
-      window.clearInterval(id);
-    };
-  }, [appId, candidateApp]);
-
-  useEffect(() => {
-    const cid = candidateApp?.id || appId;
-    let terminated = false;
-    try {
-      if (localStorage.getItem(`bh_assessment_disqualified_${cid}`) === "1") terminated = true;
-      const saved = localStorage.getItem(`bh_proctoring_reports_${cid}`);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length >= 5) terminated = true;
-      }
-      if (candidateApp?.assessmentTerminated || candidateApp?.stage === "REJECTED") terminated = true;
-    } catch { }
-    if (adminAdmitted || terminated) return;
-    const roundLabel = isRound2 ? "Round 2: Live Coding" : "Round 1: Technical MCQ";
-    try {
-      const raw = localStorage.getItem("bh_interview_lobby_notifications");
-      const list = raw ? JSON.parse(raw) : [];
-      const arr = Array.isArray(list) ? list : [];
-      const exists = arr.some((n: any) => n.candidateId === cid && n.roundLabel === roundLabel && !n.admitted);
-      if (!exists) {
-        const next = [
-          {
-            id: `lobby-${cid}-${Date.now()}`,
-            candidateId: cid,
-            candidateName: candidateApp?.candidateName || "Candidate",
-            candidateEmail: candidateApp?.email || "",
-            jobTitle: candidateApp?.jobTitle || "Assessment",
-            roundLabel,
-            joinedAt: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-            read: false,
-            admitted: false,
-          },
-          ...arr.slice(0, 29),
-        ];
-        localStorage.setItem("bh_interview_lobby_notifications", JSON.stringify(next));
-        window.dispatchEvent(new Event("storage"));
-        window.dispatchEvent(new Event("bh_interview_notifications_updated"));
-      }
-    } catch { }
-  }, [adminAdmitted, appId, candidateApp, isRound2]);
   const [portMonitorStatus, setPortMonitorStatus] = useState<{
     connected: boolean;
     devicesCount: number;
@@ -226,8 +116,13 @@ export function AssessmentPage() {
         .then((data) => {
           if (data?.project) {
             setRound2Project(data.project);
-            if (data.project.status === "SUBMITTED" || data.project.status === "AI_EVALUATION_COMPLETED" || data.project.status === "PASSED" || data.project.status === "REJECTED") {
-              setRound2AiReport(data.project.aiReport || null);
+            const st = data.project.status;
+            if (data.project.submittedAt || ["SUBMITTED", "AI_EVALUATION_COMPLETED", "PASSED", "REJECTED"].includes(st)) {
+              setRound2Result({
+                aiReport: data.project.aiReport || undefined,
+                passedRound2: st === "PASSED",
+                outcome: st === "PASSED" ? "PASSED" : st === "REJECTED" ? "REJECTED" : st === "AI_EVALUATION_COMPLETED" ? "ON_HOLD" : undefined,
+              });
               setDone(true);
             }
           }
@@ -359,7 +254,9 @@ export function AssessmentPage() {
   }, []);
 
   const fallbackInv: AssessmentInviteDto = {
-    id: inviteId || (isRound2 ? "assess-round-2" : "assess-1"),
+    id: inviteId,
+    applicationId: appId,
+    roundNumber: isRound2 ? 2 : 1,
     title: isRound2 && round2Project
       ? `Round 2: ${round2Project.taskSpec.title}`
       : "Assessment",
@@ -400,8 +297,9 @@ export function AssessmentPage() {
   const isHeldError =
     (q.error as any)?.code === "assessment_on_hold" ||
     String((q.error as any)?.message || "").includes("assessment_on_hold") ||
-    candidateApp?.stage === "ON_HOLD" ||
-    candidateApp?.stage === "REJECTED";
+    appStage === "ON_HOLD" ||
+    appStage === "REJECTED" ||
+    appStage === "NOT_SELECTED";
   if (isHeldError) {
     return (
       <div className="mx-auto max-w-xl py-10">
@@ -449,6 +347,10 @@ export function AssessmentPage() {
     invalidateApplication(qc, tenant.slug, appId);
     await q.refetch();
   };
+
+  if (isRound2 && done) {
+    return <Round2ResultPanel result={round2Result} base={`/${tenant.slug}/applications/${appId}`} />;
+  }
 
   if (done || inv.status === "SUBMITTED") {
     const review = round1ReviewResult;
@@ -605,28 +507,22 @@ export function AssessmentPage() {
     );
   }
 
-  const round2UnlockedByAdmin = Boolean(
-    isRound2 &&
-    (candidateApp?.round2Unlocked ||
-      candidateApp?.round2SlotsSent ||
-      candidateApp?.round1Passed ||
-      candidateApp?.stage === "INTERVIEW")
-  );
+  // Round 2 opens automatically once the server has generated the candidate's project.
+  const round2Unlocked = Boolean(isRound2 && round2Project && (round2Project.status === "INVITED" || round2Project.status === "IN_PROGRESS"));
 
   if (isRound2 && round2Started && round2Project) {
     return (
       <Round2ProjectWorkspace
         project={round2Project}
         appId={appId}
-        candidateName={candidateApp?.candidateName || "Candidate"}
-        candidateEmail={candidateApp?.email || ""}
-        jobTitle={candidateApp?.jobTitle || "Software Developer"}
+        candidateName={candidateName}
+        jobTitle={jobTitle}
         proctor={proctor}
         portMonitorOnline={portMonitorStatus.connected}
         labSessionId={precheckLab.sessionId}
         labCalibrated={precheckLab.calibrated}
         onSubmitted={(res) => {
-          setRound2AiReport(res.aiReport || null);
+          setRound2Result(res);
           void handleExamDone({ autoScore: res.aiReport?.overallScore });
         }}
       />
@@ -638,10 +534,7 @@ export function AssessmentPage() {
       <AssessmentRunner
         attempt={attempt}
         proctor={proctor}
-        candidateId={candidateApp?.id || appId}
-        candidateName={candidateApp?.candidateName || "Candidate"}
-        candidateEmail={candidateApp?.email || ""}
-        jobTitle={candidateApp?.jobTitle || "Software Developer"}
+        applicationId={appId}
         portMonitorOnline={portMonitorStatus.connected}
         labSessionId={precheckLab.sessionId}
         labCalibrated={precheckLab.calibrated}
@@ -678,11 +571,17 @@ export function AssessmentPage() {
           setRound2LinkExpired(true);
           return;
         }
-        if (res.ok) {
-          const data = await res.json();
-          if (data?.project) setRound2Project(data.project);
+        const data = await res.json().catch(() => null);
+        if (!res.ok) {
+          setRound2StartError(data?.error?.message && data.error.message !== data.error.code ? data.error.message : "The live task could not be started. Please try again.");
+          return;
         }
-      } catch { }
+        setRound2StartError(null);
+        if (data?.project) setRound2Project(data.project);
+      } catch {
+        setRound2StartError("Network problem — please check your connection and try again.");
+        return;
+      }
       if (inv.proctored) proctor.start(round2Project.id);
       setRound2Started(true);
       return;
@@ -852,9 +751,11 @@ export function AssessmentPage() {
                       onChange={(e) => setAgreed(e.target.checked)}
                     />
                   )}
-                  {inv.proctored && isRound2 && !adminAdmitted && !round2UnlockedByAdmin && (
+                  {inv.proctored && isRound2 && !round2Unlocked && (
                     <Notice tone="warn">
-                      Waiting for Admin / Examiner to enter &amp; admit you from the Interviews module before you can start the assessment.
+                      {round2Project?.status === "PENDING_GENERATION" || !round2Project
+                        ? "Your live task is still being prepared. We will email you when it is ready; you can also refresh this page in a minute."
+                        : "This live task is not open."}
                     </Notice>
                   )}
                 </div>
@@ -919,13 +820,16 @@ export function AssessmentPage() {
                       (!ready ||
                         !agreed ||
                         !singleDisplay ||
-                        (isRound2 && !adminAdmitted && !round2UnlockedByAdmin)))
+                        (isRound2 && !round2Unlocked)))
                   }
                   onClick={() => void begin()}
                   className="rounded-full bg-[#1a77a7] hover:bg-[#146592] disabled:opacity-50 text-white font-semibold px-6 py-2.5 text-[14px] transition-colors cursor-pointer"
                 >
                   {inv.status === "IN_PROGRESS" ? t("assessment.resume") : "Start assessment"}
                 </button>
+              )}
+              {round2StartError && (
+                <p role="alert" className="rounded-xl bg-danger-soft px-4 py-3 text-sm text-danger">{round2StartError}</p>
               )}
             </div>
 

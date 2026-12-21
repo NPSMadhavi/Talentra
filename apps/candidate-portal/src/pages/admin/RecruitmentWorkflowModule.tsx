@@ -13,7 +13,7 @@ interface WorkflowProps {
 
 export function RecruitmentWorkflowModule({
   tenantSlug,
-  adminEmail = "admin@brutallyhired.com",
+  adminEmail = "",
   onFeedback,
   mode = "FULL",
 }: WorkflowProps) {
@@ -48,7 +48,7 @@ export function RecruitmentWorkflowModule({
   const [r2Comments, setR2Comments] = useState("");
 
   const [r3SlotStart, setR3SlotStart] = useState("");
-  const [r3Panelist, setR3Panelist] = useState("Tanuja HR");
+  const [r3Panelist, setR3Panelist] = useState("");
   const [r3Feedback, setR3Feedback] = useState("");
   const [r3Score, setR3Score] = useState(88);
   const [r3Recommendation, setR3Recommendation] = useState<"HIRE" | "NO_HIRE" | "HOLD">("HIRE");

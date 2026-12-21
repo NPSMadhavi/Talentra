@@ -11,6 +11,7 @@ import {
 } from "@verity/shared";
 import { fileMeta, jobPublic } from "../serializers/candidate.serializer.js";
 import { ownedApplication } from "../services/access.service.js";
+import { candidateProfileDto } from "../services/candidateProfile.service.js";
 import { storeUpload } from "../services/file.service.js";
 import { internalEvent, pingApplication, publishMilestone } from "../services/notification.service.js";
 import { buildOverview } from "../services/overview.service.js";
@@ -40,16 +41,7 @@ async function draftDto(applicationId: string, userId: string, tenantId: string)
     reference: app.reference,
     stage: app.stage,
     job: jobPublic(app.job),
-    profile: profile
-      ? {
-          firstName: profile.firstName,
-          lastName: profile.lastName,
-          phone: profile.phone,
-          city: profile.city,
-          experience: profile.experience,
-          noticePeriod: profile.noticePeriod,
-        }
-      : null,
+    profile: candidateProfileDto(profile),
     resume: fileMeta(resume),
     resumeSummary: app.resumeSummary && summary.success ? summary.data : null,
     resumeReadStatus: app.resumeReadStatus as ResumeReadStatus,
@@ -237,7 +229,9 @@ export const submitApplication = ah(async (req, res) => {
     where: { userId_tenantId: { userId: app.userId, tenantId: app.tenantId } },
   });
   const problems: Record<string, string[]> = {};
-  if (!profile || !profileSchema.safeParse(profile).success) problems.profile = ["incomplete"];
+  // Only the core contact fields gate submission; extra details (education etc.) are optional here.
+  const core = profileSchema.pick({ firstName: true, lastName: true, phone: true, city: true, experience: true, noticePeriod: true });
+  if (!profile || !core.safeParse(candidateProfileDto(profile)).success) problems.profile = ["incomplete"];
   if (!app.resumeFileId) problems.resume = ["required"];
   const answers = await prisma.applicationAnswer.findMany({ where: { applicationId: app.id } });
   const missing = job.questions.filter((q) => q.required && !answers.some((a) => a.questionId === q.id));

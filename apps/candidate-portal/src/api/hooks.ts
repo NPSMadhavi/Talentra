@@ -3,7 +3,7 @@ import {
 } from "@tanstack/react-query";
 import type {
   AcceptOfferInput, ApplicationDraftDto, ApplicationListItem, ApplicationOverview, AssessmentInviteDto, AttemptDto,
-  AuthProviderKey, DeclineOfferInput, DraftUpdate, InterviewRoundDto, JobPublic, JoinTokenDto, LinkIntentDto, NotificationDto,
+  AuthProviderKey, CandidateRegisterInput, DeclineOfferInput, DraftUpdate, InterviewRoundDto, JobPublic, JoinTokenDto, LinkIntentDto, NotificationDto,
   OfferDto, OnboardingDto, Paginated, ProctoringEventsInput, ProfileDto, ProfileInput, ResumeSummary, SessionUser,
   SubmitApplicationInput, TenantPublic,
 } from "@verity/shared";
@@ -95,6 +95,44 @@ export const useResetAdminPassword = () =>
       api<{ ok: true }>("/auth/password/reset", { json: v, portal: "admin" }),
   });
 
+/** Candidate username + password sign-in (username or email). */
+export function useCandidateLogin() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { identifier: string; password: string; tenant?: string }) =>
+      api<{ ok: true; returnTo: string | null }>("/auth/candidate/login", { json: v, portal: "candidate" }),
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: qk.me("candidate") });
+      await qc.refetchQueries({ queryKey: qk.me("candidate") });
+    },
+  });
+}
+
+/** Candidate self-registration with full profile; signs the candidate in. */
+export function useCandidateRegister() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: CandidateRegisterInput & { tenant?: string }) =>
+      api<{ ok: true; username: string }>("/auth/candidate/register", { json: v, portal: "candidate" }),
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: qk.me("candidate") });
+      await qc.refetchQueries({ queryKey: qk.me("candidate") });
+    },
+  });
+}
+
+export const useCandidateForgotPassword = () =>
+  useMutation({
+    mutationFn: (v: { identifier: string; tenant?: string }) =>
+      api<{ ok: true }>("/auth/candidate/password/forgot", { json: v, portal: "candidate" }),
+  });
+
+export const useCandidateResetPassword = () =>
+  useMutation({
+    mutationFn: (v: { token: string; password: string; tenantSlug?: string }) =>
+      api<{ ok: true; username: string | null }>("/auth/candidate/password/reset", { json: v, portal: "candidate" }),
+  });
+
 export function useVerifyCode() {
   const qc = useQueryClient();
   return useMutation({
@@ -160,6 +198,7 @@ export const useProfile = (slug: string) =>
         profile: ProfileDto | null;
         email: string;
         displayName: string | null;
+        username?: string | null;
         latestResume?: ProfileResumeDto | null;
       }>(tp(slug, "/profile")),
     enabled: Boolean(slug),
@@ -268,8 +307,12 @@ export const useAssessments = (slug: string, appId: string, enabled = true) =>
     queryFn: () => api<{ items: AssessmentInviteDto[] }>(tp(slug, `/applications/${appId}/assessments`)).then((r) => r.items),
   });
 
-export const useAssessment = (slug: string, id: string) =>
-  useQuery({ queryKey: qk.assessment(slug, id), queryFn: () => api<AssessmentInviteDto>(tp(slug, `/assessments/${id}`)) });
+export const useAssessment = (slug: string, id: string, enabled = true) =>
+  useQuery({
+    queryKey: qk.assessment(slug, id),
+    enabled: Boolean(slug && id) && enabled,
+    queryFn: () => api<AssessmentInviteDto>(tp(slug, `/assessments/${id}`)),
+  });
 
 export const useStartAttempt = (slug: string, inviteId: string) =>
   useMutation({ mutationFn: () => api<AttemptDto>(tp(slug, `/assessments/${inviteId}/start`), { method: "POST" }) });
@@ -394,4 +437,17 @@ export function useMarkAllRead(slug: string) {
     mutationFn: () => api<void>(tp(slug, "/notifications/read-all"), { method: "POST" }),
     onSuccess: () => qc.invalidateQueries({ queryKey: qk.notifications(slug) }),
   });
+}
+
+/** Signed-in candidate and the application being viewed, from the server (never from local storage). */
+export function useCandidateContext(slug: string, appId: string) {
+  const me = useMe("candidate");
+  const overview = useOverview(slug, appId);
+  return {
+    name: me.data?.displayName || me.data?.email || "",
+    email: me.data?.email || "",
+    jobTitle: overview.data?.job.title || "",
+    stage: overview.data?.stage,
+    overview: overview.data,
+  };
 }

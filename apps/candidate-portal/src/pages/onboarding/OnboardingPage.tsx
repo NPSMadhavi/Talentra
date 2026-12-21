@@ -1,16 +1,16 @@
 import { ACCEPTED_DOCUMENT_MIME, type OnboardingDto } from "@verity/shared";
 import { clsx } from "clsx";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useParams } from "react-router-dom";
 import { useOnboarding, useUploadOnboardingFile } from "@/api/hooks";
 import { useTenantCtx } from "@/components/layout/TenantContext";
 import { Button } from "@/components/ui/Button";
 import { Pill, type Tone } from "@/components/ui/Card";
-import { EmptyState, ErrorState, InlineError, PageLoader } from "@/components/ui/feedback";
-import { Bag, Check, Clock, Hourglass, Lock, Pin, Upload, User } from "@/components/ui/icons";
+import { InlineError, PageLoader } from "@/components/ui/feedback";
+import { Bag, Check, Clock, Hourglass, Pin, Upload, User } from "@/components/ui/icons";
 import { ProgressRing } from "@/components/ui/misc";
-import { ApiError } from "@/lib/api";
+import { api, tp } from "@/lib/api";
 import { useFormat } from "@/lib/format";
 
 const MAX_MB = 10;
@@ -50,16 +50,6 @@ function TaskRow({ task, appId }: { task: OnboardingDto["tasks"][number]; appId:
                 const file = e.target.files?.[0];
                 if (file) {
                   upload.mutate({ taskId: task.id, file });
-                  const form = new FormData();
-                  form.append("taskId", task.id);
-                  form.append("applicationId", appId);
-                  form.append("file", file);
-                  void fetch(`/api/t/${tenant.slug}/lifecycle/documents/upload`, {
-                    method: "POST",
-                    headers: { "x-verity-csrf": "1" },
-                    credentials: "include",
-                    body: form,
-                  }).catch(() => undefined);
                 }
                 e.target.value = "";
               }}
@@ -73,127 +63,125 @@ function TaskRow({ task, appId }: { task: OnboardingDto["tasks"][number]; appId:
   );
 }
 
+const calendarDate = (ymd: string) =>
+  new Date(`${ymd}T12:00:00Z`).toLocaleDateString(undefined, { timeZone: "UTC", weekday: "long", day: "numeric", month: "long", year: "numeric" });
+
+const NEGOTIATION_LABEL: Record<NonNullable<OnboardingDto["negotiation"]>["status"], { text: string; tone: Tone }> = {
+  PROPOSED: { text: "Waiting for your answer", tone: "amber" },
+  HR_COUNTERED: { text: "HR proposed a new date", tone: "amber" },
+  CANDIDATE_REQUESTED: { text: "Your request is with HR", tone: "blue" },
+  CONFIRMED: { text: "Confirmed", tone: "teal" },
+  ONBOARDED: { text: "Joined", tone: "teal" },
+};
+
+function JoiningDateCard({ appId, data, onChanged }: { appId: string; data: OnboardingDto; onChanged: () => void }) {
+  const tenant = useTenantCtx();
+  const n = data.negotiation;
+  const [mode, setMode] = useState<"idle" | "change">("idle");
+  const [requestedDate, setRequestedDate] = useState("");
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+
+  if (!n) {
+    return <p className="text-sm text-ink-muted">HR will propose your joining date after reviewing your documents. You will get an email and a notification here.</p>;
+  }
+  const label = NEGOTIATION_LABEL[n.status];
+  const awaitingMe = n.status === "PROPOSED" || n.status === "HR_COUNTERED";
+  const today = new Date().toISOString().slice(0, 10);
+
+  const act = async (action: "ACCEPT" | "COUNTER") => {
+    setBusy(true);
+    setError(null);
+    try {
+      await api(tp(tenant.slug, `/lifecycle/onboarding/${appId}/candidate-date-action`), {
+        json: action === "ACCEPT" ? { action } : { action, requestedDate, reason },
+      });
+      setMode("idle");
+      setRequestedDate("");
+      setReason("");
+      onChanged();
+    } catch (e) {
+      setError(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-xs font-bold uppercase tracking-wider text-ink-muted">Joining date</span>
+        <Pill tone={label.tone}>{label.text}</Pill>
+      </div>
+      {n.status === "CONFIRMED" || n.status === "ONBOARDED" ? (
+        <p className="font-display text-xl font-bold">{n.confirmedDate ? calendarDate(n.confirmedDate) : ""}</p>
+      ) : n.status === "CANDIDATE_REQUESTED" ? (
+        <p className="text-sm">
+          You asked for <strong>{n.requestedDate ? calendarDate(n.requestedDate) : ""}</strong>. HR will approve it or suggest another date.
+        </p>
+      ) : (
+        <p className="text-sm">
+          HR proposed <strong>{n.proposedDate ? calendarDate(n.proposedDate) : ""}</strong>.
+        </p>
+      )}
+
+      {awaitingMe && mode === "idle" && (
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" loading={busy} onClick={() => void act("ACCEPT")}>Accept this date</Button>
+          <Button size="sm" variant="ghost" onClick={() => setMode("change")}>Ask for another date</Button>
+        </div>
+      )}
+      {awaitingMe && mode === "change" && (
+        <div className="flex flex-col gap-2 rounded-xl border border-line bg-canvas p-3">
+          <label className="text-xs font-semibold text-ink-muted" htmlFor="req-date">Date you would like to join</label>
+          <input id="req-date" type="date" min={today} value={requestedDate} onChange={(e) => setRequestedDate(e.target.value)} className="rounded-lg border border-line bg-white px-2.5 py-1.5 text-sm" />
+          <label className="text-xs font-semibold text-ink-muted" htmlFor="req-reason">Reason</label>
+          <input id="req-reason" type="text" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. notice period at my current employer" className="rounded-lg border border-line bg-white px-2.5 py-1.5 text-sm" />
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" loading={busy} disabled={!requestedDate || reason.trim().length < 3} onClick={() => void act("COUNTER")}>Send request</Button>
+            <Button size="sm" variant="ghost" onClick={() => setMode("idle")}>Cancel</Button>
+          </div>
+        </div>
+      )}
+      <InlineError error={error} />
+
+      {n.history.length > 0 && (
+        <div className="flex flex-col gap-1 border-t border-line-soft pt-2">
+          <span className="text-[10px] font-bold uppercase text-ink-muted">History</span>
+          {n.history.map((h) => (
+            <div key={h.at} className="text-[12px] text-ink-2">
+              <strong>{h.actor === "HR" ? "HR" : "You"}</strong>{" "}
+              {h.action === "PROPOSE" ? "proposed" : h.action === "COUNTER" ? (h.actor === "HR" ? "proposed instead" : "asked for") : h.action === "ACCEPT" ? "accepted" : h.action === "JOINED" ? "confirmed joining on" : h.action.toLowerCase()}{" "}
+              {calendarDate(h.date)}
+              {h.reason && h.action === "COUNTER" ? ` — ${h.reason}` : ""}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function OnboardingPage() {
   const tenant = useTenantCtx();
   const { t } = useTranslation();
   const f = useFormat();
   const { appId = "" } = useParams();
   const q = useOnboarding(tenant.slug, appId);
-  const [lifecycleJoining, setLifecycleJoining] = useState<any>(null);
-  const [negotiations, setNegotiations] = useState<any[]>([]);
-  const [payrollInfo, setPayrollInfo] = useState<any>(null);
-  const [changeDateMode, setChangeDateMode] = useState(false);
-  const [requestedDate, setRequestedDate] = useState("");
-  const [changeReason, setChangeReason] = useState("");
-  const [dateBusy, setDateBusy] = useState(false);
-  const [dateNotice, setDateNotice] = useState<string | null>(null);
 
-  const loadLifecycle = async () => {
-    try {
-      const res = await fetch(`/api/t/${tenant.slug}/lifecycle/state`, { credentials: "include" });
-      if (res.ok) {
-        const data = await res.json();
-        const matched = (Array.isArray(data.applications) ? data.applications : []).find((a: any) => a.id === appId);
-        if (matched) {
-          setLifecycleJoining(matched.joiningDetails || null);
-          setNegotiations(Array.isArray(matched.negotiations) ? matched.negotiations : []);
-          setPayrollInfo(matched.payroll || null);
-        }
-      }
-    } catch {}
-  };
-
-  useEffect(() => {
-    void loadLifecycle();
-  }, [tenant.slug, appId]);
-
-  const handleCandidateDateAction = async (action: "ACCEPT" | "REQUEST_CHANGE") => {
-    if (action === "REQUEST_CHANGE" && !requestedDate) return;
-    setDateBusy(true);
-    try {
-      const res = await fetch(`/api/t/${tenant.slug}/lifecycle/onboarding/${appId}/candidate-date-action`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "x-verity-csrf": "1" },
-        credentials: "include",
-        body: JSON.stringify({
-          action,
-          requestedDate: action === "REQUEST_CHANGE" ? requestedDate : undefined,
-          reason: action === "REQUEST_CHANGE" ? changeReason : undefined,
-        }),
-      });
-      if (res.ok) {
-        setChangeDateMode(false);
-        setDateNotice(
-          action === "ACCEPT"
-            ? "Joining date confirmed! You are now Onboarded."
-            : "Your joining date change request has been sent to HR.",
-        );
-        await loadLifecycle();
-        void q.refetch();
-      }
-    } finally {
-      setDateBusy(false);
-    }
-  };
-
-  let tasks: OnboardingDto["tasks"] = q.data?.tasks || [];
-  let joining: OnboardingDto["joining"] = q.data?.joining || null;
-
-  if (!q.data) {
-    tasks = [
-      {
-        id: "task-1",
-        title: "Government Identity & Address Proof",
-        description: "Upload Aadhaar, Passport, or National ID document.",
-        required: true,
-        status: "PENDING",
-        reviewerNote: null,
-        file: null,
-        submittedAt: null,
-      },
-      {
-        id: "task-2",
-        title: "Direct Deposit & Bank Details",
-        description: "Upload cancelled cheque or passbook copy with verified IFSC code.",
-        required: true,
-        status: "PENDING",
-        reviewerNote: null,
-        file: null,
-        submittedAt: null,
-      },
-      {
-        id: "task-3",
-        title: "Signed Non-Disclosure & Intellectual Property Agreement",
-        description: "Review and electronically sign confidentiality terms.",
-        required: true,
-        status: "PENDING",
-        reviewerNote: null,
-        file: null,
-        submittedAt: null,
-      },
-      {
-        id: "task-4",
-        title: "Emergency Contact Details",
-        description: "Provide primary and secondary contact details.",
-        required: false,
-        status: "PENDING",
-        reviewerNote: null,
-        file: null,
-        submittedAt: null,
-      },
-    ];
-    joining = {
-      startDate: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString(),
-      arrivalTime: "09:30 AM",
-      location: "Engineering Tech Hub, Visakhapatnam (Hybrid Onboarding)",
-      contactName: "Arun K.",
-      contactTitle: "Principal Software Architect",
-      whatToBring: "Original government ID and banking documents for HR verification.",
-      notes: "09:30 AM: Welcome Breakfast & IT Laptop Provisioning\n11:00 AM: Team Introductions & Architecture Overview\n02:00 PM: Deep-Dive with Assigned Buddy",
-    };
+  if (q.isPending) return <PageLoader />;
+  if (q.error || !q.data) {
+    return (
+      <div className="card mx-auto max-w-xl p-6">
+        <InlineError error={q.error} />
+      </div>
+    );
   }
-
-  if (q.isPending && !q.data && !tasks.length) return <PageLoader />;
+  const data = q.data;
+  const tasks = data.tasks;
+  const joining = data.joining;
+  const confirmed = data.negotiation?.confirmedDate ?? null;
   const done = tasks.filter((x) => x.status === "SUBMITTED" || x.status === "VERIFIED").length;
   const remaining = tasks.filter((x) => x.required && (x.status === "PENDING" || x.status === "REJECTED")).length;
 
@@ -209,9 +197,15 @@ export function OnboardingPage() {
     <>
       <section className="card flex flex-wrap items-center justify-between gap-7 md:p-8">
         <div className="flex min-w-[300px] flex-1 flex-col gap-2.5">
-          <h1 className="text-[30px] leading-tight">{joining ? t("onboarding.title", { date: f.longDate(joining.startDate) }) : t("onboarding.titleNoDate")}</h1>
+          <h1 className="text-[30px] leading-tight">
+            {data.hired ? "Welcome to the team!" : confirmed ? `You join on ${calendarDate(confirmed)}` : t("onboarding.titleNoDate")}
+          </h1>
           <p className="text-[15px] leading-relaxed text-ink-muted">
-            {joining ? `${t("onboarding.daysToGo", { count: f.daysUntil(joining.startDate) })} ` : ""}{t("onboarding.sub")}
+            {data.hired
+              ? "HR has confirmed you as an employee."
+              : confirmed
+                ? `${t("onboarding.daysToGo", { count: Math.max(0, f.daysUntil(`${confirmed}T12:00:00Z`)) })} On your first day HR confirms you as an employee.`
+                : "Keep your documents up to date and agree your joining date with HR here."}
           </p>
         </div>
         {tasks.length > 0 && (
@@ -238,102 +232,15 @@ export function OnboardingPage() {
         </section>
         <aside className="card flex min-w-0 flex-[1_1_340px] flex-col gap-4 md:p-8">
           <h2 className="text-[17px]">{t("onboarding.firstDay")}</h2>
-          {joining ? (
-            <>
+          <JoiningDateCard appId={appId} data={data} onChanged={() => void q.refetch()} />
+          {joining && (
+            <div className="flex flex-col gap-3 border-t border-line-soft pt-4">
               {kv(<Clock size={20} />, t("onboarding.arrive"), joining.arrivalTime)}
               {kv(<Pin size={20} />, t("onboarding.where"), joining.location)}
               {kv(<User size={20} />, t("onboarding.contact"), [joining.contactName, joining.contactTitle].filter(Boolean).join(" · ") || null)}
               {kv(<Bag size={20} />, t("onboarding.bring"), joining.whatToBring)}
               {joining.notes && <p className="whitespace-pre-line rounded-2xl bg-[#F7F9FC] p-4 text-[13px] leading-relaxed text-ink-2">{joining.notes}</p>}
-
-              {/* Joining Date Confirmation & Change Request */}
-              <div className="border-t border-line-soft pt-4 space-y-3">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-bold uppercase tracking-wider text-ink-muted">Joining Date Status</span>
-                  <span
-                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
-                      lifecycleJoining?.negotiationStatus === "ONBOARDED" || payrollInfo
-                        ? "bg-[#E6F7FC] text-[#0B4F6C]"
-                        : lifecycleJoining?.negotiationStatus === "CANDIDATE_REQUESTED"
-                        ? "bg-amber-100 text-amber-900"
-                        : "bg-blue-50 text-blue-700"
-                    }`}
-                  >
-                    {lifecycleJoining?.negotiationStatus === "ONBOARDED" || payrollInfo
-                      ? `Onboarded (${payrollInfo?.employeeId || "Confirmed"})`
-                      : lifecycleJoining?.negotiationStatus === "CANDIDATE_REQUESTED"
-                      ? "Date Change Requested"
-                      : lifecycleJoining?.negotiationStatus === "HR_COUNTERED"
-                      ? "HR Proposed New Date"
-                      : "Pending Your Confirmation"}
-                  </span>
-                </div>
-
-                {dateNotice && (
-                  <p className="rounded-xl bg-[#E6F7FC] border border-[#00A8CE]/40 px-3 py-2 text-xs font-semibold text-[#0B4F6C]">
-                    {dateNotice}
-                  </p>
-                )}
-
-                {lifecycleJoining?.negotiationStatus !== "ONBOARDED" && !payrollInfo && (
-                  <div className="space-y-2.5">
-                    <div className="flex flex-wrap gap-2">
-                      <Button
-                        size="sm"
-                        loading={dateBusy}
-                        onClick={() => void handleCandidateDateAction("ACCEPT")}
-                        className="bg-[#0B1F4D] hover:bg-[#163475] text-white"
-                      >
-                        Accept Joining Date
-                      </Button>
-                      <Button size="sm" variant="ghost" onClick={() => setChangeDateMode((v) => !v)}>
-                        {changeDateMode ? "Cancel" : "Request Joining Date Change"}
-                      </Button>
-                    </div>
-
-                    {changeDateMode && (
-                      <div className="rounded-xl border border-line bg-canvas p-3 space-y-2">
-                        <input
-                          type="date"
-                          value={requestedDate}
-                          onChange={(e) => setRequestedDate(e.target.value)}
-                          className="w-full rounded-lg border border-line bg-white px-2.5 py-1.5 text-xs"
-                        />
-                        <input
-                          type="text"
-                          placeholder="Reason for requesting a different joining date"
-                          value={changeReason}
-                          onChange={(e) => setChangeReason(e.target.value)}
-                          className="w-full rounded-lg border border-line bg-white px-2.5 py-1.5 text-xs"
-                        />
-                        <Button
-                          size="sm"
-                          block
-                          loading={dateBusy}
-                          onClick={() => void handleCandidateDateAction("REQUEST_CHANGE")}
-                        >
-                          Submit Date Change Request
-                        </Button>
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {negotiations.length > 0 && (
-                  <div className="space-y-1 pt-2 border-t border-line-soft">
-                    <span className="text-[10px] font-bold uppercase text-ink-muted block">Date Negotiation Log</span>
-                    {negotiations.map((n) => (
-                      <div key={n.id} className="text-[11px] text-ink-2">
-                        <strong>{n.actor}</strong> ({n.action}): {new Date(n.proposedDate).toLocaleDateString()}
-                        {n.reason ? ` — ${n.reason}` : ""}
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </>
-          ) : (
-            <p className="text-sm text-ink-muted">{t("onboarding.detailsSoon")}</p>
+            </div>
           )}
         </aside>
       </div>
