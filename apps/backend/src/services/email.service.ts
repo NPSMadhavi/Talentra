@@ -25,7 +25,7 @@ const transport = nodemailer.createTransport({
 });
 
 /** Platform emails (sign-in codes, or no company) always carry Talentra branding. */
-const PLATFORM_TEMPLATES = new Set<string>(["login_code"]);
+const PLATFORM_TEMPLATES = new Set<string>(["login_code", "candidate_register_code"]);
 const LOGO_CID = "talentra-logo@talentra";
 let logoCache: Buffer | null | undefined;
 /** The Talentra logo PNG shipped with the portal, embedded inline (CID) so it shows without a public URL. */

@@ -361,10 +361,22 @@ export type ProfileInput = z.infer<typeof profileSchema>;
  * Candidate self-registration: just the account (name, username, email, password; no email code).
  * Personal details, education and experience are filled in later on the profile page.
  */
-export const candidateRegisterSchema = profileSchema.pick({ firstName: true, lastName: true }).extend({
+export const candidateAccountSchema = profileSchema.pick({ firstName: true, lastName: true }).extend({
   username: usernameSchema,
   email: z.string({ required_error: "Email is required" }).trim().toLowerCase().email("Enter a valid email address").max(254),
   password: candidatePasswordSchema,
+});
+export type CandidateAccountInput = z.infer<typeof candidateAccountSchema>;
+
+/** Step 1: check the account details are free and email a 6-digit code to verify the address. */
+export const candidateRegisterCodeSchema = candidateAccountSchema.pick({ firstName: true, username: true, email: true });
+
+/** Step 2: create the account once the emailed code is entered (same screen). */
+export const candidateRegisterSchema = candidateAccountSchema.extend({
+  code: z
+    .string({ required_error: "Enter the 6-digit code" })
+    .trim()
+    .regex(/^\d{6}$/, "Enter the 6-digit code from the email"),
 });
 export type CandidateRegisterInput = z.infer<typeof candidateRegisterSchema>;
 

@@ -9,6 +9,7 @@ const valid = {
   password: "Secret123",
   firstName: "Kiran",
   lastName: "Kumar",
+  code: "123456",
 };
 const fullProfile = {
   firstName: "Kiran",
@@ -20,11 +21,11 @@ const fullProfile = {
   education: [{ level: "BACHELORS", degree: "B.Tech", institution: "JNTU", startYear: "2016", endYear: "2020" }],
 };
 
-test("registration needs only name, username, email and password", () => {
+test("registration needs only name, username, email, password and the emailed code", () => {
   const r = candidateRegisterSchema.parse(valid);
   assert.equal(r.username, "kiran.dev");
   assert.equal(r.email, "kiran@example.com");
-  assert.deepEqual(Object.keys(r).sort(), ["email", "firstName", "lastName", "password", "username"]);
+  assert.deepEqual(Object.keys(r).sort(), ["code", "email", "firstName", "lastName", "password", "username"]);
 });
 
 test("registration rejects weak passwords, bad usernames and missing names", () => {
@@ -39,6 +40,8 @@ test("registration rejects weak passwords, bad usernames and missing names", () 
   assert.deepEqual(issues({ username: "kiran dev" }), ["username"]);
   assert.deepEqual(issues({ email: "nope" }), ["email"]);
   assert.deepEqual(issues({ firstName: "" }), ["firstName"]);
+  assert.deepEqual(issues({ code: "12345" }), ["code"]);
+  assert.deepEqual(issues({ code: undefined }), ["code"]);
 });
 
 test("profile page validates birth date, gender and education when given", () => {

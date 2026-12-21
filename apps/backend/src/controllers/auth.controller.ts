@@ -6,6 +6,7 @@ import {
   candidateLoginSchema,
   candidatePasswordForgotSchema,
   candidatePasswordResetSchema,
+  candidateRegisterCodeSchema,
   candidateRegisterSchema,
   emailCodeRequestSchema,
   emailCodeVerifySchema,
@@ -449,14 +450,11 @@ async function findCandidateAccount(identifier: string) {
   return user && user.admins.length === 0 ? user : null;
 }
 
-export const registerCandidate = ah(async (req, res) => {
-  const input = parse(candidateRegisterSchema, req.body);
-  const tenant = await candidateTenant(req.body?.tenant);
-  if (!tenant) throw new HttpError(503, "tenant_unavailable", "Registration is not available right now.");
-
+/** Username and email must both be free before a code is sent or an account created. */
+async function assertAccountAvailable(username: string, email: string) {
   const [byUsername, byEmail] = await Promise.all([
-    prisma.user.findUnique({ where: { username: input.username }, select: { id: true } }),
-    prisma.user.findUnique({ where: { email: input.email }, select: { id: true } }),
+    prisma.user.findUnique({ where: { username }, select: { id: true } }),
+    prisma.user.findUnique({ where: { email }, select: { id: true } }),
   ]);
   if (byUsername) throw new HttpError(409, "username_taken", "That username is already taken. Choose another one.");
   if (byEmail) {
@@ -466,6 +464,55 @@ export const registerCandidate = ah(async (req, res) => {
       "An account with this email already exists. Sign in, or use \u201cForgot password\u201d to set a password for it.",
     );
   }
+}
+
+/** Registration step 1: email a 6-digit code to prove the candidate owns the address. */
+export const requestCandidateRegisterCode = ah(async (req, res) => {
+  const input = parse(candidateRegisterCodeSchema, req.body);
+  const tenant = await candidateTenant(req.body?.tenant);
+  if (!tenant) throw new HttpError(503, "tenant_unavailable", "Registration is not available right now.");
+  await assertAccountAvailable(input.username, input.email);
+
+  const recent = await prisma.emailCode.count({ where: { email: input.email, createdAt: { gt: addMs(new Date(), -hours(1)) } } });
+  if (recent >= MAX_CODES_PER_HOUR) {
+    throw new HttpError(429, "too_many_codes", "Too many codes requested for this email. Try again in an hour.");
+  }
+  const code = sixDigitCode();
+  const record = await prisma.emailCode.create({
+    data: { email: input.email, codeHash: hmacHex(`${input.email}:${code}`), expiresAt: addMs(new Date(), minutes(env.EMAIL_CODE_TTL_MINUTES)) },
+  });
+  const sent = await sendTemplate({
+    to: input.email,
+    template: "candidate_register_code",
+    tenant,
+    vars: { code, minutes: env.EMAIL_CODE_TTL_MINUTES, name: input.firstName.trim(), username: input.username },
+  });
+  if (!sent.sent) {
+    await prisma.emailCode.delete({ where: { id: record.id } }).catch(() => undefined);
+    throw new HttpError(502, "email_failed", "We couldn\u2019t send the code to that email. Check the address and try again.");
+  }
+  res.status(202).json({ ok: true, email: input.email, expiresInMinutes: env.EMAIL_CODE_TTL_MINUTES });
+});
+
+/** Registration step 2: check the emailed code, then create the account and sign in. */
+export const registerCandidate = ah(async (req, res) => {
+  const input = parse(candidateRegisterSchema, req.body);
+  const tenant = await candidateTenant(req.body?.tenant);
+  if (!tenant) throw new HttpError(503, "tenant_unavailable", "Registration is not available right now.");
+  await assertAccountAvailable(input.username, input.email);
+
+  const record = await prisma.emailCode.findFirst({
+    where: { email: input.email, consumedAt: null, expiresAt: { gt: new Date() } },
+    orderBy: { createdAt: "desc" },
+  });
+  if (!record || record.attempts >= MAX_CODE_ATTEMPTS) {
+    throw new HttpError(400, "code_invalid_or_expired", "This code has expired. Send a new code and try again.", { code: ["Send a new code"] });
+  }
+  if (!safeEqualHex(record.codeHash, hmacHex(`${input.email}:${input.code}`))) {
+    await prisma.emailCode.update({ where: { id: record.id }, data: { attempts: { increment: 1 } } });
+    throw new HttpError(400, "code_incorrect", "That code isn\u2019t right. Check the email and try again.", { code: ["Incorrect code"] });
+  }
+  await prisma.emailCode.update({ where: { id: record.id }, data: { consumedAt: new Date() } });
 
   const passwordHash = await hashPassword(input.password);
   const firstName = input.firstName.trim();

@@ -108,7 +108,14 @@ export function useCandidateLogin() {
   });
 }
 
-/** Candidate self-registration with full profile; signs the candidate in. */
+/** Registration step 1: checks the username/email are free and emails a 6-digit verification code. */
+export const useCandidateRegisterCode = () =>
+  useMutation({
+    mutationFn: (v: { firstName: string; username: string; email: string; tenant?: string }) =>
+      api<{ ok: true; email: string; expiresInMinutes: number }>("/auth/candidate/register/code", { json: v, portal: "candidate" }),
+  });
+
+/** Registration step 2: creates the account with the emailed code and signs the candidate in. */
 export function useCandidateRegister() {
   const qc = useQueryClient();
   return useMutation({

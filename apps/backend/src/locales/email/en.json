@@ -219,5 +219,11 @@
     "subject": "You’ve been added to {{tenant}} on Talentra AI",
     "heading": "You’ve been added to the hiring team",
     "body": "Sign in with this email address to access {{tenant}}’s hiring workspace."
+  },
+  "candidate_register_code": {
+    "subject": "Verify your email: {{code}}",
+    "heading": "Verify your email address",
+    "body": "Hi {{name}},\n\nEnter this code on the registration page to verify your email and create your Talentra account (username: {{username}}). It expires in {{minutes}} minutes.\n\nIf you didn’t start creating an account, you can ignore this email.",
+    "highlight": "{{code}}"
   }
 }

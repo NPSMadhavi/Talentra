@@ -113,10 +113,13 @@
 }
 
 .cl-form img.cl-logo {
-  height: clamp(38px, 3.4vw, 52px);
+  /* The PNG has white padding around the mark: size it up and blend the white into the page. */
+  height: clamp(64px, 6vw, 92px);
   width: auto;
+  max-width: 100%;
   display: block;
-  margin: 0 auto 22px;
+  margin: -8px auto 10px;
+  mix-blend-mode: multiply;
 }
 
 .cl-form h3 {
@@ -570,25 +573,55 @@
   }
 }
 
-/* Talentra logo at the top of the sign-in page (white chip so it reads on the photo). */
-.cl-brand {
-  display: inline-flex;
-  align-items: center;
-  margin-bottom: clamp(18px, 3vh, 32px);
-  padding: 8px 14px;
-  border-radius: 14px;
-  background: rgba(255, 255, 255, 0.96);
-  box-shadow: 0 10px 28px rgba(8, 15, 40, 0.28);
-}
-.cl-brand img {
-  display: block;
-  height: clamp(26px, 2.4vw, 36px);
-  width: auto;
-}
 .cl-form.cl-reg img.cl-logo {
   margin: 0 auto 18px;
 }
 .cl-form.cl-reg h3,
 .cl-form.cl-reg .cl-lead {
   text-align: center;
+}
+
+/* Email verification step of registration (same panel). */
+.cl-verify-box {
+  margin: 4px 0 0;
+  text-align: center;
+}
+.cl-verify-box .cl-code {
+  width: 100%;
+  height: 56px;
+  border: 1.5px solid #d6deec;
+  border-radius: 14px;
+  background: var(--cl-field);
+  text-align: center;
+  font: 700 26px/1 "Plus Jakarta Sans", Inter, sans-serif;
+  letter-spacing: 0.5em;
+  padding-left: 0.5em;
+  color: var(--cl-navy);
+}
+.cl-verify-box .cl-code:focus {
+  outline: none;
+  border-color: var(--cl-btn);
+  box-shadow: 0 0 0 3px #1577a833;
+}
+.cl-verify-box .cl-code.bad {
+  border-color: var(--cl-err);
+}
+.cl-verify-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 14px;
+  font-size: 13px;
+}
+.cl-verify-row button {
+  border: 0;
+  background: none;
+  padding: 0;
+  color: var(--cl-btn);
+  font-weight: 600;
+  cursor: pointer;
+}
+.cl-verify-row button:disabled {
+  color: var(--cl-muted);
+  cursor: default;
 }

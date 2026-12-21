@@ -26,6 +26,7 @@ authRoutes.post("/email/verify", emailCodeLimiter, c.verifyEmailCode);
 authRoutes.post("/password/login", passwordLoginLimiter, c.loginWithPassword);
 authRoutes.post("/password/reset/request", passwordResetLimiter, c.requestPasswordReset);
 authRoutes.post("/password/reset", passwordResetLimiter, c.resetPassword);
+authRoutes.post("/candidate/register/code", candidateRegisterLimiter, emailCodeLimiter, c.requestCandidateRegisterCode);
 authRoutes.post("/candidate/register", candidateRegisterLimiter, c.registerCandidate);
 authRoutes.post("/candidate/login", candidateLoginLimiter, c.loginCandidate);
 authRoutes.post("/candidate/password/forgot", passwordResetLimiter, c.requestCandidatePasswordReset);
