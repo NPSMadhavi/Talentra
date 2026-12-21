@@ -1,6 +1,8 @@
+import type { RoundOutcomeKey, RoundsOverviewDto } from "@verity/shared";
 import { Alert, Check, Clock, X } from "@/components/ui/icons";
 
-export type RoundOutcomeStatus = "PENDING" | "SHORTLISTED" | "ON_HOLD" | "REJECTED";
+/** Round outcome as stored on the server: Pending, Selected, On hold or Rejected. */
+export type RoundOutcomeStatus = RoundOutcomeKey;
 
 export interface RoundSummary {
   round: 1 | 2 | 3;
@@ -10,203 +12,73 @@ export interface RoundSummary {
   status: RoundOutcomeStatus;
   score: string | null;
   isCurrent: boolean;
+  started: boolean;
+  scheduledStart: string | null;
+  decidedAt: string | null;
 }
 
 export interface CandidateRoundsOverview {
   currentRound: 1 | 2 | 3;
   currentRoundLabel: string;
   currentStatus: RoundOutcomeStatus;
+  completed: boolean;
+  closed: boolean;
   rounds: [RoundSummary, RoundSummary, RoundSummary];
 }
 
+/** Anything carrying the server's round statuses (admin application rows). */
 export interface RoundSourceApp {
-  stage: string;
-  round1Score?: number;
-  round1Submitted?: boolean;
-  round1Passed?: boolean;
-  round1HrReviewStatus?: string | null;
-  round2Status?: string | null;
-  round2HrDecision?: string | null;
-  round2Score?: number | null;
-  round3Status?: string | null;
-  round3HrDecision?: string | null;
-  round3HrRecommendation?: string | null;
-  round3Score?: number | null;
-  roundStatusOverrides?: Partial<Record<1 | 2 | 3, RoundOutcomeStatus>>;
+  roundStatuses?: RoundsOverviewDto | null;
 }
 
-const STAGE_POST_R1 = new Set([
-  "ROUND2_PENDING_HR_APPROVAL",
-  "INTERVIEW",
-  "ROUND3_PENDING_FINAL_HR_APPROVAL",
-  "OFFER",
-  "ONBOARDING",
-  "HIRED",
-]);
-
-const STAGE_POST_R2 = new Set([
-  "ROUND3_PENDING_FINAL_HR_APPROVAL",
-  "OFFER",
-  "ONBOARDING",
-  "HIRED",
-]);
-
-const STAGE_FINAL_PASSED = new Set(["OFFER", "ONBOARDING", "HIRED"]);
-
-function normalizeStatus(raw: string | null | undefined): RoundOutcomeStatus | null {
-  if (!raw) return null;
-  const v = raw.toUpperCase();
-  if (v === "APPROVED" || v === "PASSED" || v === "HIRED" || v === "SELECTED" || v === "SHORTLISTED") {
-    return "SHORTLISTED";
-  }
-  if (v === "ON_HOLD" || v === "HOLD" || v === "FURTHER_REVIEW" || v === "REVISION_REQUESTED") {
-    return "ON_HOLD";
-  }
-  if (v === "REJECTED" || v === "NO_HIRE" || v === "NOT_SELECTED" || v === "DISQUALIFIED") {
-    return "REJECTED";
-  }
-  if (v === "PENDING") return "PENDING";
-  return null;
-}
-
-export function computeCandidateRoundStatuses(app: RoundSourceApp): CandidateRoundsOverview {
-  const stage = String(app.stage || "").toUpperCase();
-  const overrides = app.roundStatusOverrides ?? {};
-
-  // ── Round 1 (First Round: Assessment) ───────────────────────────────
-  let r1: RoundOutcomeStatus = "PENDING";
-  const r1Explicit = normalizeStatus(app.round1HrReviewStatus);
-  if (overrides[1]) {
-    r1 = overrides[1];
-  } else if (r1Explicit && r1Explicit !== "PENDING") {
-    r1 = r1Explicit;
-  } else if (app.round1Passed || STAGE_POST_R1.has(stage)) {
-    r1 = "SHORTLISTED";
-  } else if (stage === "ON_HOLD" && !app.round2Status && !app.round3Status) {
-    r1 = "ON_HOLD";
-  } else if ((stage === "REJECTED" || stage === "NOT_SELECTED") && !app.round2Status && !app.round3Status) {
-    r1 = "REJECTED";
-  }
-
-  // ── Round 2 (Second Round: Technical / Live Task) ───────────────────
-  let r2: RoundOutcomeStatus = "PENDING";
-  const r2Explicit = normalizeStatus(app.round2HrDecision) ?? normalizeStatus(app.round2Status);
-  const hasRound3Activity = Boolean(app.round3Status) || STAGE_POST_R2.has(stage);
-  if (overrides[2]) {
-    r2 = overrides[2];
-  } else if (r2Explicit && r2Explicit !== "PENDING") {
-    r2 = r2Explicit;
-  } else if (STAGE_POST_R2.has(stage) || (stage === "INTERVIEW" && hasRound3Activity)) {
-    r2 = "SHORTLISTED";
-  } else if (stage === "ON_HOLD" && r1 === "SHORTLISTED" && !app.round3Status) {
-    r2 = "ON_HOLD";
-  } else if ((stage === "REJECTED" || stage === "NOT_SELECTED") && r1 === "SHORTLISTED" && !app.round3Status) {
-    r2 = "REJECTED";
-  }
-
-  // ── Round 3 (Final Round: Interview) ────────────────────────────────
-  let r3: RoundOutcomeStatus = "PENDING";
-  const r3Explicit =
-    normalizeStatus(app.round3HrDecision) ??
-    (app.round3HrRecommendation?.toUpperCase() === "HOLD" ? "ON_HOLD" : null);
-  if (overrides[3]) {
-    r3 = overrides[3];
-  } else if (r3Explicit && r3Explicit !== "PENDING") {
-    r3 = r3Explicit;
-  } else if (STAGE_FINAL_PASSED.has(stage)) {
-    r3 = "SHORTLISTED";
-  } else if (stage === "ON_HOLD" && (r2 === "SHORTLISTED" || Boolean(app.round3Status))) {
-    r3 = "ON_HOLD";
-  } else if ((stage === "REJECTED" || stage === "NOT_SELECTED") && (r2 === "SHORTLISTED" || Boolean(app.round3Status))) {
-    r3 = "REJECTED";
-  }
-
-  // ── Determine Current Round ─────────────────────────────────────────
-  let currentRound: 1 | 2 | 3 = 1;
-  if (r1 === "REJECTED" || r1 === "ON_HOLD") {
-    currentRound = 1;
-  } else if (r2 === "REJECTED" || r2 === "ON_HOLD") {
-    currentRound = 2;
-  } else if (r3 !== "PENDING" || r2 === "SHORTLISTED" || hasRound3Activity) {
-    currentRound = 3;
-  } else if (r1 === "SHORTLISTED" || Boolean(app.round2Status) || stage === "ROUND2_PENDING_HR_APPROVAL") {
-    currentRound = 2;
-  } else {
-    currentRound = 1;
-  }
-
-  const currentRoundLabel =
-    currentRound === 1 ? "First Round" : currentRound === 2 ? "Second Round" : "Final Round";
-  const currentStatus = currentRound === 1 ? r1 : currentRound === 2 ? r2 : r3;
-
-  const rounds: [RoundSummary, RoundSummary, RoundSummary] = [
-    {
-      round: 1,
-      shortLabel: "R1",
-      title: "First Round",
-      subtitle: "Assessment",
-      status: r1,
-      score: typeof app.round1Score === "number" ? `${app.round1Score}%` : null,
-      isCurrent: currentRound === 1,
-    },
-    {
-      round: 2,
-      shortLabel: "R2",
-      title: "Second Round",
-      subtitle: "Live Task",
-      status: r2,
-      score: typeof app.round2Score === "number" ? `${app.round2Score}%` : null,
-      isCurrent: currentRound === 2,
-    },
-    {
-      round: 3,
-      shortLabel: "R3",
-      title: "Final Round",
-      subtitle: "Final Interview",
-      status: r3,
-      score: typeof app.round3Score === "number" ? `${app.round3Score}/100` : null,
-      isCurrent: currentRound === 3,
-    },
-  ];
-
-  return { currentRound, currentRoundLabel, currentStatus, rounds };
-}
-
-export const ROUND_STATUS_META: Record<
-  RoundOutcomeStatus,
-  { label: string; badgeCls: string; dotCls: string }
-> = {
-  PENDING: {
-    label: "Pending",
-    badgeCls: "bg-slate-100 text-slate-700 border-slate-200",
-    dotCls: "bg-slate-400",
-  },
-  SHORTLISTED: {
-    label: "Shortlisted",
-    badgeCls: "bg-emerald-50 text-emerald-700 border-emerald-200",
-    dotCls: "bg-emerald-500",
-  },
-  ON_HOLD: {
-    label: "On Hold",
-    badgeCls: "bg-amber-50 text-amber-800 border-amber-200",
-    dotCls: "bg-amber-500",
-  },
-  REJECTED: {
-    label: "Rejected",
-    badgeCls: "bg-rose-50 text-rose-700 border-rose-200",
-    dotCls: "bg-rose-500",
-  },
+const TITLES: Record<1 | 2 | 3, { title: string; subtitle: string; short: "R1" | "R2" | "R3" }> = {
+  1: { title: "First Round", subtitle: "AI assessment", short: "R1" },
+  2: { title: "Second Round", subtitle: "Live task", short: "R2" },
+  3: { title: "Final Round", subtitle: "Final interview", short: "R3" },
 };
 
-export function RoundStatusBadge({
-  status,
-  prefix,
-  compact = false,
-}: {
-  status: RoundOutcomeStatus;
-  prefix?: string;
-  compact?: boolean;
-}) {
+const scoreText = (round: 1 | 2 | 3, score: number | null) =>
+  typeof score === "number" ? (round === 3 ? `${score}/100` : `${Math.round(score)}%`) : null;
+
+/** Server round statuses → the shape the admin UI renders. */
+export function computeCandidateRoundStatuses(app: RoundSourceApp): CandidateRoundsOverview {
+  const src = app.roundStatuses;
+  const rounds = ([1, 2, 3] as const).map((n): RoundSummary => {
+    const r = src?.rounds.find((x) => x.round === n);
+    return {
+      round: n,
+      shortLabel: TITLES[n].short,
+      title: TITLES[n].title,
+      subtitle: TITLES[n].subtitle,
+      status: r?.status ?? "PENDING",
+      score: scoreText(n, r?.score ?? null),
+      isCurrent: src ? src.currentRound === n : n === 1,
+      started: r?.started ?? false,
+      scheduledStart: r?.scheduledStart ?? null,
+      decidedAt: r?.decidedAt ?? null,
+    };
+  }) as [RoundSummary, RoundSummary, RoundSummary];
+  const currentRound = src?.currentRound ?? 1;
+  return {
+    currentRound,
+    currentRoundLabel: TITLES[currentRound].title,
+    currentStatus: src?.currentStatus ?? "PENDING",
+    completed: src?.completed ?? false,
+    closed: src?.closed ?? false,
+    rounds,
+  };
+}
+
+export const ROUND_STATUS_META: Record<RoundOutcomeStatus, { label: string; badgeCls: string; dotCls: string }> = {
+  PENDING: { label: "Pending", badgeCls: "bg-slate-100 text-slate-700 border-slate-200", dotCls: "bg-slate-400" },
+  SELECTED: { label: "Selected", badgeCls: "bg-emerald-50 text-emerald-700 border-emerald-200", dotCls: "bg-emerald-500" },
+  ON_HOLD: { label: "On Hold", badgeCls: "bg-amber-50 text-amber-800 border-amber-200", dotCls: "bg-amber-500" },
+  REJECTED: { label: "Rejected", badgeCls: "bg-rose-50 text-rose-700 border-rose-200", dotCls: "bg-rose-500" },
+};
+
+export const ROUND_STATUS_OPTIONS: RoundOutcomeStatus[] = ["PENDING", "SELECTED", "ON_HOLD", "REJECTED"];
+
+export function RoundStatusBadge({ status, prefix, compact = false }: { status: RoundOutcomeStatus; prefix?: string; compact?: boolean }) {
   const meta = ROUND_STATUS_META[status];
   return (
     <span
@@ -221,21 +93,24 @@ export function RoundStatusBadge({
   );
 }
 
-/** Compact table cell showing which round the candidate is currently in + R1/R2/R3 statuses. */
+const fmt = (iso: string | null) =>
+  iso ? new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : null;
+
+/** Compact table cell: which round the candidate is in now, plus R1/R2/R3 statuses. */
 export function CandidateRoundsCell({ overview }: { overview: CandidateRoundsOverview }) {
   return (
     <div className="space-y-1.5 min-w-[230px]">
       <div className="flex items-center gap-1.5">
         <span className="inline-flex items-center gap-1 rounded-md bg-brand/10 px-2 py-0.5 text-[10px] font-bold text-brand">
-          Current: {overview.currentRoundLabel}
+          {overview.completed ? "All rounds cleared" : `In ${overview.currentRoundLabel}`}
         </span>
       </div>
       <div className="flex flex-wrap items-center gap-1">
         {overview.rounds.map((r) => (
           <span
             key={r.round}
-            title={`${r.title} (${r.subtitle}): ${ROUND_STATUS_META[r.status].label}`}
-            className={r.isCurrent ? "ring-1 ring-brand/40 rounded-full" : undefined}
+            title={`${r.title} (${r.subtitle}): ${ROUND_STATUS_META[r.status].label}${r.started ? "" : " · not started"}`}
+            className={r.isCurrent ? "ring-1 ring-brand/40 rounded-full" : r.started ? undefined : "opacity-60"}
           >
             <RoundStatusBadge status={r.status} prefix={r.shortLabel} compact />
           </span>
@@ -245,7 +120,7 @@ export function CandidateRoundsCell({ overview }: { overview: CandidateRoundsOve
   );
 }
 
-/** Detailed 3-round assessment card in the Candidate Profile view with inline status controls. */
+/** Detailed 3-round card in the candidate profile with per-round status controls. */
 export function CandidateRoundStatusesCard({
   overview,
   savingRound,
@@ -259,97 +134,94 @@ export function CandidateRoundStatusesCard({
     <div className="rounded-2xl border border-line bg-white p-5 shadow-xs space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h3 className="text-sm font-bold text-ink">Round-wise Assessment Status</h3>
+          <h3 className="text-sm font-bold text-ink">Round-wise assessment status</h3>
           <p className="text-xs text-ink-muted">
-            Currently in{" "}
-            <span className="font-semibold text-brand">{overview.currentRoundLabel}</span>{" "}
-            ({ROUND_STATUS_META[overview.currentStatus].label})
+            {overview.completed ? (
+              <>Selected in all three rounds.</>
+            ) : (
+              <>
+                Currently in <span className="font-semibold text-brand">{overview.currentRoundLabel}</span> (
+                {ROUND_STATUS_META[overview.currentStatus].label})
+              </>
+            )}
+            {overview.closed && <span className="ml-1 font-semibold text-rose-700">· Application closed</span>}
           </p>
         </div>
-        <RoundStatusBadge
-          status={overview.currentStatus}
-          prefix={`Current (${overview.currentRoundLabel})`}
-        />
+        <RoundStatusBadge status={overview.currentStatus} prefix={overview.currentRoundLabel} />
       </div>
 
       <div className="grid gap-3 md:grid-cols-3">
         {overview.rounds.map((r) => {
-          const StatusIcon =
-            r.status === "SHORTLISTED"
-              ? Check
+          const StatusIcon = r.status === "SELECTED" ? Check : r.status === "ON_HOLD" ? Alert : r.status === "REJECTED" ? X : Clock;
+          const iconCls =
+            r.status === "SELECTED"
+              ? "text-emerald-600"
               : r.status === "ON_HOLD"
-                ? Alert
+                ? "text-amber-600"
                 : r.status === "REJECTED"
-                  ? X
-                  : Clock;
+                  ? "text-rose-600"
+                  : "text-slate-400";
           return (
             <div
               key={r.round}
               className={`rounded-xl border p-4 transition-colors ${
-                r.isCurrent
-                  ? "border-brand bg-brand/[0.03] ring-1 ring-brand/20"
-                  : "border-line bg-canvas/30"
+                r.isCurrent ? "border-brand bg-brand/[0.03] ring-1 ring-brand/20" : "border-line bg-canvas/30"
               }`}
             >
               <div className="flex items-start justify-between gap-2">
                 <div>
                   <div className="flex items-center gap-1.5">
                     <span className="text-xs font-bold text-ink">{r.title}</span>
-                    {r.isCurrent && (
-                      <span className="rounded bg-brand px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-white">
-                        Current
-                      </span>
+                    {r.isCurrent && !overview.completed && (
+                      <span className="rounded bg-brand px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-white">Current</span>
                     )}
                   </div>
                   <p className="text-[11px] text-ink-muted">{r.subtitle}</p>
                 </div>
-                <StatusIcon
-                  size={16}
-                  className={
-                    r.status === "SHORTLISTED"
-                      ? "text-emerald-600"
-                      : r.status === "ON_HOLD"
-                        ? "text-amber-600"
-                        : r.status === "REJECTED"
-                          ? "text-rose-600"
-                          : "text-slate-400"
-                  }
-                />
+                <StatusIcon size={16} className={iconCls} />
               </div>
 
               <div className="mt-3 flex items-center justify-between gap-2">
                 <RoundStatusBadge status={r.status} />
-                {r.score && (
-                  <span className="text-[11px] font-bold text-ink">Score: {r.score}</span>
-                )}
+                {r.score && <span className="text-[11px] font-bold text-ink">Score: {r.score}</span>}
               </div>
+              <p className="mt-2 text-[11px] text-ink-muted">
+                {!r.started
+                  ? "Not started yet"
+                  : r.decidedAt
+                    ? `Decided ${fmt(r.decidedAt)}`
+                    : r.scheduledStart
+                      ? `Booked for ${fmt(r.scheduledStart)}`
+                      : "In progress"}
+              </p>
 
               <div className="mt-3 pt-3 border-t border-line-soft flex items-center justify-between gap-2">
-                <label
-                  htmlFor={`round-status-${r.round}`}
-                  className="text-[11px] font-medium text-ink-muted"
-                >
+                <label htmlFor={`round-status-${r.round}`} className="text-[11px] font-medium text-ink-muted">
                   Update status
                 </label>
                 <select
                   id={`round-status-${r.round}`}
                   value={r.status}
-                  disabled={savingRound === r.round}
-                  onChange={(e) =>
-                    onChangeRoundStatus(r.round, e.target.value as RoundOutcomeStatus)
-                  }
-                  className="rounded-lg border border-line bg-white px-2 py-1 text-[11px] font-semibold text-ink shadow-xs focus:border-brand focus:outline-none cursor-pointer disabled:opacity-60"
+                  disabled={savingRound !== null || !r.started}
+                  title={r.started ? "The candidate is emailed when you change this" : "Available once the candidate reaches this round"}
+                  onChange={(e) => onChangeRoundStatus(r.round, e.target.value as RoundOutcomeStatus)}
+                  className="rounded-lg border border-line bg-white px-2 py-1 text-[11px] font-semibold text-ink shadow-xs focus:border-brand focus:outline-none cursor-pointer disabled:cursor-not-allowed disabled:opacity-60"
                 >
-                  <option value="PENDING">Pending</option>
-                  <option value="SHORTLISTED">Shortlisted</option>
-                  <option value="ON_HOLD">On Hold</option>
-                  <option value="REJECTED">Rejected</option>
+                  {ROUND_STATUS_OPTIONS.map((o) => (
+                    <option key={o} value={o}>
+                      {ROUND_STATUS_META[o].label}
+                    </option>
+                  ))}
                 </select>
               </div>
+              {savingRound === r.round && <p className="mt-1.5 text-[11px] text-brand">Saving and emailing the candidate…</p>}
             </div>
           );
         })}
       </div>
+      <p className="text-[11px] text-ink-muted">
+        Selecting moves the candidate to the next round; Rejected closes the application; On Hold pauses it. The candidate gets an email for every change except Pending.
+      </p>
     </div>
   );
 }

@@ -190,6 +190,31 @@
     "heading": "Joining date update",
     "body": "{{message}}"
   },
+  "round_on_hold": {
+    "subject": "Your {{roundName}} is on hold — {{jobTitle}}",
+    "heading": "Your {{roundName}} is on hold",
+    "body": "Thank you for your patience. The hiring team has put your {{roundName}} for {{jobTitle}} on hold while they review it.\n\nYou don’t need to do anything right now — we’ll email you as soon as there’s a decision. You can always check your status in the candidate portal."
+  },
+  "round_rejected": {
+    "subject": "Your {{roundName}} result — {{jobTitle}}",
+    "heading": "Thank you for completing the {{roundName}}",
+    "body": "Thank you for the time you put into the {{roundName}} for {{jobTitle}}. After careful review, the team has decided not to move forward with your application at this stage.\n\nWe appreciate your interest and wish you every success."
+  },
+  "round_selected": {
+    "subject": "You cleared the {{roundName}} — {{jobTitle}}",
+    "heading": "Congratulations! You cleared the {{roundName}}",
+    "body": "Great news — you have been selected in the {{roundName}} for {{jobTitle}}.\n\n{{nextStep}}"
+  },
+  "staff_add_slots": {
+    "subject": "Add {{roundTitle}} slots — a candidate is waiting",
+    "heading": "No free slots for {{roundTitle}}",
+    "body": "A candidate for {{jobTitle}} needs to book the {{roundTitle}}, but no recruiter has free times for it. Open the admin panel → Interview Slots and add your available times so the candidate can book."
+  },
+  "staff_slot_booked": {
+    "subject": "{{candidateName}} booked your {{roundTitle}} slot",
+    "heading": "A candidate booked your slot",
+    "body": "{{candidateName}} booked the {{roundTitle}} for {{jobTitle}} with you on {{startsAt}}."
+  },
   "staff_invited": {
     "subject": "You’ve been added to {{tenant}} on Talentra AI",
     "heading": "You’ve been added to the hiring team",

@@ -123,6 +123,17 @@ export function ProfilePage() {
     me.data?.displayName ||
     me.data?.email;
 
+  // New accounts register with just a name; ask for the rest here.
+  const p = profile.data?.profile;
+  const missing = [
+    !p?.phone && "mobile number",
+    !p?.city && "city",
+    !p?.dateOfBirth && "date of birth",
+    !p?.gender && "gender",
+    !(p?.education && p.education.length > 0) && "education",
+  ].filter(Boolean) as string[];
+  const welcome = new URLSearchParams(loc.search).get("welcome") === "1";
+
   const onSubmit = async (data: ProfileInput) => {
     try {
       await save.mutateAsync({
@@ -167,6 +178,18 @@ export function ProfilePage() {
           </p>
         </div>
       </div>
+
+      {missing.length > 0 && (
+        <div role="status" className="card flex items-start gap-3 border-brand/30 bg-brand/5 p-5">
+          <User size={20} className="mt-0.5 shrink-0 text-brand" />
+          <div>
+            <p className="font-semibold text-ink">{welcome ? "Welcome! Your account is ready." : "Complete your profile"}</p>
+            <p className="mt-0.5 text-sm text-ink-muted">
+              Add your {missing.join(", ")} below and save. Recruiters see these details when you apply.
+            </p>
+          </div>
+        </div>
+      )}
 
       <div className="flex flex-wrap items-start gap-6">
         {/* Left Column: Personal details -> Educational details -> Latest uploaded resume */}

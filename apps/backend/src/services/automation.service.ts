@@ -716,16 +716,21 @@ export async function onRound1SubmittedAuto(attemptId: string) {
     const holdReason = `Round 1 technical assessment score (${attempt.autoScore}%) was below the ${threshold}% threshold.`;
     await prisma.application.update({
       where: { id: app.id },
-      data: { stage: "IN_REVIEW", holdReason },
+      data: { stage: "ON_HOLD", holdReason },
+    });
+    // Below the bar: Round 1 goes on hold for the hiring team to review (they select or reject it).
+    await prisma.assessmentInvite.update({
+      where: { id: attempt.invite.id },
+      data: { hrReviewStatus: "ON_HOLD", hrReviewedBy: "automation", hrReviewedAt: new Date() },
     });
     await internalEvent(app.id, "on_hold", { reason: holdReason, score: attempt.autoScore }, app.userId);
     void sendTrackedTemplate({
       tenantId: app.tenantId,
       applicationId: app.id,
       to: app.user.email,
-      template: "screening_on_hold",
+      template: "round_on_hold",
       tenant: app.tenant,
-      vars: { jobTitle: app.job.title, reason: holdReason },
+      vars: { jobTitle: app.job.title, roundName: "First Round" },
       path: `/applications/${app.id}`,
       dedupKey: `r1-hold-${app.id}-${attempt.id}`,
     }).catch((err) => logger.warn({ err, applicationId: app.id }, "Round 1 hold email failed"));
@@ -733,6 +738,10 @@ export async function onRound1SubmittedAuto(attemptId: string) {
   }
 
   // Passed Round 1 -> Round 2 live task (generated and emailed automatically).
+  await prisma.assessmentInvite.update({
+    where: { id: attempt.invite.id },
+    data: { hrReviewStatus: "APPROVED", hrReviewedBy: "automation", hrReviewedAt: new Date() },
+  });
   await internalEvent(app.id, "round1_passed", { score: attempt.autoScore }, app.userId);
   await inviteRound2LiveTask(app.id);
 }

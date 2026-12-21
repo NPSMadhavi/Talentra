@@ -55,7 +55,6 @@ import { JobDescriptionEditor } from "./JobDescriptionEditor";
 import { BrutallyScoreModule, buildRoleScreeningQuestions, getScreeningCutoffThreshold, getScreeningDeadlineDays, getStandardGlobalScreeningQuestions } from "./BrutallyScoreModule";
 import { AssessmentRoundsStudio, getSavedAssessmentRounds } from "./AssessmentRoundsStudio";
 import { AdminCommandHeader, CountUp } from "./AdminPreviewWidgets";
-import { InterviewSlotsModule } from "./InterviewSlotsModule";
 import { InterviewsModule } from "./InterviewsModule";
 import { OffersPipelineModule } from "./OffersPipelineModule";
 import { OnboardingModule } from "./OnboardingModule";
@@ -75,6 +74,9 @@ import {
   type SentEmailRecord,
 } from "@/lib/emailService";
 import { AdminLoginPage } from "./AdminLoginPage";
+import { CandidateEditPanel } from "./CandidateEditPanel";
+import { RoundSlotsModule } from "./RoundSlotsModule";
+import type { ProfileDto, RoundsOverviewDto } from "@verity/shared";
 
 interface JobItem {
   id: string;
@@ -196,6 +198,7 @@ interface AdminApplicationRecord {
   };
   job: { id: string; title: string; department: string | null };
   scores: Array<{ total: number }>;
+  roundStatuses?: RoundsOverviewDto | null;
 }
 
 interface AdminStaffRecord {
@@ -309,18 +312,6 @@ function mapAdminApplication(application: AdminApplicationRecord): ApplicationIt
         ? 2
         : undefined;
 
-  const roundStatusOverrides: Partial<Record<1 | 2 | 3, RoundOutcomeStatus>> = {};
-  for (const ev of application.events ?? []) {
-    if (ev.type === "round_status_updated" && ev.data && typeof ev.data === "object") {
-      const r = (ev.data as { round?: unknown }).round;
-      const st = (ev.data as { status?: unknown }).status;
-      if ((r === 1 || r === 2 || r === 3) && !roundStatusOverrides[r]) {
-        if (st === "PENDING" || st === "SHORTLISTED" || st === "ON_HOLD" || st === "REJECTED") {
-          roundStatusOverrides[r] = st;
-        }
-      }
-    }
-  }
   const techProj = application.technicalProject;
   const r2Score =
     typeof techProj?.aiReport?.overallScore === "number" ? techProj.aiReport.overallScore : null;
@@ -365,7 +356,7 @@ function mapAdminApplication(application: AdminApplicationRecord): ApplicationIt
     round3HrDecision: r3Round?.hrDecision ?? null,
     round3HrRecommendation: r3Round?.hrRecommendation ?? null,
     round3Score: typeof r3Round?.hrScore === "number" ? r3Round.hrScore : null,
-    roundStatusOverrides,
+    roundStatuses: application.roundStatuses ?? null,
     round1QuestionReviews:
       Array.isArray(latestInvite?.attempt?.round1Report?.questionReviews) &&
       latestInvite.attempt.round1Report.questionReviews.length > 0
@@ -495,6 +486,7 @@ interface ApplicationItem {
   round1SlotsSent?: boolean;
   round1Slots?: Array<{ id: string; label: string; isoStart: string }>;
   round1BookedSlot?: { id: string; label: string; isoStart: string };
+  roundStatuses?: RoundsOverviewDto | null;
 }
 
 interface AssessmentSessionItem {
@@ -1701,9 +1693,6 @@ export function AdminDashboard() {
   const [candScore, setCandScore] = useState(85);
 
   const [editingCandidate, setEditingCandidate] = useState<ApplicationItem | null>(null);
-  const [editCandName, setEditCandName] = useState("");
-  const [editCandPhone, setEditCandPhone] = useState("");
-  const [editCandCity, setEditCandCity] = useState("");
 
   // Job CRUD States
   const [editingJob, setEditingJob] = useState<JobItem | null>(null);
@@ -2311,36 +2300,74 @@ export function AdminDashboard() {
     return true;
   });
 
-  const handleUpdateRoundStatus = async (app: ApplicationItem, round: 1 | 2 | 3, status: RoundOutcomeStatus) => {
+  const ROUND_NAME: Record<1 | 2 | 3, string> = { 1: "First Round", 2: "Second Round", 3: "Final Round" };
+  const ROUND_STATUS_LABEL: Record<RoundOutcomeStatus, string> = {
+    PENDING: "Pending",
+    SELECTED: "Selected",
+    ON_HOLD: "On Hold",
+    REJECTED: "Rejected",
+  };
+
+  const saveRoundStatus = async (app: ApplicationItem, round: 1 | 2 | 3, status: RoundOutcomeStatus) => {
     setSavingRoundStatus(round);
     try {
-      await api(tp(tenantSlug, `/admin/applications/${encodeURIComponent(app.id)}/round-status`), {
+      const res = await api<{
+        changed: boolean;
+        emailed: string | null;
+        stage: string;
+        holdReason: string | null;
+        rounds: RoundsOverviewDto;
+        warning?: string | null;
+        offerError?: string | null;
+      }>(tp(tenantSlug, `/admin/applications/${encodeURIComponent(app.id)}/round-status`), {
         method: "PATCH",
         json: { round, status },
       });
-      const patchApp = (item: ApplicationItem): ApplicationItem => {
-        const nextOverrides = {
-          ...((item as unknown as RoundSourceApp).roundStatusOverrides ?? {}),
-          [round]: status,
-        };
-        const nextStage =
-          status === "REJECTED"
-            ? "REJECTED"
-            : status === "ON_HOLD"
-              ? "ON_HOLD"
-              : item.stage;
-        return { ...item, stage: nextStage, roundStatusOverrides: nextOverrides } as ApplicationItem;
-      };
+      const patchApp = (item: ApplicationItem): ApplicationItem => ({
+        ...item,
+        stage: res.stage,
+        holdReason: res.holdReason ?? undefined,
+        roundStatuses: res.rounds,
+      });
       setApplications((prev) => prev.map((a) => (a.id === app.id ? patchApp(a) : a)));
       setActiveReviewApp((prev) => (prev && prev.id === app.id ? patchApp(prev) : prev));
-      const rName = round === 1 ? "First Round" : round === 2 ? "Second Round" : "Final Round";
-      const sName = status === "SHORTLISTED" ? "Shortlisted" : status === "ON_HOLD" ? "On Hold" : status === "REJECTED" ? "Rejected" : "Pending";
-      showFeedback(`${rName} status updated to ${sName}`);
+      if (!res.changed) {
+        showFeedback(`${ROUND_NAME[round]} is already ${ROUND_STATUS_LABEL[status]}.`);
+      } else {
+        const mailNote = res.emailed ? " The candidate has been emailed." : "";
+        showFeedback(`${ROUND_NAME[round]} set to ${ROUND_STATUS_LABEL[status]}.${mailNote}`);
+      }
+      if (res.warning) showFeedback(res.warning, "error");
+      if (res.offerError) showFeedback(`Offer letter could not be generated: ${res.offerError}`, "error");
+      void reloadDatabaseData(true);
     } catch (error) {
-      showFeedback(adminErrorMessage(error, "Could not update round status."), "error");
+      const msg = error instanceof ApiError && error.serverMessage ? error.serverMessage : adminErrorMessage(error, "Could not update round status.");
+      showFeedback(msg, "error");
     } finally {
       setSavingRoundStatus(null);
     }
+  };
+
+  const handleUpdateRoundStatus = (app: ApplicationItem, round: 1 | 2 | 3, status: RoundOutcomeStatus) => {
+    const who = app.candidateName || app.email;
+    const effect =
+      status === "SELECTED"
+        ? round === 3
+          ? "The candidate is marked selected in the Final Round and moves on to the offer stage."
+          : `The candidate moves on to the ${ROUND_NAME[(round + 1) as 2 | 3]}.`
+        : status === "REJECTED"
+          ? "The application will be closed and any upcoming rounds cancelled."
+          : status === "ON_HOLD"
+            ? "The application will be paused until you decide."
+            : "The round goes back to pending review.";
+    setConfirmDialog({
+      open: true,
+      title: `Set ${ROUND_NAME[round]} to ${ROUND_STATUS_LABEL[status]}?`,
+      message: `${who}: ${effect}${status === "PENDING" ? "" : " An email about this decision is sent to the candidate automatically."}`,
+      actionType: status === "REJECTED" ? "delete" : "update",
+      confirmLabel: `Yes, set ${ROUND_STATUS_LABEL[status]}`,
+      onConfirm: () => void saveRoundStatus(app, round, status),
+    });
   };
 
   const handleStageAdvance = async (targetStage: string, specificApp?: ApplicationItem) => {
@@ -2700,52 +2727,24 @@ export function AdminDashboard() {
     });
   };
 
-  const handleOpenEditCandidate = (app: ApplicationItem) => {
-    setEditingCandidate(app);
-    setEditCandName(app.candidateName || "");
-    setEditCandPhone(app.phone || "");
-    setEditCandCity(app.city || "");
-  };
+  const handleOpenEditCandidate = (app: ApplicationItem) => setEditingCandidate(app);
 
-  const handleSaveEditCandidate = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!editingCandidate || !editCandName.trim()) return;
-
-    setConfirmDialog({
-      open: true,
-      title: "Confirm Update Candidate",
-      message: `Are you sure you want to save updates to candidate "${editCandName.trim()}"?`,
-      actionType: "update",
-      confirmLabel: "Yes, Save Changes",
-      onConfirm: async () => {
-        try {
-          await api(tp(tenantSlug, `/admin/applications/${encodeURIComponent(editingCandidate.id)}/candidate`), {
-            method: "PUT",
-            json: {
-              name: editCandName.trim(),
-              phone: editCandPhone.trim() || undefined,
-              city: editCandCity.trim() || undefined,
-            },
-          });
-          const updated = applications.map((application) => application.id === editingCandidate.id
-            ? {
-              ...application,
-              candidateName: editCandName.trim(),
-              phone: editCandPhone.trim() || undefined,
-              city: editCandCity.trim() || undefined,
-            }
-            : application);
-          setApplications(updated);
-          if (activeReviewApp?.id === editingCandidate.id) {
-            setActiveReviewApp(updated.find((application) => application.id === editingCandidate.id) || null);
-          }
-          setEditingCandidate(null);
-          showFeedback(`Candidate "${editCandName.trim()}" updated in the database.`);
-        } catch (error) {
-          showFeedback(adminErrorMessage(error, "Unable to update this candidate. Please retry."), "error");
+  const handleCandidateSaved = (appId: string, profile: ProfileDto) => {
+    const name = [profile.firstName, profile.lastName].filter(Boolean).join(" ").trim();
+    const patch = (item: ApplicationItem): ApplicationItem =>
+      item.id === appId
+        ? {
+          ...item,
+          candidateName: name || item.candidateName,
+          phone: profile.phone || undefined,
+          city: profile.city || undefined,
+          experience: profile.experience || undefined,
         }
-      },
-    });
+        : item;
+    setApplications((prev) => prev.map(patch));
+    setActiveReviewApp((prev) => (prev ? patch(prev) : prev));
+    setEditingCandidate(null);
+    showFeedback(`Candidate "${name}" updated.`);
   };
 
   const requestDeleteCandidate = (app: ApplicationItem) => {
@@ -4051,7 +4050,12 @@ export function AdminDashboard() {
                                   </div>
                                 </div>
                               </div>
-                              <StagePill stage={activeReviewApp.stage} />
+                              <div className="flex items-center gap-2">
+                                <StagePill stage={activeReviewApp.stage} />
+                                <Button size="sm" variant="ghost" onClick={() => handleOpenEditCandidate(activeReviewApp)}>
+                                  <Pencil size={13} /> Edit candidate
+                                </Button>
+                              </div>
                             </div>
 
                             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-line-soft px-5 py-3 text-xs">
@@ -4928,7 +4932,7 @@ export function AdminDashboard() {
                             >
                               <option value="ALL">All round statuses</option>
                               <option value="PENDING">Pending</option>
-                              <option value="SHORTLISTED">Shortlisted</option>
+                              <option value="SELECTED">Selected</option>
                               <option value="ON_HOLD">On Hold</option>
                               <option value="REJECTED">Rejected</option>
                             </select>
@@ -5056,6 +5060,15 @@ export function AdminDashboard() {
                                             className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-line bg-white text-ink hover:border-brand hover:text-brand transition-colors cursor-pointer"
                                           >
                                             <Eye size={15} />
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => handleOpenEditCandidate(app)}
+                                            aria-label={`Edit ${app.candidateName || app.email}`}
+                                            title="Edit candidate"
+                                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-line bg-white text-ink hover:border-brand hover:text-brand transition-colors cursor-pointer"
+                                          >
+                                            <Pencil size={14} />
                                           </button>
                                           <button
                                             type="button"
@@ -5438,12 +5451,7 @@ export function AdminDashboard() {
                     {/* TAB: INTERVIEW SLOTS MODULE */}
                     {(activeTab === "interviewSlots" || visitedTabs.has("interviewSlots")) && (
                       <div className={activeTab === "interviewSlots" ? "block" : "hidden"}>
-                        <InterviewSlotsModule
-                          jobs={jobs}
-                          applications={applications}
-                          tenant={tenant}
-                          currentAdmin={loggedInAdmin}
-                        />
+                        <RoundSlotsModule tenantSlug={tenantSlug} />
                       </div>
                     )}
 
@@ -6220,64 +6228,18 @@ export function AdminDashboard() {
             <AdminSubPage
               open={Boolean(editingCandidate)}
               onClose={() => setEditingCandidate(null)}
-              title="Edit Candidate Application"
+              title="Edit candidate"
               subtitle={editingCandidate ? `Editing ${editingCandidate.candidateName || editingCandidate.email}` : ""}
             >
               {editingCandidate && (
-                <form onSubmit={handleSaveEditCandidate} className="space-y-4">
-                  <div className="grid grid-cols-2 gap-3">
-                    <Field label="Candidate Name">
-                      <Input
-                        value={editCandName}
-                        onChange={(e) => setEditCandName(e.target.value)}
-                        required
-                      />
-                    </Field>
-                    <Field label="Email Address">
-                      <Input type="email" value={editingCandidate.email} readOnly />
-                    </Field>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-3">
-                    <Field label="Phone Number">
-                      <Input
-                        value={editCandPhone}
-                        onChange={(e) => setEditCandPhone(e.target.value)}
-                      />
-                    </Field>
-                    <Field label="City">
-                      <Input
-                        value={editCandCity}
-                        onChange={(e) => setEditCandCity(e.target.value)}
-                      />
-                    </Field>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-3">
-                    <Field label="Applied Job Title">
-                      <Input value={editingCandidate.jobTitle} readOnly />
-                    </Field>
-                    <Field label="Current Pipeline Stage">
-                      <Input value={editingCandidate.stage} readOnly />
-                    </Field>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-3">
-                    <Field label="Total Experience">
-                      <Input value={editingCandidate.experience || "Not provided"} readOnly />
-                    </Field>
-                    <Field label="Match Score (0-100)">
-                      <Input value={editingCandidate.score} readOnly />
-                    </Field>
-                  </div>
-
-                  <div className="flex justify-end gap-2 border-t border-line pt-3">
-                    <Button variant="ghost" type="button" onClick={() => setEditingCandidate(null)}>
-                      Cancel
-                    </Button>
-                    <Button type="submit">Save</Button>
-                  </div>
-                </form>
+                <CandidateEditPanel
+                  key={editingCandidate.id}
+                  tenantSlug={tenantSlug}
+                  applicationId={editingCandidate.id}
+                  jobTitle={editingCandidate.jobTitle}
+                  onCancel={() => setEditingCandidate(null)}
+                  onSaved={(profile) => handleCandidateSaved(editingCandidate.id, profile)}
+                />
               )}
             </AdminSubPage>
 

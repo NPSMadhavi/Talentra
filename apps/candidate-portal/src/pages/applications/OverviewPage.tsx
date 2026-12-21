@@ -18,6 +18,8 @@ import { ErrorState, InlineError, PageLoader } from "@/components/ui/feedback";
 import { Calendar, Check, Clock, File, Pin, Shield, User, Video } from "@/components/ui/icons";
 import { useFormat } from "@/lib/format";
 import { v19AnimateContainer } from "@/lib/v19Motion";
+import { ApiError } from "@/lib/api";
+import { RoundProgressCard } from "./RoundProgressCard";
 
 const STAGE_STEPS = [
   { key: "applied", label: "Applied", sub: "" },
@@ -147,12 +149,21 @@ export function OverviewPage() {
         dayName: string;
         dayNum: string;
         monthName: string;
-        slots: Array<{ id: string; startsAt: string; endsAt: string; startLabel: string; endLabel: string }>;
+        slots: Array<{
+          id: string;
+          startsAt: string;
+          endsAt: string;
+          startLabel: string;
+          endLabel: string;
+          available: boolean;
+          reason: "FULL" | "CLASH" | null;
+          seatsLeft: number | null;
+        }>;
       }
     >();
     for (const sl of rawSlots) {
       const d = new Date(sl.startsAt);
-      const key = d.toISOString().slice(0, 10);
+      const key = d.toLocaleDateString("en-CA");
       if (!byDay.has(key)) {
         byDay.set(key, {
           dayName: d.toLocaleDateString("en-GB", { weekday: "short" }),
@@ -168,9 +179,12 @@ export function OverviewPage() {
         endsAt: sl.endsAt,
         startLabel: d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }).toLowerCase(),
         endLabel: end.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }).toLowerCase(),
+        available: sl.available !== false,
+        reason: sl.unavailableReason ?? null,
+        seatsLeft: typeof sl.seatsLeft === "number" ? sl.seatsLeft : null,
       });
     }
-    return Array.from(byDay.values()).slice(0, 4);
+    return Array.from(byDay.values()).slice(0, 10);
   }, [interviewQuery.data?.slots]);
 
   if (q.isPending && !o) return <PageLoader />;
@@ -461,9 +475,15 @@ export function OverviewPage() {
         endsAt: selectedSlotObj.endsAt,
       });
       setChangingSlot(false);
-      showToast("Slot booked.");
-    } catch {
-      showToast("Could not confirm slot. Please try again.");
+      showToast("Slot booked. We've emailed you the details.");
+    } catch (err) {
+      setSelectedSlotId(null);
+      void interviewQuery.refetch();
+      showToast(
+        err instanceof ApiError && err.serverMessage
+          ? err.serverMessage
+          : "Could not confirm that time. Please pick another one.",
+      );
     }
   };
 
@@ -701,7 +721,11 @@ export function OverviewPage() {
                           <small>{d.dayName}</small>
                           <strong>{d.dayNum}</strong>
                           <small>{d.monthName}</small>
-                          <em>{d.slots.length} times</em>
+                          <em>
+                            {d.slots.filter((x) => x.available).length > 0
+                              ? `${d.slots.filter((x) => x.available).length} open`
+                              : "Fully booked"}
+                          </em>
                         </button>
                       ))}
                     </div>
@@ -716,15 +740,34 @@ export function OverviewPage() {
                           <button
                             key={sl.id}
                             type="button"
-                            className="v19-time"
+                            className={`v19-time ${sl.available ? "" : "off"}`}
                             aria-pressed={selectedSlotId === sl.id}
-                            onClick={() => setSelectedSlotId(sl.id)}
+                            disabled={!sl.available}
+                            title={
+                              sl.reason === "CLASH"
+                                ? "Unavailable: you have another round booked at this time"
+                                : sl.reason === "FULL"
+                                  ? "Unavailable: this time is fully booked"
+                                  : undefined
+                            }
+                            onClick={() => sl.available && setSelectedSlotId(sl.id)}
                           >
                             {sl.startLabel}
-                            <small>to {sl.endLabel}</small>
+                            <small>
+                              {sl.available
+                                ? sl.seatsLeft !== null && sl.seatsLeft <= 2
+                                  ? `to ${sl.endLabel} · ${sl.seatsLeft} left`
+                                  : `to ${sl.endLabel}`
+                                : sl.reason === "CLASH"
+                                  ? "Unavailable · clashes with your other round"
+                                  : "Unavailable · fully booked"}
+                            </small>
                           </button>
                         ))}
                       </div>
+                      <p className="mt-2 text-[12px] text-[#5d6985]">
+                        Times are first come, first served. Greyed-out times are already taken or clash with another round you booked.
+                      </p>
                     </div>
                   )}
                 </div>
@@ -969,6 +1012,8 @@ export function OverviewPage() {
           )}
         </div>
       </section>
+
+      {o.rounds && <RoundProgressCard overview={o.rounds} />}
 
       {canWithdraw && (
         <section className="px-1">

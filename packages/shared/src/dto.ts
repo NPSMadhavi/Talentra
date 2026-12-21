@@ -160,6 +160,8 @@ export interface ApplicationOverview {
     onboarding: SectionAvailability;
   };
   badges: { assessment: number; interviews: number; offer: number; onboarding: number };
+  /** Round-wise status for the candidate (scores omitted). */
+  rounds: RoundsOverviewDto;
 }
 
 export interface AssessmentInviteDto {
@@ -199,7 +201,8 @@ export interface InterviewRoundDto {
   scheduledStart: string | null;
   scheduledEnd: string | null;
   panelists: { name: string; title: string | null }[];
-  slots: { id: string; startsAt: string; endsAt: string }[];
+  /** Times on offer. Unavailable ones are listed too (greyed out): FULL = every recruiter booked, CLASH = you have another round then. */
+  slots: { id: string; startsAt: string; endsAt: string; available?: boolean; unavailableReason?: "FULL" | "CLASH" | null; seatsLeft?: number }[];
   joinOpensAt: string | null;
   joinClosesAt: string | null;
 }
@@ -377,4 +380,31 @@ export interface RiskScoreTelemetry {
   riskLevel: "LOW" | "MEDIUM" | "HIGH";
   activeIncidents: string[];
   topContributingFactors: string[];
+}
+
+/** Round-wise status: First Round (AI assessment), Second Round (live task), Final Round (interview). */
+export type RoundOutcomeKey = "PENDING" | "SELECTED" | "ON_HOLD" | "REJECTED";
+
+export interface RoundStatusDto {
+  round: 1 | 2 | 3;
+  name: string;
+  kind: string;
+  status: RoundOutcomeKey;
+  /** The candidate has reached this round (invited / booked / taken). */
+  started: boolean;
+  isCurrent: boolean;
+  scheduledStart: string | null;
+  decidedAt: string | null;
+  /** Staff only; null in the candidate portal. */
+  score: number | null;
+}
+
+export interface RoundsOverviewDto {
+  currentRound: 1 | 2 | 3;
+  currentStatus: RoundOutcomeKey;
+  /** Selected in the final round. */
+  completed: boolean;
+  /** Application closed (rejected / not selected / withdrawn). */
+  closed: boolean;
+  rounds: RoundStatusDto[];
 }

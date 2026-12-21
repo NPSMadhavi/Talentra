@@ -1,4 +1,7 @@
 import { prisma, type Tenant } from "@verity/db";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import nodemailer from "nodemailer";
 import { env } from "../config/env.js";
 import en from "../locales/email/en.json" with { type: "json" };
@@ -21,6 +24,26 @@ const transport = nodemailer.createTransport({
   auth: env.SMTP_USER ? { user: env.SMTP_USER, pass: env.SMTP_PASSWORD } : undefined,
 });
 
+/** Platform emails (sign-in codes, or no company) always carry Talentra branding. */
+const PLATFORM_TEMPLATES = new Set<string>(["login_code"]);
+const LOGO_CID = "talentra-logo@talentra";
+let logoCache: Buffer | null | undefined;
+/** The Talentra logo PNG shipped with the portal, embedded inline (CID) so it shows without a public URL. */
+function talentraLogo(): Buffer | null {
+  if (logoCache !== undefined) return logoCache;
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const candidates = [
+    path.resolve(here, "../../../candidate-portal/public/talentra-logo.png"),
+    path.resolve(process.cwd(), "../candidate-portal/public/talentra-logo.png"),
+    path.resolve(process.cwd(), "apps/candidate-portal/public/talentra-logo.png"),
+    path.resolve(process.cwd(), "public/talentra-logo.png"),
+  ];
+  const found = candidates.find((p) => fs.existsSync(p));
+  logoCache = found ? fs.readFileSync(found) : null;
+  if (!found) logger.warn("talentra-logo.png not found; emails fall back to the text logo");
+  return logoCache;
+}
+
 const escapeHtml = (s: string) =>
   s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
@@ -39,7 +62,7 @@ export interface SendOptions {
   subject?: string;
   heading?: string;
   body?: string;
-  attachments?: { filename: string; content: string | Buffer; contentType: string }[];
+  attachments?: { filename: string; content: string | Buffer; contentType: string; cid?: string }[];
   throwOnError?: boolean;
 }
 
@@ -85,11 +108,13 @@ async function markCandidateLinkSent(
 export async function sendTemplate(opts: SendOptions): Promise<{ sent: boolean; messageId?: string; error?: string }> {
   const cat = catalogs[opts.locale ?? "en"] ?? en;
   const t = cat[opts.template] as { subject: string; heading: string; body: string; highlight?: string } | undefined;
+  const platform = PLATFORM_TEMPLATES.has(opts.template);
   const tenantName =
-    !opts.tenant?.name || /brutally/i.test(opts.tenant.name)
+    platform || !opts.tenant?.name || /brutally/i.test(opts.tenant.name)
       ? "Talentra AI"
       : opts.tenant.name;
   const vars = { ...opts.vars, tenant: tenantName };
+  const logo = tenantName === "Talentra AI" ? talentraLogo() : null;
   const brand = opts.tenant?.brandColor ?? "#0F5C46";
   const subject = opts.subject || (t ? fill(t.subject, vars) : `Notification from ${tenantName}`);
   const heading = opts.heading || (t ? fill(t.heading, vars) : `Notification from ${tenantName}`);
@@ -100,7 +125,10 @@ export async function sendTemplate(opts: SendOptions): Promise<{ sent: boolean; 
   const isWarningTemplate =
     opts.template === "screening_on_hold" ||
     opts.template === "round2_rejected" ||
-    opts.template === "offer_declined";
+    opts.template === "offer_declined" ||
+    opts.template === "round_on_hold" ||
+    opts.template === "round_rejected" ||
+    opts.template === "application_closed";
   const badgeBg = isWarningTemplate ? "#FEF3C7" : "#D6F6F6";
   const badgeColor = isWarningTemplate ? "#B45309" : "#065F46";
   const badgeSymbol = isWarningTemplate ? "!" : "&#10003;";
@@ -121,7 +149,9 @@ export async function sendTemplate(opts: SendOptions): Promise<{ sent: boolean; 
           <!-- Brand Header -->
           <tr>
             <td style="padding:22px 32px 18px;border-bottom:1px solid #EEF2F6">
-              <table role="presentation" cellpadding="0" cellspacing="0">
+              ${logo
+                ? `<img src="cid:${LOGO_CID}" alt="Talentra AI" height="40" style="display:block;height:40px;width:auto;border:0;outline:none">`
+                : `              <table role="presentation" cellpadding="0" cellspacing="0">
                 <tr>
                   <td style="vertical-align:middle;padding-right:10px">
                     <table role="presentation" cellpadding="0" cellspacing="0" style="width:28px;height:24px">
@@ -141,7 +171,7 @@ export async function sendTemplate(opts: SendOptions): Promise<{ sent: boolean; 
                       : escapeHtml(tenantName)}
                   </td>
                 </tr>
-              </table>
+              </table>`}
             </td>
           </tr>
 
@@ -221,7 +251,11 @@ export async function sendTemplate(opts: SendOptions): Promise<{ sent: boolean; 
 
   const fromHeader = (env.EMAIL_FROM || '"Talentra AI" <noreply@talentra.sg>').replace(/Brutallyhired/gi, "Talentra AI");
   try {
-    const info = await transport.sendMail({ from: fromHeader, to: opts.to, subject, html, text, attachments: opts.attachments });
+    const attachments = [
+      ...(opts.attachments ?? []),
+      ...(logo ? [{ filename: "talentra-logo.png", content: logo, contentType: "image/png", cid: LOGO_CID }] : []),
+    ];
+    const info = await transport.sendMail({ from: fromHeader, to: opts.to, subject, html, text, attachments });
     return { sent: true, messageId: info?.messageId };
   } catch (err: any) {
     // Email failures must not break the user's action unless throwOnError is requested.

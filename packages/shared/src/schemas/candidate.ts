@@ -357,20 +357,14 @@ export const profileSchema = z.object({
 });
 export type ProfileInput = z.infer<typeof profileSchema>;
 
-/** Candidate self-registration: account + full profile in one step (no email code). */
-export const candidateRegisterSchema = profileSchema.extend({
+/**
+ * Candidate self-registration: just the account (name, username, email, password; no email code).
+ * Personal details, education and experience are filled in later on the profile page.
+ */
+export const candidateRegisterSchema = profileSchema.pick({ firstName: true, lastName: true }).extend({
   username: usernameSchema,
   email: z.string({ required_error: "Email is required" }).trim().toLowerCase().email("Enter a valid email address").max(254),
   password: candidatePasswordSchema,
-  dateOfBirth: z
-    .string({ required_error: "Date of birth is required" })
-    .trim()
-    .refine((v) => {
-      const age = ageOn(v);
-      return age !== null && age >= 15 && age <= 80;
-    }, "Enter a valid date of birth (you must be at least 15)"),
-  gender: z.enum(GENDERS, { errorMap: () => ({ message: "Choose an option" }) }),
-  education: z.array(educationEntrySchema).min(1, "Add at least one qualification").max(10, "Up to 10 qualifications"),
 });
 export type CandidateRegisterInput = z.infer<typeof candidateRegisterSchema>;
 

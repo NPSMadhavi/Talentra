@@ -1,3 +1,4 @@
+import type { SlotTime } from "../services/slots.service.js";
 import type {
   FileObject,
   InterviewPanelist,
@@ -41,6 +42,8 @@ export function interviewDto(
   round: InterviewRound & { panelists: InterviewPanelist[]; slots: InterviewSlot[] },
   totalRounds: number,
   now = new Date(),
+  /** Recruiter-offered times (rounds 2 and 3); when given they replace the round's own slots. */
+  times?: SlotTime[],
 ): InterviewRoundDto {
   const linkExpired =
     round.status !== "COMPLETED" &&
@@ -63,7 +66,18 @@ export function interviewDto(
     scheduledStart: iso(round.scheduledStart),
     scheduledEnd: iso(round.scheduledEnd),
     panelists: round.panelists.map((p) => ({ name: p.name, title: p.title })),
-    slots: bookable
+    slots: bookable && times
+      ? times
+          .filter((t) => !(round.scheduledStart && t.startsAt.getTime() === round.scheduledStart.getTime()))
+          .map((t) => ({
+            id: t.id,
+            startsAt: t.startsAt.toISOString(),
+            endsAt: t.endsAt.toISOString(),
+            available: t.available,
+            unavailableReason: t.reason ?? null,
+            seatsLeft: t.free,
+          }))
+      : bookable
       ? round.slots
           .filter((s) => !s.bookedAt && s.startsAt > addMs(now, minutes(60)))
           .sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime())

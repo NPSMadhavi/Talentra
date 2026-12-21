@@ -177,6 +177,9 @@ export function SignInPage() {
     <div className="cl-page">
       <section className="cl-panel" aria-label="About this role">
         <div>
+          <span className="cl-brand">
+            <img src={TALENTRA_LOGO_DATA_URI} alt="Talentra AI" />
+          </span>
           <h1>
             Make your next move <em>clearer.</em>
           </h1>
@@ -191,7 +194,13 @@ export function SignInPage() {
         {mode === "register" ? (
           <RegisterForm
             tenantSlug={tenant.slug || undefined}
-            onDone={() => navigate(destination(), { replace: true })}
+            logoSrc={TALENTRA_LOGO_DATA_URI}
+            onDone={() => {
+              // Straight to the job they came for; otherwise to the profile page to add their details.
+              const target = destination();
+              const profilePath = tenant.slug ? `/${tenant.slug}/profile` : "/profile";
+              navigate(target === defaultPath ? `${profilePath}?welcome=1` : target, { replace: true });
+            }}
             onSignIn={() => switchMode("signin")}
           />
         ) : mode === "signin" ? (

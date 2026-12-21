@@ -450,6 +450,24 @@
   background: var(--primary-50);
   box-shadow: 0 0 0 3px var(--primary-100);
 }
+.v19-portal .v19-time.off,
+.v19-portal .v19-time:disabled {
+  cursor: not-allowed;
+  background: #f3f5f8;
+  border-style: dashed;
+  color: #9aa3b5;
+  text-decoration: line-through;
+}
+.v19-portal .v19-time.off small,
+.v19-portal .v19-time:disabled small {
+  text-decoration: none;
+  color: #b4536a;
+}
+.v19-portal .v19-time.off:hover,
+.v19-portal .v19-time:disabled:hover {
+  transform: none;
+  border-color: var(--line-2);
+}
 @media (min-width: 821px) {
   .v19-portal .v19-days {
     grid-template-columns: repeat(4, minmax(0, 1fr));

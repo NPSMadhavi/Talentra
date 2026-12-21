@@ -4,8 +4,10 @@ import { type Request } from "express";
 import { env } from "../config/env.js";
 import { interviewDto } from "../serializers/candidate.serializer.js";
 import { dispatchRound1IfWithinWindow } from "../services/automation.service.js";
+import { sendTemplate } from "../services/email.service.js";
 import { interviewToken } from "../services/livekit.service.js";
 import { emailRecruiters, internalEvent, publishMilestone } from "../services/notification.service.js";
+import { bookRecruiterTime, candidateTimes, parseTimeId, usesRecruiterSlots } from "../services/slots.service.js";
 import { ah, conflict, HttpError, notFound, parse } from "../utils/errors.js";
 import { buildIcs } from "../utils/ics.js";
 import { tenantOf, userOf } from "../utils/request.js";
@@ -38,6 +40,12 @@ async function ownedRound(req: Request, id: string, markOpened = true) {
     round.candidateOpenedAt = openedAt;
   }
   return round;
+}
+
+/** Times on offer for a round the candidate can still book (recruiter-slot rounds only). */
+async function timesFor(round: { id: string; sequence: number; durationMinutes: number; applicationId: string; status: string }) {
+  if (!usesRecruiterSlots(round.sequence) || (round.status !== "AWAITING_BOOKING" && round.status !== "SCHEDULED")) return undefined;
+  return candidateTimes(round);
 }
 
 const total = (applicationId: string) => prisma.interviewRound.count({ where: { applicationId, status: { not: "CANCELLED" } } });
@@ -81,12 +89,13 @@ export const listInterviews = ah(async (req, res) => {
     include: { panelists: true, slots: true },
     orderBy: { sequence: "asc" },
   });
-  res.json({ items: rounds.map((r) => interviewDto(r, rounds.length)) });
+  const items = await Promise.all(rounds.map(async (r) => interviewDto(r, rounds.length, new Date(), await timesFor(r))));
+  res.json({ items });
 });
 
 export const getInterview = ah(async (req, res) => {
   const round = await ownedRound(req, req.params.id!, true);
-  res.json(interviewDto(round, await total(round.applicationId)));
+  res.json(interviewDto(round, await total(round.applicationId), new Date(), await timesFor(round)));
 });
 
 export const bookSlot = ah(async (req, res) => {
@@ -98,20 +107,30 @@ export const bookSlot = ah(async (req, res) => {
   if (rescheduling && round.scheduledStart && round.scheduledStart.getTime() - now.getTime() < CHANGE_CUTOFF) {
     throw conflict("too_late_to_change");
   }
-  const slot = round.slots.find((s) => s.id === slotId);
-  if (!slot || slot.bookedAt || slot.startsAt < addMs(now, minutes(60))) throw conflict("slot_unavailable");
-
-  await prisma.$transaction(async (tx) => {
-    const taken = await tx.interviewSlot.updateMany({ where: { id: slot.id, bookedAt: null }, data: { bookedAt: now } });
-    if (taken.count !== 1) throw conflict("slot_unavailable");
-    if (rescheduling && round.scheduledStart) {
-      await tx.interviewSlot.updateMany({ where: { roundId: round.id, startsAt: round.scheduledStart }, data: { bookedAt: null } });
-    }
-    await tx.interviewRound.update({
-      where: { id: round.id },
-      data: { status: "SCHEDULED", scheduledStart: slot.startsAt, scheduledEnd: addMs(slot.startsAt, minutes(round.durationMinutes)) },
+  let slot: { startsAt: Date; staffUserId?: string };
+  if (usesRecruiterSlots(round.sequence)) {
+    // Recruiter-offered times: first come, first served; never two rounds at once for one candidate.
+    const startsAt = parseTimeId(slotId);
+    if (!startsAt) throw conflict("slot_unavailable");
+    if (rescheduling && round.scheduledStart?.getTime() === startsAt.getTime()) throw conflict("slot_unavailable");
+    slot = await bookRecruiterTime(round, startsAt, now);
+  } else {
+    // A round's own generated slots (Round 1 legacy booking).
+    const own = round.slots.find((s) => s.id === slotId);
+    if (!own || own.bookedAt || own.startsAt < addMs(now, minutes(60))) throw conflict("slot_unavailable");
+    await prisma.$transaction(async (tx) => {
+      const taken = await tx.interviewSlot.updateMany({ where: { id: own.id, bookedAt: null }, data: { bookedAt: now } });
+      if (taken.count !== 1) throw conflict("slot_unavailable");
+      if (rescheduling && round.scheduledStart) {
+        await tx.interviewSlot.updateMany({ where: { roundId: round.id, startsAt: round.scheduledStart }, data: { bookedAt: null } });
+      }
+      await tx.interviewRound.update({
+        where: { id: round.id },
+        data: { status: "SCHEDULED", scheduledStart: own.startsAt, scheduledEnd: addMs(own.startsAt, minutes(round.durationMinutes)) },
+      });
     });
-  });
+    slot = own;
+  }
 
   const updated = await ownedRound(req, round.id);
   const tenant = tenantOf(req);
@@ -127,6 +146,30 @@ export const bookSlot = ah(async (req, res) => {
     });
   }
 
+  // Tell the recruiter whose slot was taken.
+  if (slot.staffUserId) {
+    const staffUser = await prisma.user.findUnique({ where: { id: slot.staffUserId }, select: { email: true } });
+    const profile = await prisma.candidate.findUnique({
+      where: { userId_tenantId: { userId: userOf(req).id, tenantId: tenant.id } },
+      select: { firstName: true, lastName: true },
+    });
+    if (staffUser) {
+      void sendTemplate({
+        to: staffUser.email,
+        template: "staff_slot_booked",
+        tenant,
+        vars: {
+          candidateName: profile ? `${profile.firstName} ${profile.lastName}`.trim() : userOf(req).email,
+          roundTitle: round.title,
+          jobTitle: round.application.job.title,
+          startsAt: formatInTimeZone(slot.startsAt, tenant.timezone),
+        },
+        path: "/admin",
+        buttonLabel: "Open interview slots",
+      }).catch(() => undefined);
+    }
+  }
+
   await publishMilestone({
     applicationId: round.applicationId,
     type: rescheduling ? "interview_rescheduled" : "interview_booked",
@@ -140,7 +183,7 @@ export const bookSlot = ah(async (req, res) => {
         ? `/${tenant.slug}/applications/${round.applicationId}/assessments/round-2?round=2`
         : `/${tenant.slug}/applications/${round.applicationId}/interviews/${round.id}`,
   });
-  res.json(interviewDto(updated, await total(round.applicationId)));
+  res.json(interviewDto(updated, await total(round.applicationId), new Date(), await timesFor(updated)));
 });
 
 export const requestReschedule = ah(async (req, res) => {

@@ -1,3 +1,4 @@
+import { roundStatusesOf } from "./roundStatus.service.js";
 import { ROUND2_EARLY_OPEN_MINUTES } from "./round2Automation.service.js";
 import { prisma, type ApplicationStage } from "@verity/db";
 import {
@@ -192,5 +193,12 @@ export async function buildOverview(applicationId: string, now = new Date()): Pr
       offer: app.offer?.status === "SENT" ? 1 : 0,
       onboarding: onboardingOpen ? requiredOpenTasks.length : 0,
     },
+    rounds: await candidateRounds(app.id),
   };
+}
+
+/** Round statuses for the candidate: same as staff see, without internal scores. */
+async function candidateRounds(applicationId: string) {
+  const r = await roundStatusesOf(applicationId);
+  return { ...r, rounds: r.rounds.map((x) => ({ ...x, score: null })) };
 }

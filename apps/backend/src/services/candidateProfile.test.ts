@@ -9,6 +9,10 @@ const valid = {
   password: "Secret123",
   firstName: "Kiran",
   lastName: "Kumar",
+};
+const fullProfile = {
+  firstName: "Kiran",
+  lastName: "Kumar",
   phone: "+919876543210",
   city: "Hyderabad",
   dateOfBirth: "1998-04-12",
@@ -16,13 +20,14 @@ const valid = {
   education: [{ level: "BACHELORS", degree: "B.Tech", institution: "JNTU", startYear: "2016", endYear: "2020" }],
 };
 
-test("registration normalises username and email and accepts a full profile", () => {
+test("registration needs only name, username, email and password", () => {
   const r = candidateRegisterSchema.parse(valid);
   assert.equal(r.username, "kiran.dev");
   assert.equal(r.email, "kiran@example.com");
+  assert.deepEqual(Object.keys(r).sort(), ["email", "firstName", "lastName", "password", "username"]);
 });
 
-test("registration rejects weak passwords, bad usernames, young or impossible birth dates and missing education", () => {
+test("registration rejects weak passwords, bad usernames and missing names", () => {
   const issues = (patch: Record<string, unknown>) => {
     const r = candidateRegisterSchema.safeParse({ ...valid, ...patch });
     return r.success ? [] : r.error.issues.map((i) => i.path.join("."));
@@ -32,12 +37,20 @@ test("registration rejects weak passwords, bad usernames, young or impossible bi
   assert.deepEqual(issues({ username: "ab" }), ["username"]);
   assert.deepEqual(issues({ username: ".kiran" }), ["username"]);
   assert.deepEqual(issues({ username: "kiran dev" }), ["username"]);
+  assert.deepEqual(issues({ email: "nope" }), ["email"]);
+  assert.deepEqual(issues({ firstName: "" }), ["firstName"]);
+});
+
+test("profile page validates birth date, gender and education when given", () => {
+  const issues = (patch: Record<string, unknown>) => {
+    const r = profileSchema.safeParse({ ...fullProfile, ...patch });
+    return r.success ? [] : r.error.issues.map((i) => i.path.join("."));
+  };
+  assert.deepEqual(issues({}), []);
   assert.deepEqual(issues({ dateOfBirth: "2023-01-01" }), ["dateOfBirth"]);
   assert.deepEqual(issues({ dateOfBirth: "1999-02-30" }), ["dateOfBirth"]);
-  assert.deepEqual(issues({ education: [] }), ["education"]);
-  assert.deepEqual(issues({ gender: "" }), ["gender"]);
   assert.deepEqual(
-    issues({ education: [{ ...valid.education[0], startYear: "2020", endYear: "2016" }] }),
+    issues({ education: [{ ...fullProfile.education[0], startYear: "2020", endYear: "2016" }] }),
     ["education.0.endYear"],
   );
 });
@@ -68,7 +81,7 @@ test("a partial profile save leaves the extra details untouched; empty strings c
 });
 
 test("profile data round-trips to the DTO", () => {
-  const input = candidateRegisterSchema.parse({ ...valid, skills: ["Python", " python ", "React"], postalCode: "500081" });
+  const input = profileSchema.parse({ ...fullProfile, skills: ["Python", " python ", "React"], postalCode: "500081" });
   const { data } = candidateProfileData(input);
   const row = {
     id: "c1", userId: "u1", tenantId: "t1", email: "kiran@example.com", createdAt: new Date(), updatedAt: new Date(),
