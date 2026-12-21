@@ -210,6 +210,44 @@ export async function assertCompanyActive(slugOrId: string): Promise<Company> {
   return company;
 }
 
+const schemaSyncedTenants = new Map<string, Promise<void>>();
+
+/**
+ * Ensure additive columns introduced for candidate accounts & extended profiles
+ * exist on tenant databases even if `db:migrate:tenants` was not run after deploy.
+ */
+async function ensureTenantAuthColumns(companyId: string, client: PrismaClient): Promise<void> {
+  let pending = schemaSyncedTenants.get(companyId);
+  if (!pending) {
+    pending = (async () => {
+      try {
+        await client.$executeRawUnsafe(`ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "username" TEXT`);
+        await client.$executeRawUnsafe(`CREATE UNIQUE INDEX IF NOT EXISTS "User_username_key" ON "User"("username")`);
+        await client.$executeRawUnsafe(`
+          ALTER TABLE "Candidate"
+          ADD COLUMN IF NOT EXISTS "dateOfBirth" TIMESTAMP(3),
+          ADD COLUMN IF NOT EXISTS "gender" TEXT,
+          ADD COLUMN IF NOT EXISTS "addressLine" TEXT,
+          ADD COLUMN IF NOT EXISTS "state" TEXT,
+          ADD COLUMN IF NOT EXISTS "country" TEXT,
+          ADD COLUMN IF NOT EXISTS "postalCode" TEXT,
+          ADD COLUMN IF NOT EXISTS "currentCompany" TEXT,
+          ADD COLUMN IF NOT EXISTS "currentDesignation" TEXT,
+          ADD COLUMN IF NOT EXISTS "skills" TEXT[] DEFAULT ARRAY[]::TEXT[],
+          ADD COLUMN IF NOT EXISTS "linkedinUrl" TEXT,
+          ADD COLUMN IF NOT EXISTS "portfolioUrl" TEXT,
+          ADD COLUMN IF NOT EXISTS "education" JSONB
+        `);
+      } catch (err) {
+        schemaSyncedTenants.delete(companyId);
+        logger.warn({ companyId, err }, "auto-sync of candidate auth/profile columns skipped");
+      }
+    })();
+    schemaSyncedTenants.set(companyId, pending);
+  }
+  await pending;
+}
+
 function getOrCreateTenantClient(company: Company): PrismaClient {
   let client = tenantClientPool.get(company.id);
   if (!client) {
@@ -225,14 +263,18 @@ function getOrCreateTenantClient(company: Company): PrismaClient {
 
 export async function getTenantDb(slugOrId: string): Promise<{ company: Company; db: PrismaClient }> {
   const company = await assertCompanyActive(slugOrId);
-  return { company, db: getOrCreateTenantClient(company) };
+  const db = getOrCreateTenantClient(company);
+  await ensureTenantAuthColumns(company.id, db);
+  return { company, db };
 }
 
 /** Used only by password authentication to verify credentials before enforcing company status. */
 export async function getTenantDbForAuthentication(companyId: string): Promise<{ company: Company; db: PrismaClient }> {
   const company = await masterPrisma.company.findUnique({ where: { id: companyId } });
   if (!company) throw new HttpError(404, "company_not_found");
-  return { company, db: getOrCreateTenantClient(company) };
+  const db = getOrCreateTenantClient(company);
+  await ensureTenantAuthColumns(company.id, db);
+  return { company, db };
 }
 
 export async function getCompanyPrisma(slugOrId: string): Promise<{ company: Company; db: CompanyPrismaClient }> {

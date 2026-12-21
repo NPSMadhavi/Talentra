@@ -2125,6 +2125,7 @@ export function AdminDashboard() {
   // Live assessment queue built from the server: invites, attempts and recorded proctoring alerts.
   // Only HR adjudication notes are kept locally on top of the server data.
   useEffect(() => {
+    if (!staffMembership) return;
     let cancelled = false;
     const load = async () => {
       try {
@@ -2152,7 +2153,7 @@ export function AdminDashboard() {
       cancelled = true;
       clearInterval(interval);
     };
-  }, [tenantSlug]);
+  }, [tenantSlug, staffMembership]);
 
   const handleAdjudicate = (
     sessionId: string,
