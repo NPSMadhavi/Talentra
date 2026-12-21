@@ -1,3 +1,6 @@
+import { candidateProfileData, candidateProfileDto } from "../services/candidateProfile.service.js";
+import { roundStatusesFor, roundStatusesOf, setRoundStatus } from "../services/roundStatus.service.js";
+import { releaseRoundSlot } from "../services/slots.service.js";
 import { masterPrisma, prisma, type Prisma } from "@verity/db";
 import {
   APPLICATION_STAGES,
@@ -13,6 +16,7 @@ import {
   resumeSummarySchema,
   staffInviteSchema,
   stageChangeSchema,
+  profileSchema,
   tenantSettingsSchema,
 } from "@verity/shared";
 import type { RequestHandler } from "express";
@@ -463,9 +467,11 @@ export const listApplications = ah(async (req, res) => {
       })
     : [];
   const fileMap = new Map(files.map((f) => [f.id, f]));
+  const rounds = await roundStatusesFor(items.map((a) => a.id));
   const enriched = items.map((a) => ({
     ...a,
     resumeFile: a.resumeFileId ? fileMap.get(a.resumeFileId) ?? null : null,
+    roundStatuses: rounds.get(a.id) ?? null,
   }));
   res.json({ items: enriched });
 });
@@ -726,49 +732,32 @@ export const deleteApplication = ah(async (req, res) => {
   res.status(204).end();
 });
 
+/** PUT /admin/applications/:id/candidate — hiring team edits the candidate's profile (same fields the candidate fills in). */
 export const updateApplicationCandidate = ah(async (req, res) => {
   const application = await tenantApp(req, req.params.id!);
-  const input = parse(z.object({
-    name: z.string().trim().min(1).max(160),
-    phone: z.string().trim().max(40).optional(),
-    city: z.string().trim().max(120).optional(),
-  }), req.body);
-  const [profile, user] = await Promise.all([
-    prisma.candidate.findUnique({
-      where: { userId_tenantId: { userId: application.userId, tenantId: application.tenantId } },
-    }),
-    prisma.user.findUniqueOrThrow({
-      where: { id: application.userId },
-      select: { email: true },
-    }),
-  ]);
-  const [firstNamePart, ...lastParts] = input.name.split(/\s+/);
-  const firstName = firstNamePart || input.name;
-  const lastName = lastParts.join(" ") || profile?.lastName || firstName;
-  await prisma.$transaction([
-    prisma.user.update({ where: { id: application.userId }, data: { displayName: input.name } }),
+  const input = parse(profileSchema, req.body);
+  const user = await prisma.user.findUniqueOrThrow({ where: { id: application.userId }, select: { email: true } });
+  const { data, fullName } = candidateProfileData(input);
+  const [, profile] = await prisma.$transaction([
+    prisma.user.update({ where: { id: application.userId }, data: { displayName: fullName } }),
     prisma.candidate.upsert({
       where: { userId_tenantId: { userId: application.userId, tenantId: application.tenantId } },
-      create: {
-        userId: application.userId,
-        tenantId: application.tenantId,
-        email: user.email,
-        firstName,
-        lastName,
-        displayName: input.name,
-        phone: input.phone || null,
-        city: input.city || null,
-      },
-      update: {
-        firstName,
-        lastName,
-        displayName: input.name,
-        phone: input.phone || null,
-        city: input.city || null,
-      },
+      create: { userId: application.userId, tenantId: application.tenantId, email: user.email, ...data },
+      update: data,
     }),
   ]);
-  res.json({ ok: true });
+  await internalEvent(application.id, "candidate_profile_edited", { by: req.user?.email ?? "HR" }, req.user?.id ?? null);
+  res.json({ ok: true, profile: candidateProfileDto(profile) });
+});
+
+/** GET /admin/applications/:id/candidate — the candidate's full profile for the edit form. */
+export const getApplicationCandidate = ah(async (req, res) => {
+  const application = await tenantApp(req, req.params.id!);
+  const [profile, user] = await Promise.all([
+    prisma.candidate.findUnique({ where: { userId_tenantId: { userId: application.userId, tenantId: application.tenantId } } }),
+    prisma.user.findUniqueOrThrow({ where: { id: application.userId }, select: { email: true, username: true, displayName: true } }),
+  ]);
+  res.json({ profile: candidateProfileDto(profile), email: user.email, username: user.username, displayName: user.displayName });
 });
 
 export const getApplication = ah(async (req, res) => {
@@ -803,162 +792,34 @@ export const getApplication = ah(async (req, res) => {
     },
   });
   const profile = await prisma.candidate.findUnique({ where: { userId_tenantId: { userId: app.userId, tenantId: app.tenantId } } });
-  res.json({ ...full, profile });
+  res.json({ ...full, profile, roundStatuses: await roundStatusesOf(app.id) });
 });
 
 const roundStatusUpdateSchema = z.object({
   round: z.union([z.literal(1), z.literal(2), z.literal(3)]),
-  status: z.enum(["PENDING", "SHORTLISTED", "ON_HOLD", "REJECTED"]),
+  // SHORTLISTED is the old name for SELECTED.
+  status: z.enum(["PENDING", "SELECTED", "SHORTLISTED", "ON_HOLD", "REJECTED"]).transform((v) => (v === "SHORTLISTED" ? "SELECTED" : v)),
   note: z.string().trim().max(500).optional(),
 });
 
+/**
+ * PATCH /admin/applications/:id/round-status — set one round to Pending / Selected / On hold / Rejected.
+ * Selecting moves the candidate on to the next round; every change (except back to pending) emails them.
+ */
 export const updateApplicationRoundStatus = ah(async (req, res) => {
   const app = await tenantApp(req, req.params.id!);
   const { round, status, note } = parse(roundStatusUpdateSchema, req.body);
-  const actor = req.user?.email ?? "HR Admin";
-  const now = new Date();
-
-  if (round === 1) {
-    const invite = await prisma.assessmentInvite.findFirst({
-      where: { applicationId: app.id, roundNumber: 1 },
-      orderBy: { createdAt: "desc" },
-    });
-    const hrReviewStatus = status === "SHORTLISTED" ? "APPROVED" : status;
-    if (invite) {
-      await prisma.assessmentInvite.update({
-        where: { id: invite.id },
-        data: {
-          hrReviewStatus,
-          hrReviewedBy: actor,
-          hrReviewedAt: now,
-          ...(note ? { hrComments: note } : {}),
-        },
-      });
-    }
-    const nextStage =
-      status === "REJECTED"
-        ? "REJECTED"
-        : status === "ON_HOLD"
-          ? "ON_HOLD"
-          : status === "SHORTLISTED"
-            ? ["SUBMITTED", "IN_REVIEW", "SHORTLISTED", "ASSESSMENT", "ROUND1_PENDING_HR_APPROVAL", "ON_HOLD", "REJECTED"].includes(app.stage)
-              ? "ROUND2_PENDING_HR_APPROVAL"
-              : app.stage
-            : ["ON_HOLD", "REJECTED", "NOT_SELECTED"].includes(app.stage)
-              ? "ASSESSMENT"
-              : app.stage;
-    if (nextStage !== app.stage) {
-      await prisma.application.update({
-        where: { id: app.id },
-        data: {
-          stage: nextStage,
-          closedAt: status === "REJECTED" ? now : null,
-        },
-      });
-    }
-  } else if (round === 2) {
-    const project = await prisma.technicalProjectAssessment.findUnique({ where: { applicationId: app.id } });
-    const hrDecision = status === "SHORTLISTED" ? "APPROVED" : status;
-    if (project) {
-      await prisma.technicalProjectAssessment.update({
-        where: { id: project.id },
-        data: {
-          hrDecision,
-          status:
-            status === "SHORTLISTED"
-              ? "PASSED"
-              : status === "REJECTED"
-                ? "REJECTED"
-                : status === "ON_HOLD"
-                  ? "REVISION_REQUESTED"
-                  : project.submittedAt
-                    ? "SUBMITTED"
-                    : "INVITED",
-          hrDecisionBy: actor,
-          hrDecisionAt: now,
-          ...(note ? { hrDecisionComments: note } : {}),
-        },
-      });
-    }
-    const nextStage =
-      status === "REJECTED"
-        ? "REJECTED"
-        : status === "ON_HOLD"
-          ? "ON_HOLD"
-          : status === "SHORTLISTED"
-            ? ["SUBMITTED", "IN_REVIEW", "SHORTLISTED", "ASSESSMENT", "ROUND1_PENDING_HR_APPROVAL", "ROUND2_PENDING_HR_APPROVAL", "ON_HOLD", "REJECTED"].includes(app.stage)
-              ? "INTERVIEW"
-              : app.stage
-            : ["ON_HOLD", "REJECTED", "NOT_SELECTED"].includes(app.stage)
-              ? "ROUND2_PENDING_HR_APPROVAL"
-              : app.stage;
-    if (nextStage !== app.stage) {
-      await prisma.application.update({
-        where: { id: app.id },
-        data: {
-          stage: nextStage,
-          closedAt: status === "REJECTED" ? now : null,
-        },
-      });
-    }
-  } else {
-    const rounds = await prisma.interviewRound.findMany({
-      where: { applicationId: app.id },
-      orderBy: { sequence: "desc" },
-    });
-    const finalRound = rounds.find((r) => r.sequence >= 3) ?? rounds[0];
-    if (finalRound) {
-      await prisma.interviewRound.update({
-        where: { id: finalRound.id },
-        data: {
-          hrDecision: status === "SHORTLISTED" ? "HIRED" : status === "REJECTED" ? "REJECTED" : "PENDING",
-          hrRecommendation:
-            status === "SHORTLISTED"
-              ? "HIRE"
-              : status === "ON_HOLD"
-                ? "HOLD"
-                : status === "REJECTED"
-                  ? "NO_HIRE"
-                  : null,
-          hrDecidedBy: actor,
-          hrDecidedAt: now,
-          ...(note ? { hrFeedback: note } : {}),
-        },
-      });
-    }
-    const nextStage =
-      status === "REJECTED"
-        ? "REJECTED"
-        : status === "ON_HOLD"
-          ? "ON_HOLD"
-          : status === "SHORTLISTED"
-            ? ["SUBMITTED", "IN_REVIEW", "SHORTLISTED", "ASSESSMENT", "ROUND1_PENDING_HR_APPROVAL", "ROUND2_PENDING_HR_APPROVAL", "INTERVIEW", "ROUND3_PENDING_FINAL_HR_APPROVAL", "ON_HOLD", "REJECTED"].includes(app.stage)
-              ? "INTERVIEW"
-              : app.stage
-            : ["ON_HOLD", "REJECTED", "NOT_SELECTED"].includes(app.stage)
-              ? "INTERVIEW"
-              : app.stage;
-    if (nextStage !== app.stage) {
-      await prisma.application.update({
-        where: { id: app.id },
-        data: {
-          stage: nextStage,
-          closedAt: status === "REJECTED" ? now : null,
-        },
-      });
-    }
-  }
-
-  await prisma.applicationEvent.create({
-    data: {
-      applicationId: app.id,
-      visibility: "INTERNAL",
-      type: "round_status_updated",
-      data: { round, status, note: note ?? null, by: actor },
-    },
+  const result = await setRoundStatus({
+    tenant: tenantOf(req),
+    applicationId: app.id,
+    round,
+    status,
+    note,
+    actorEmail: req.user?.email ?? "HR",
+    actorUserId: req.user?.id ?? null,
   });
-
-  res.json({ ok: true, round, status });
+  const fresh = await prisma.application.findUnique({ where: { id: app.id }, select: { stage: true, holdReason: true } });
+  res.json({ ok: true, round, status, stage: fresh?.stage ?? app.stage, holdReason: fresh?.holdReason ?? null, ...result });
 });
 
 export const changeApplicationStage = ah(async (req, res) => {
@@ -1329,6 +1190,7 @@ export const completeInterview = ah(async (req, res) => {
 export const cancelInterview = ah(async (req, res) => {
   const round = await tenantRound(req, req.params.id!);
   const updated = await prisma.interviewRound.update({ where: { id: round.id }, data: { status: "CANCELLED" } });
+  await releaseRoundSlot(round.id);
   await internalEvent(round.applicationId, "interview_cancelled", { roundId: round.id }, userOf(req).id);
   res.json(updated);
 });

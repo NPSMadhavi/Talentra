@@ -10,14 +10,14 @@ import crypto from "node:crypto";
 import { prisma, type Prisma, type Tenant } from "@verity/db";
 import { resumeSummarySchema } from "@verity/shared";
 import { sendTrackedTemplate } from "./email.service.js";
-import { internalEvent } from "./notification.service.js";
+import { emailRecruiters, internalEvent } from "./notification.service.js";
 import { generateRound2TechnicalProject, type Round2AiReport } from "./round2Ai.service.js";
 import { logger } from "../utils/logger.js";
 import { formatInTimeZone } from "../utils/time.js";
 
 const FINAL_ROUND_BOOK_WITHIN_DAYS = 5;
 const FINAL_ROUND_SLOT_TIMES: Array<[number, number]> = [[10, 0], [11, 30], [14, 0], [16, 0]];
-const FINAL_ROUND_MINUTES = 45;
+export const FINAL_ROUND_MINUTES = 45;
 
 type TenantLite = Pick<Tenant, "id" | "slug" | "name" | "timezone" | "brandColor" | "logoUrl">;
 
@@ -40,12 +40,12 @@ function tzOffsetMs(at: Date, timeZone: string): number {
 }
 
 /** Wall-clock time in a time zone → UTC instant. */
-function zonedTime(y: number, m: number, d: number, h: number, min: number, timeZone: string): Date {
+export function zonedTime(y: number, m: number, d: number, h: number, min: number, timeZone: string): Date {
   const guess = Date.UTC(y, m, d, h, min);
   return new Date(guess - tzOffsetMs(new Date(guess), timeZone));
 }
 
-function safeZone(tz: string | null | undefined): string {
+export function safeZone(tz: string | null | undefined): string {
   try {
     new Intl.DateTimeFormat("en-US", { timeZone: tz || "Asia/Kolkata" });
     return tz || "Asia/Kolkata";
@@ -117,7 +117,7 @@ export async function inviteRound2LiveTask(applicationId: string): Promise<{ inv
     minutes: spec.durationMinutes + ROUND2_SETUP_MINUTES,
     roomPrefix: "bh-r2",
   });
-  const lastSlotEnd = bookingRound.slots.reduce((m, sl) => (sl.endsAt > m ? sl.endsAt : m), now);
+  const lastSlotEnd = bookingRound.bookByAt ?? new Date(now.getTime() + BOOKING_WINDOW_DAYS * 86_400_000);
   const project = await prisma.technicalProjectAssessment.update({
     where: { id: placeholder.id },
     data: {
@@ -161,7 +161,13 @@ export async function inviteRound2LiveTask(applicationId: string): Promise<{ inv
   return { invited: true, projectId: project.id };
 }
 
-/** Creates (once) an interview round with open weekday slots for the candidate to book. */
+/** Days a candidate has to book a recruiter slot for a newly opened round. */
+export const BOOKING_WINDOW_DAYS = 7;
+
+/**
+ * Creates (once) a round the candidate books from recruiter-offered slots (see slots.service).
+ * When no recruiter has free times for that round, the hiring team is emailed to add some.
+ */
 async function openBookableRound(
   applicationId: string,
   tenant: TenantLite,
@@ -169,9 +175,7 @@ async function openBookableRound(
 ) {
   let round = await prisma.interviewRound.findFirst({ where: { applicationId, sequence: opts.sequence }, include: { slots: true } });
   const now = new Date();
-  const times = finalRoundSlotTimes(now, tenant.timezone);
-  // Booking stays open until the last offered slot.
-  const bookByAt = times[times.length - 1] ?? new Date(now.getTime() + FINAL_ROUND_BOOK_WITHIN_DAYS * 86_400_000);
+  const bookByAt = new Date(now.getTime() + BOOKING_WINDOW_DAYS * 86_400_000);
   if (!round) {
     round = await prisma.interviewRound.create({
       data: {
@@ -188,14 +192,21 @@ async function openBookableRound(
       },
       include: { slots: true },
     });
+  } else if (round.status === "AWAITING_BOOKING") {
+    await prisma.interviewRound.update({ where: { id: round.id }, data: { bookByAt } });
   }
-  const open = round.slots.filter((s) => !s.bookedAt && s.startsAt.getTime() > now.getTime() + 3600_000);
-  if (open.length === 0) {
-    if (round.status === "AWAITING_BOOKING") await prisma.interviewRound.update({ where: { id: round.id }, data: { bookByAt } });
-    await prisma.interviewSlot.createMany({
-      data: times.map((startsAt) => ({ roundId: round!.id, startsAt, endsAt: new Date(startsAt.getTime() + opts.minutes * 60_000) })),
-      skipDuplicates: true,
-    });
+  const freeTimes = await prisma.recruiterSlot.count({
+    where: {
+      tenantId: tenant.id,
+      sequence: opts.sequence,
+      bookedRoundId: null,
+      startsAt: { gt: new Date(now.getTime() + 3600_000) },
+    },
+  });
+  if (freeTimes === 0) {
+    await emailRecruiters(applicationId, "staff_add_slots", { roundTitle: opts.title }).catch((err) =>
+      logger.warn({ err, applicationId }, "Could not ask recruiters to add slots"),
+    );
   }
   return prisma.interviewRound.findUniqueOrThrow({ where: { id: round.id }, include: { slots: true, panelists: true } });
 }

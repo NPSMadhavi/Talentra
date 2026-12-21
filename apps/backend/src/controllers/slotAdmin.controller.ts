@@ -1,0 +1,202 @@
+import { prisma } from "@verity/db";
+import { z } from "zod";
+import { ROUND_NAMES, SLOT_ROUNDS, slotStarts, zonedDateTime } from "../services/slots.service.js";
+import { ah, HttpError, notFound, parse } from "../utils/errors.js";
+import { tenantOf, userOf } from "../utils/request.js";
+import { addMs, days, minutes } from "../utils/time.js";
+
+const roundParam = z.coerce.number().int().refine((n) => (SLOT_ROUNDS as readonly number[]).includes(n), "Round must be 2 or 3");
+
+/** Default slot length per round, in minutes (Round 2 = live task + setup; Final = interview). */
+const DEFAULT_SLOT_MINUTES: Record<number, number> = { 2: 90, 3: 45 };
+
+async function staffDirectory(tenantId: string) {
+  const staff = await prisma.admin.findMany({
+    where: { tenantId, isActive: true },
+    select: { userId: true, displayName: true, email: true, role: true, title: true },
+    orderBy: { createdAt: "asc" },
+  });
+  return staff.map((s) => ({ userId: s.userId, name: s.displayName || s.email, email: s.email, role: s.role, title: s.title }));
+}
+
+/**
+ * GET /admin/slots?round=2|3 — every offered time for the round (yesterday → 30 days), grouped by start,
+ * with which recruiter offers it and who booked it (in booking order), plus candidates still waiting to book.
+ */
+export const listSlots = ah(async (req, res) => {
+  const tenant = tenantOf(req);
+  const sequence = parse(roundParam, req.query.round ?? 3);
+  const now = new Date();
+  const [rows, staff, waiting] = await Promise.all([
+    prisma.recruiterSlot.findMany({
+      where: { tenantId: tenant.id, sequence, startsAt: { gte: addMs(now, -days(1)), lte: addMs(now, days(30)) } },
+      orderBy: [{ startsAt: "asc" }, { bookedAt: "asc" }, { createdAt: "asc" }],
+      include: {
+        bookedRound: {
+          select: {
+            id: true,
+            status: true,
+            hrDecision: true,
+            application: {
+              select: {
+                id: true,
+                reference: true,
+                job: { select: { title: true } },
+                user: { select: { email: true, displayName: true } },
+                candidate: { select: { firstName: true, lastName: true } },
+              },
+            },
+          },
+        },
+      },
+    }),
+    staffDirectory(tenant.id),
+    prisma.interviewRound.findMany({
+      where: { sequence, status: "AWAITING_BOOKING", application: { tenantId: tenant.id, stage: { notIn: ["REJECTED", "NOT_SELECTED", "WITHDRAWN"] } } },
+      select: {
+        id: true,
+        bookByAt: true,
+        createdAt: true,
+        application: {
+          select: {
+            id: true,
+            job: { select: { title: true } },
+            user: { select: { email: true, displayName: true } },
+            candidate: { select: { firstName: true, lastName: true } },
+          },
+        },
+      },
+      orderBy: { createdAt: "asc" },
+    }),
+  ]);
+  const nameOf = (a: { user: { email: string; displayName: string | null }; candidate: { firstName: string; lastName: string } | null }) =>
+    [a.candidate?.firstName, a.candidate?.lastName].filter(Boolean).join(" ") || a.user.displayName || a.user.email;
+  const staffName = new Map(staff.map((s) => [s.userId, s.name]));
+
+  const groups = new Map<number, { startsAt: string; slots: unknown[]; capacity: number; booked: number }>();
+  for (const r of rows) {
+    const key = r.startsAt.getTime();
+    const g = groups.get(key) ?? { startsAt: r.startsAt.toISOString(), slots: [], capacity: 0, booked: 0 };
+    g.capacity += 1;
+    if (r.bookedRound) g.booked += 1;
+    g.slots.push({
+      id: r.id,
+      endsAt: r.endsAt.toISOString(),
+      staffUserId: r.staffUserId,
+      staffName: staffName.get(r.staffUserId) ?? "Former team member",
+      booked: r.bookedRound
+        ? {
+            roundId: r.bookedRound.id,
+            roundStatus: r.bookedRound.status,
+            applicationId: r.bookedRound.application.id,
+            reference: r.bookedRound.application.reference,
+            candidateName: nameOf(r.bookedRound.application),
+            email: r.bookedRound.application.user.email,
+            jobTitle: r.bookedRound.application.job.title,
+            bookedAt: r.bookedAt?.toISOString() ?? null,
+          }
+        : null,
+    });
+    groups.set(key, g);
+  }
+
+  res.json({
+    round: sequence,
+    roundName: ROUND_NAMES[sequence],
+    timezone: tenant.timezone,
+    defaultSlotMinutes: DEFAULT_SLOT_MINUTES[sequence],
+    staff,
+    me: userOf(req).id,
+    canManageOthers: req.staff?.role === "ADMIN",
+    times: [...groups.values()],
+    waiting: waiting.map((w) => ({
+      roundId: w.id,
+      applicationId: w.application.id,
+      candidateName: nameOf(w.application),
+      email: w.application.user.email,
+      jobTitle: w.application.job.title,
+      waitingSince: w.createdAt.toISOString(),
+      bookByAt: w.bookByAt?.toISOString() ?? null,
+    })),
+  });
+});
+
+const createSlotsSchema = z
+  .object({
+    round: roundParam,
+    staffUserIds: z.array(z.string().min(1).max(64)).min(1).max(50).optional(),
+    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Pick a date"),
+    startTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Pick a start time"),
+    endTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Pick an end time"),
+    slotMinutes: z.coerce.number().int().min(15).max(240).optional(),
+    gapMinutes: z.coerce.number().int().min(0).max(120).default(0),
+  })
+  .refine((v) => v.endTime > v.startTime, { message: "End time must be after the start time", path: ["endTime"] });
+
+/**
+ * POST /admin/slots — a recruiter offers consecutive slots on one day (e.g. 10:00–13:00 in 45-minute slots).
+ * Admins can add slots for several recruiters at once; others only for themselves.
+ * Times that overlap the recruiter's existing slots are skipped.
+ */
+export const createSlots = ah(async (req, res) => {
+  const tenant = tenantOf(req);
+  const me = userOf(req).id;
+  const input = parse(createSlotsSchema, req.body);
+  const isAdmin = req.staff?.role === "ADMIN";
+  const staffIds = [...new Set(input.staffUserIds ?? [me])];
+  if (!isAdmin && staffIds.some((id) => id !== me)) {
+    throw new HttpError(403, "forbidden", "Only admins can add slots for other recruiters.");
+  }
+  const active = new Set((await staffDirectory(tenant.id)).map((s) => s.userId));
+  const unknown = staffIds.filter((id) => !active.has(id));
+  if (unknown.length) throw new HttpError(400, "unknown_staff", "Pick active team members only.");
+
+  const slotMinutes = input.slotMinutes ?? DEFAULT_SLOT_MINUTES[input.round]!;
+  const from = zonedDateTime(input.date, input.startTime, tenant.timezone);
+  const to = zonedDateTime(input.date, input.endTime, tenant.timezone);
+  if (from.getTime() <= Date.now()) throw new HttpError(400, "slot_in_past", "Slots must start in the future.");
+  if (from.getTime() > Date.now() + days(60)) throw new HttpError(400, "slot_too_far", "Add slots up to 60 days ahead.");
+  const starts = slotStarts(from, to, slotMinutes, input.gapMinutes);
+  if (starts.length === 0) {
+    throw new HttpError(400, "window_too_short", `The window is shorter than one ${slotMinutes}-minute slot.`);
+  }
+
+  let created = 0;
+  let skipped = 0;
+  for (const staffUserId of staffIds) {
+    // Existing slots of this recruiter on that day (any round), to avoid double-booking them.
+    const existing = await prisma.recruiterSlot.findMany({
+      where: { staffUserId, startsAt: { lt: to }, endsAt: { gt: from } },
+      select: { startsAt: true, endsAt: true },
+    });
+    const fresh = starts
+      .map((s) => ({ startsAt: s, endsAt: addMs(s, minutes(slotMinutes)) }))
+      .filter((s) => !existing.some((e) => s.startsAt < e.endsAt && e.startsAt < s.endsAt));
+    skipped += starts.length - fresh.length;
+    if (fresh.length) {
+      const r = await prisma.recruiterSlot.createMany({
+        data: fresh.map((s) => ({ tenantId: tenant.id, sequence: input.round, staffUserId, startsAt: s.startsAt, endsAt: s.endsAt, createdById: me })),
+        skipDuplicates: true,
+      });
+      created += r.count;
+      skipped += fresh.length - r.count;
+    }
+  }
+  res.status(201).json({ ok: true, created, skipped, slotMinutes });
+});
+
+/** DELETE /admin/slots/:id — remove an unbooked slot (your own, or anyone's if you're an admin). */
+export const deleteSlot = ah(async (req, res) => {
+  const tenant = tenantOf(req);
+  const slot = await prisma.recruiterSlot.findFirst({ where: { id: req.params.id, tenantId: tenant.id } });
+  if (!slot) throw notFound("slot");
+  if (slot.staffUserId !== userOf(req).id && req.staff?.role !== "ADMIN") {
+    throw new HttpError(403, "forbidden", "You can only remove your own slots.");
+  }
+  if (slot.bookedRoundId) {
+    throw new HttpError(409, "slot_booked", "A candidate has booked this slot. Cancel or reschedule their interview first.");
+  }
+  const removed = await prisma.recruiterSlot.deleteMany({ where: { id: slot.id, bookedRoundId: null } });
+  if (removed.count !== 1) throw new HttpError(409, "slot_booked", "A candidate just booked this slot.");
+  res.status(204).end();
+});

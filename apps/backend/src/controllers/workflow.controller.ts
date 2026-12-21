@@ -1,3 +1,4 @@
+import { decideFinalRound, heldFinalRound } from "../services/roundStatus.service.js";
 import { prisma, type Prisma } from "@verity/db";
 import { resumeSummarySchema } from "@verity/shared";
 import crypto from "node:crypto";
@@ -1225,24 +1226,6 @@ export const recordRound3Attendance = ah(async (req, res) => {
   res.json({ ok: true, round: updated });
 });
 
-/** The final round for an application, which must have taken place before HR can record an outcome. */
-async function heldFinalRound(appId: string, tenantId: string) {
-  const app = await prisma.application.findFirst({
-    where: { id: appId, tenantId },
-    include: { user: true, job: true, candidate: true },
-  });
-  if (!app) throw notFound("application");
-  const round = await finalRoundOf(app.id);
-  if (!round) throw new HttpError(409, "final_round_missing", "This candidate has not reached the final round");
-  if (round.status === "CANCELLED" || round.status === "AWAITING_BOOKING" || !round.scheduledStart) {
-    throw new HttpError(409, "final_round_not_held", "The final round interview has not been booked yet");
-  }
-  if (round.status !== "COMPLETED" && round.scheduledStart > new Date()) {
-    throw new HttpError(409, "final_round_not_held", "You can record the outcome once the final round interview has started");
-  }
-  return { app, round };
-}
-
 /**
  * POST /api/t/:tenantSlug/workflow/applications/:appId/round3/feedback
  * HR records final round interview feedback and score (no decision yet).
@@ -1278,69 +1261,21 @@ export const decideRound3 = ah(async (req, res) => {
   const { feedback = "", score, recommendation = "", decision, annualCtc, joiningDate, location, department } = req.body || {};
   const selected = decision === "SELECTED" || decision === "HIRED";
   if (!selected && decision !== "REJECTED") throw new HttpError(400, "bad_request", "decision must be SELECTED or REJECTED");
-
-  const { app, round } = await heldFinalRound(String(req.params.appId), tenant.id);
-  if (round.hrDecision === "HIRED" || round.hrDecision === "REJECTED") {
-    throw new HttpError(409, "final_round_decided", `The final round outcome was already recorded (${round.hrDecision === "HIRED" ? "selected" : "not selected"})`);
-  }
-  const staffEmail = req.user?.email ?? "HR";
-
-  const updatedRound = await prisma.interviewRound.update({
-    where: { id: round.id },
-    data: {
-      status: "COMPLETED",
-      hrFeedback: feedback ? String(feedback).slice(0, 5000) : round.hrFeedback,
-      hrScore: Number.isFinite(Number(score)) && score !== "" && score !== null ? Math.max(0, Math.min(100, Number(score))) : round.hrScore,
-      hrRecommendation: recommendation ? String(recommendation).slice(0, 40) : round.hrRecommendation,
-      hrDecision: selected ? FINAL_ROUND_SELECTED : "REJECTED",
-      hrDecidedBy: staffEmail,
-      hrDecidedAt: new Date(),
-      decisionEmailSentAt: new Date(),
-    },
-  });
-
-  if (selected) {
-    await prisma.application.update({ where: { id: app.id }, data: { stage: "INTERVIEW" } });
-    const emailResult = await sendTrackedTemplate({
-      tenantId: tenant.id,
-      applicationId: app.id,
-      to: app.user.email,
-      template: "final_round_selected",
-      tenant,
-      vars: { jobTitle: app.job.title },
-      path: `/${tenant.slug}/applications/${app.id}`,
-      buttonLabel: "Open candidate portal",
-      dedupKey: `r3-selected-${updatedRound.id}`,
-    });
-    await publishMilestone({ applicationId: app.id, type: "final_round_selected", email: false, data: { title: app.job.title } });
-    await internalEvent(app.id, "final_round_selected", { roundId: updatedRound.id, by: staffEmail }, req.user?.id ?? null);
-
-    let offer = null;
-    let offerError: string | null = null;
-    if (annualCtc !== undefined && annualCtc !== null && annualCtc !== "") {
-      try {
-        offer = await generateOfferDraft({ tenant, applicationId: app.id, annualCtc, joiningDate, location, department });
-      } catch (err) {
-        offerError = err instanceof Error ? err.message : "Offer generation failed";
-      }
-    }
-    return res.json({ ok: true, round: updatedRound, decision: "SELECTED", emailResult, offer, offerError });
-  }
-
-  await prisma.application.update({ where: { id: app.id }, data: { stage: "REJECTED", closedAt: new Date() } });
-  const emailResult = await sendTrackedTemplate({
-    tenantId: tenant.id,
-    applicationId: app.id,
-    to: app.user.email,
-    template: "application_closed",
+  const result = await decideFinalRound({
     tenant,
-    vars: { jobTitle: app.job.title },
-    path: `/${tenant.slug}/applications/${app.id}`,
-    dedupKey: `r3-reject-${updatedRound.id}`,
+    applicationId: String(req.params.appId),
+    selected,
+    actorEmail: req.user?.email ?? "HR",
+    actorUserId: req.user?.id ?? null,
+    feedback,
+    score,
+    recommendation,
+    annualCtc,
+    joiningDate,
+    location,
+    department,
   });
-  await publishMilestone({ applicationId: app.id, type: "application_closed", email: false });
-  await internalEvent(app.id, "application_closed", { round: 3, by: staffEmail }, req.user?.id ?? null);
-  return res.json({ ok: true, round: updatedRound, decision, emailResult });
+  res.json({ ok: true, ...result });
 });
 
 // ═══════════════════════════════════════════════════════════════════════════
