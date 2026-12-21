@@ -29,6 +29,7 @@ adminRoutes.get("/applications/:id", c.getApplication);
 adminRoutes.delete("/applications/:id", recruiterOnly, c.deleteApplication);
 adminRoutes.put("/applications/:id/candidate", recruiterOnly, c.updateApplicationCandidate);
 adminRoutes.post("/applications/:id/stage", recruiterOnly, c.changeApplicationStage);
+adminRoutes.patch("/applications/:id/round-status", recruiterOnly, c.updateApplicationRoundStatus);
 adminRoutes.post("/applications/:id/recruiter", recruiterOnly, c.assignRecruiter);
 adminRoutes.post("/applications/:id/eligibility-override", recruiterOnly, c.overrideEligibility);
 adminRoutes.post("/applications/:id/rescore", recruiterOnly, c.rescoreApplication);

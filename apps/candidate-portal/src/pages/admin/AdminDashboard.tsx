@@ -63,6 +63,13 @@ import { DocumentChecklistModule } from "./DocumentChecklistModule";
 import { PayrollModule } from "./PayrollModule";
 import { CandidateCtcApprovalBox } from "./CandidateCtcApprovalBox";
 import {
+  CandidateRoundsCell,
+  CandidateRoundStatusesCard,
+  computeCandidateRoundStatuses,
+  type RoundOutcomeStatus,
+  type RoundSourceApp,
+} from "./RoundStatusesCard";
+import {
   sendEmailNotification,
   getSentEmails,
   type SentEmailRecord,
@@ -140,6 +147,21 @@ interface AdminApplicationRecord {
     status: string;
     scheduledStart?: string | null;
     scheduledEnd?: string | null;
+    hrDecision?: string | null;
+    hrRecommendation?: string | null;
+    hrScore?: number | null;
+  }>;
+  technicalProject?: {
+    id: string;
+    status: string;
+    hrDecision?: string | null;
+    aiReport?: { overallScore?: number } | null;
+  } | null;
+  events?: Array<{
+    id: string;
+    type: string;
+    data?: Record<string, unknown> | null;
+    createdAt: string;
   }>;
   assessmentInvites?: Array<{
     id: string;
@@ -287,6 +309,22 @@ function mapAdminApplication(application: AdminApplicationRecord): ApplicationIt
         ? 2
         : undefined;
 
+  const roundStatusOverrides: Partial<Record<1 | 2 | 3, RoundOutcomeStatus>> = {};
+  for (const ev of application.events ?? []) {
+    if (ev.type === "round_status_updated" && ev.data && typeof ev.data === "object") {
+      const r = (ev.data as { round?: unknown }).round;
+      const st = (ev.data as { status?: unknown }).status;
+      if ((r === 1 || r === 2 || r === 3) && !roundStatusOverrides[r]) {
+        if (st === "PENDING" || st === "SHORTLISTED" || st === "ON_HOLD" || st === "REJECTED") {
+          roundStatusOverrides[r] = st;
+        }
+      }
+    }
+  }
+  const techProj = application.technicalProject;
+  const r2Score =
+    typeof techProj?.aiReport?.overallScore === "number" ? techProj.aiReport.overallScore : null;
+
   return {
     id: application.id,
     candidateName: candidateName || application.user.email,
@@ -319,6 +357,15 @@ function mapAdminApplication(application: AdminApplicationRecord): ApplicationIt
     round1Submitted,
     round1Passed,
     round1Score: r1Score,
+    round1HrReviewStatus: latestInvite?.hrReviewStatus ?? null,
+    round2Status: techProj?.status ?? r2Round?.status ?? null,
+    round2HrDecision: techProj?.hrDecision ?? r2Round?.hrDecision ?? null,
+    round2Score: r2Score,
+    round3Status: r3Round?.status ?? null,
+    round3HrDecision: r3Round?.hrDecision ?? null,
+    round3HrRecommendation: r3Round?.hrRecommendation ?? null,
+    round3Score: typeof r3Round?.hrScore === "number" ? r3Round.hrScore : null,
+    roundStatusOverrides,
     round1QuestionReviews:
       Array.isArray(latestInvite?.attempt?.round1Report?.questionReviews) &&
       latestInvite.attempt.round1Report.questionReviews.length > 0
@@ -2224,6 +2271,9 @@ export function AdminDashboard() {
   // Filters
   const [searchQuery, setSearchQuery] = useState("");
   const [stageFilter, setStageFilter] = useState("ALL");
+  const [roundFilter, setRoundFilter] = useState<"ALL" | "1" | "2" | "3">("ALL");
+  const [roundStatusFilter, setRoundStatusFilter] = useState<"ALL" | RoundOutcomeStatus>("ALL");
+  const [savingRoundStatus, setSavingRoundStatus] = useState<1 | 2 | 3 | null>(null);
 
   const filteredApps = applications.filter((app) => {
     const matchesSearch =
@@ -2243,8 +2293,55 @@ export function AdminDashboard() {
     if (candidateJobFilter !== "ALL" && app.jobTitle !== candidateJobFilter) {
       return false;
     }
+    if (roundFilter !== "ALL" || roundStatusFilter !== "ALL") {
+      const overview = computeCandidateRoundStatuses(app as unknown as RoundSourceApp);
+      if (roundFilter !== "ALL" && String(overview.currentRound) !== roundFilter) {
+        return false;
+      }
+      if (roundStatusFilter !== "ALL") {
+        const targetRound =
+          roundFilter !== "ALL"
+            ? overview.rounds.find((r) => String(r.round) === roundFilter)
+            : overview.rounds.find((r) => r.isCurrent);
+        if (!targetRound || targetRound.status !== roundStatusFilter) {
+          return false;
+        }
+      }
+    }
     return true;
   });
+
+  const handleUpdateRoundStatus = async (app: ApplicationItem, round: 1 | 2 | 3, status: RoundOutcomeStatus) => {
+    setSavingRoundStatus(round);
+    try {
+      await api(tp(tenantSlug, `/admin/applications/${encodeURIComponent(app.id)}/round-status`), {
+        method: "PATCH",
+        json: { round, status },
+      });
+      const patchApp = (item: ApplicationItem): ApplicationItem => {
+        const nextOverrides = {
+          ...((item as unknown as RoundSourceApp).roundStatusOverrides ?? {}),
+          [round]: status,
+        };
+        const nextStage =
+          status === "REJECTED"
+            ? "REJECTED"
+            : status === "ON_HOLD"
+              ? "ON_HOLD"
+              : item.stage;
+        return { ...item, stage: nextStage, roundStatusOverrides: nextOverrides } as ApplicationItem;
+      };
+      setApplications((prev) => prev.map((a) => (a.id === app.id ? patchApp(a) : a)));
+      setActiveReviewApp((prev) => (prev && prev.id === app.id ? patchApp(prev) : prev));
+      const rName = round === 1 ? "First Round" : round === 2 ? "Second Round" : "Final Round";
+      const sName = status === "SHORTLISTED" ? "Shortlisted" : status === "ON_HOLD" ? "On Hold" : status === "REJECTED" ? "Rejected" : "Pending";
+      showFeedback(`${rName} status updated to ${sName}`);
+    } catch (error) {
+      showFeedback(adminErrorMessage(error, "Could not update round status."), "error");
+    } finally {
+      setSavingRoundStatus(null);
+    }
+  };
 
   const handleStageAdvance = async (targetStage: string, specificApp?: ApplicationItem) => {
     const app = specificApp || activeReviewApp;
@@ -3726,6 +3823,7 @@ export function AdminDashboard() {
                                     <th className="py-3.5 pl-6 pr-4">Candidate</th>
                                     <th className="py-3.5 px-4">Role</th>
                                     <th className="py-3.5 px-4">AI Score</th>
+                                    <th className="py-3.5 px-4">Round Status</th>
                                     <th className="py-3.5 px-4">Stage</th>
                                     <th className="py-3.5 pl-4 pr-6">Applied</th>
                                   </tr>
@@ -4076,6 +4174,15 @@ export function AdminDashboard() {
                               </div>
                             );
                           })()}
+
+                          {/* Candidate Round-wise Assessment Status */}
+                          <CandidateRoundStatusesCard
+                            overview={computeCandidateRoundStatuses(activeReviewApp as unknown as RoundSourceApp)}
+                            savingRound={savingRoundStatus}
+                            onChangeRoundStatus={(round, status) =>
+                              void handleUpdateRoundStatus(activeReviewApp, round, status)
+                            }
+                          />
 
                           {/* Candidate Submitted Resume */}
                           <div className="rounded-2xl border border-line bg-white px-5 py-3.5 flex items-center justify-between gap-4 shadow-xs">
@@ -4800,6 +4907,31 @@ export function AdminDashboard() {
                               <option value="ON_HOLD">On Hold</option>
                               <option value="REJECTED">Rejected</option>
                             </select>
+
+                            <select
+                              value={roundFilter}
+                              onChange={(e) => setRoundFilter(e.target.value as "ALL" | "1" | "2" | "3")}
+                              aria-label="Filter by current round"
+                              className="h-9 rounded-xl border border-line bg-white px-3 text-xs font-medium text-ink shadow-xs focus:border-brand focus:outline-none"
+                            >
+                              <option value="ALL">All rounds</option>
+                              <option value="1">First Round (R1)</option>
+                              <option value="2">Second Round (R2)</option>
+                              <option value="3">Final Round (R3)</option>
+                            </select>
+
+                            <select
+                              value={roundStatusFilter}
+                              onChange={(e) => setRoundStatusFilter(e.target.value as "ALL" | RoundOutcomeStatus)}
+                              aria-label="Filter by round status"
+                              className="h-9 rounded-xl border border-line bg-white px-3 text-xs font-medium text-ink shadow-xs focus:border-brand focus:outline-none"
+                            >
+                              <option value="ALL">All round statuses</option>
+                              <option value="PENDING">Pending</option>
+                              <option value="SHORTLISTED">Shortlisted</option>
+                              <option value="ON_HOLD">On Hold</option>
+                              <option value="REJECTED">Rejected</option>
+                            </select>
                           </div>
                         </div>
 
@@ -4825,6 +4957,7 @@ export function AdminDashboard() {
                                     <th className="py-3.5 pl-6 pr-4">Candidate</th>
                                     <th className="py-3.5 px-4">Job</th>
                                     <th className="py-3.5 px-4">AI Score</th>
+                                    <th className="py-3.5 px-4">Round Status</th>
                                     <th className="py-3.5 px-4">Stage</th>
                                     <th className="py-3.5 px-4">Next Action</th>
                                     <th className="py-3.5 px-4">Updated</th>
@@ -4859,6 +4992,11 @@ export function AdminDashboard() {
                                       </td>
                                       <td className="py-3.5 px-4">
                                         <ScoreBadge score={app.score} threshold={threshold} />
+                                      </td>
+                                      <td className="py-3.5 px-4">
+                                        <CandidateRoundsCell
+                                          overview={computeCandidateRoundStatuses(app as unknown as RoundSourceApp)}
+                                        />
                                       </td>
                                       <td className="py-3.5 px-4">
                                         <div className="space-y-0.5">
