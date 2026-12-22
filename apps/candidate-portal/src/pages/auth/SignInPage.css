@@ -113,13 +113,12 @@
 }
 
 .cl-form img.cl-logo {
-  /* The PNG has white padding around the mark: size it up and blend the white into the page. */
-  height: clamp(64px, 6vw, 92px);
+  /* Transparent, tightly cropped logo. */
+  height: clamp(40px, 3.6vw, 54px);
   width: auto;
   max-width: 100%;
   display: block;
-  margin: -8px auto 10px;
-  mix-blend-mode: multiply;
+  margin: 0 auto 22px;
 }
 
 .cl-form h3 {

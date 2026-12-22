@@ -9,7 +9,7 @@ import { applyBrand } from "@/lib/brand";
 import { RegisterForm } from "./RegisterForm";
 import "./SignInPage.css";
 
-const TALENTRA_LOGO = "/talentra-logo.png";
+const TALENTRA_LOGO = "/talentra-logo-transparent.png";
 
 function LeftJobContext({ jobRef }: { jobRef: string | null }) {
   const tenant = useTenantCtx();
