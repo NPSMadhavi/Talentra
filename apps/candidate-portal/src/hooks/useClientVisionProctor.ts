@@ -44,6 +44,19 @@ const OBJECT_DETECTOR_FALLBACK_MODEL =
   "https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite0/float16/1/efficientdet_lite0.tflite";
 /** Frame analysis interval. */
 const TICK_MS = 350;
+/**
+ * Object-detector passes, cycled per tick: the full frame (people + phones), then zoomed crops of
+ * the lower-left and lower-right of the frame where hands and phones usually are. A 448 px model
+ * sees a phone held low ~1.7× larger in a crop than in the downscaled full frame.
+ */
+const DETECTOR_PASSES: Array<null | { x: number; y: number; w: number; h: number }> = [
+  null,
+  { x: 0, y: 0.36, w: 0.6, h: 0.64 },
+  null,
+  { x: 0.4, y: 0.36, w: 0.6, h: 0.64 },
+];
+/** Person boxes from the last full-frame pass are reused on crop ticks for this long. */
+const PERSON_HOLD_MS = 900;
 /** Remote RF-DETR phone hits must be at least this confident to be fused in. */
 const REMOTE_PHONE_MIN_CONFIDENCE = 0.5;
 
@@ -126,6 +139,11 @@ export function useClientVisionProctor({
     canvas.height = 120;
     const ctx = canvas.getContext("2d", { willReadFrequently: true });
 
+    const tileCanvas = document.createElement("canvas");
+    const tileCtx = tileCanvas.getContext("2d");
+    let lastPersons: NormalizedBox[] = [];
+    let lastPersonsAt = 0;
+
     const yoloCanvas = document.createElement("canvas");
     yoloCanvas.width = 640;
     yoloCanvas.height = 480;
@@ -175,8 +193,8 @@ export function useClientVisionProctor({
             runningMode: "VIDEO",
             // Only the classes the rules use: nothing else can ever be reported as a phone.
             categoryAllowlist: ["cell phone", "person"],
-            scoreThreshold: 0.3,
-            maxResults: 6,
+            scoreThreshold: 0.35,
+            maxResults: 8,
           });
           return ObjectDetector.createFromOptions(vision, opts("GPU")).catch(() =>
             ObjectDetector.createFromOptions(vision, opts("CPU")),
@@ -216,7 +234,7 @@ export function useClientVisionProctor({
         if (faceLandmarker || faceDetector || objectDetector) {
           engineMode = "mediapipe_active";
           pushLog(
-            `MediaPipe Vision AI loaded (${faceLandmarker ? "478-pt FaceLandmarker + " : faceDetector ? "BlazeFace + " : ""}${objectDetector ? "EfficientDet-Lite0" : ""}).`,
+            `MediaPipe Vision AI loaded (${faceLandmarker ? "478-pt FaceLandmarker + " : faceDetector ? "BlazeFace + " : ""}${objectDetector ? "EfficientDet phone/person detector" : ""}).`,
             "info",
           );
         }
@@ -390,10 +408,28 @@ export function useClientVisionProctor({
           }
         }
 
-        // Fuse BOTH local MediaPipe ObjectDetector AND fresh remote RF-DETR detections
+        // Local MediaPipe ObjectDetector: full frame or a zoomed lower crop (see DETECTOR_PASSES).
         if (objectDetector) {
+          const pass = DETECTOR_PASSES[tickCount % DETECTOR_PASSES.length] ?? null;
           try {
-            const objRes = objectDetector.detectForVideo(video, ts);
+            let source: HTMLVideoElement | HTMLCanvasElement = video;
+            let ox = 0;
+            let oy = 0;
+            if (pass && tileCtx) {
+              const sx = Math.round(pass.x * vw);
+              const sy = Math.round(pass.y * vh);
+              const sw = Math.round(pass.w * vw);
+              const sh = Math.round(pass.h * vh);
+              if (tileCanvas.width !== sw || tileCanvas.height !== sh) {
+                tileCanvas.width = sw;
+                tileCanvas.height = sh;
+              }
+              tileCtx.drawImage(video, sx, sy, sw, sh, 0, 0, sw, sh);
+              source = tileCanvas;
+              ox = sx;
+              oy = sy;
+            }
+            const objRes = objectDetector.detectForVideo(source, ts);
             for (const d of objRes.detections || []) {
               const cat = d.categories?.[0];
               if (!cat) continue;
@@ -402,17 +438,25 @@ export function useClientVisionProctor({
               const bb = d.boundingBox;
               const box: NormalizedBox = bb
                 ? {
-                    x: (bb.originX || 0) / vw,
-                    y: (bb.originY || 0) / vh,
+                    x: ((bb.originX || 0) + ox) / vw,
+                    y: ((bb.originY || 0) + oy) / vh,
                     w: (bb.width || 0) / vw,
                     h: (bb.height || 0) / vh,
                     confidence: score,
                     label,
                   }
                 : { x: 0, y: 0, w: 0, h: 0, confidence: score, label };
-              labels.push(`${label} (${Math.round(score * 100)}%)`);
-              if (label === "person") persons.push(box);
-              else if (isPhoneLabel(label)) phoneHits.push(box);
+              labels.push(`${label} (${Math.round(score * 100)}%)${pass ? " [zoom]" : ""}`);
+              if (label === "person") {
+                // A crop only shows part of a person; people are counted from full-frame passes.
+                if (!pass) persons.push(box);
+              } else if (isPhoneLabel(label)) phoneHits.push(box);
+            }
+            if (!pass) {
+              lastPersons = persons.slice();
+              lastPersonsAt = nowWall;
+            } else if (nowWall - lastPersonsAt <= PERSON_HOLD_MS) {
+              persons.push(...lastPersons);
             }
           } catch {}
         }

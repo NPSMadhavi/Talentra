@@ -61,12 +61,6 @@ test("chemical scenario: QC rule, hidden answers stripped, starts upset, solvabl
   const initial = runChemicalChecks(spec, sc.initialControls, false).results;
   assert.ok(initial.filter((r) => !r.passed).length >= 3, "scenario should start upset");
 
-  const decisions = Object.fromEntries(sc.batchSamples.map((b) => [b.batchId, qcDecision(b)]));
-  let solved = false;
-  for (const feedFlowLpm of [25, 35, 45]) for (const coolantValvePct of [20, 35, 50, 65]) for (const catalystDoseGpm of [8, 14, 20]) {
-    const controls = { feedFlowLpm, coolantValvePct, agitatorRpm: 150, catalystDoseGpm, refluxRatio: 2.5, reboilerDutyKw: 100, reliefValvePct: 0, batchDecisions: decisions };
-    const report = await gradeRound2Submission({ spec, chemicalState: controls });
-    if (report.passed && report.overallScore === 100) solved = true;
-  }
-  assert.ok(solved, "a full-marks operating point must exist");
+  const report = await gradeRound2Submission({ spec, chemicalState: sc.referenceControls });
+  assert.ok(report.passed && report.overallScore === 100, "a full-marks operating point must exist");
 });

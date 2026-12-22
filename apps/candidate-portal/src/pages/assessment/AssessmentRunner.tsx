@@ -119,6 +119,7 @@ export function AssessmentRunner({
   const pending = useRef<Record<string, number[] | string>>({});
   const saveTimer = useRef<number>();
   const finished = useRef(false);
+  const lastNavClickRef = useRef(0);
 
   // Proctoring Telemetry State
   const [violationReports, setViolationReports] = useState<ProctoringViolationReport[]>([]);
@@ -571,25 +572,19 @@ export function AssessmentRunner({
   }
 
   const q = attempt.questions[i]!;
+  /** A double click (or a bouncing mouse button) on "Save & next" must move one question, not two. */
+  const acceptNavClick = () => {
+    const now = Date.now();
+    if (now - lastNavClickRef.current < 400) return false;
+    lastNavClickRef.current = now;
+    return true;
+  };
   const isQuestionAnswered = (question: AttemptDto["questions"][number]) => {
     const v = answers[question.id];
     return question.type === "TEXT"
       ? typeof v === "string" && v.trim().length > 0
       : Array.isArray(v) && v.length > 0;
   };
-  const findNextUnansweredIndex = (fromIndex: number): number => {
-    const total = attempt.questions.length;
-    for (let idx = fromIndex + 1; idx < total; idx++) {
-      const candidateQ = attempt.questions[idx];
-      if (candidateQ && !isQuestionAnswered(candidateQ)) return idx;
-    }
-    for (let idx = 0; idx < fromIndex; idx++) {
-      const candidateQ = attempt.questions[idx];
-      if (candidateQ && !isQuestionAnswered(candidateQ)) return idx;
-    }
-    return -1;
-  };
-  const nextUnansweredIdx = findNextUnansweredIndex(i);
   const unanswered = attempt.questions.filter((x) => !isQuestionAnswered(x)).length;
   const mm = Math.max(0, Math.floor(left / 60));
   const ss = Math.max(0, Math.floor(left % 60));
@@ -884,27 +879,26 @@ export function AssessmentRunner({
                   <Button
                     variant="ghost"
                     onClick={() => {
+                      if (!acceptNavClick()) return;
                       if (q.id) setVisitedIds((prev) => (prev.includes(q.id) ? prev : [...prev, q.id]));
                       if (flaggedIds.includes(q.id)) {
                         setFlaggedIds((prev) => prev.filter((id) => id !== q.id));
                       } else {
                         setFlaggedIds((prev) => [...prev, q.id]);
-                        if (i < attempt.questions.length - 1) setI(i + 1);
+                        if (i < attempt.questions.length - 1) setI(Math.min(i + 1, attempt.questions.length - 1));
                         else setReviewMode(true);
                       }
                     }}
                   >
                     {flaggedIds.includes(q.id) ? "Unmark" : "Mark for review & next"}
                   </Button>
-                  {nextUnansweredIdx !== -1 || i < attempt.questions.length - 1 ? (
+                  {i < attempt.questions.length - 1 ? (
                     <Button
                       onClick={() => {
+                        // Always the next question in order: never jump past questions in between.
+                        if (!acceptNavClick()) return;
                         if (q.id) setVisitedIds((prev) => (prev.includes(q.id) ? prev : [...prev, q.id]));
-                        if (nextUnansweredIdx !== -1) {
-                          setI(nextUnansweredIdx);
-                        } else {
-                          setI(i + 1);
-                        }
+                        setI(Math.min(i + 1, attempt.questions.length - 1));
                       }}
                     >
                       Save &amp; next

@@ -10,22 +10,25 @@ import type { ResumeSummary } from "@verity/shared";
 import { env } from "../config/env.js";
 import { logger } from "../utils/logger.js";
 import { callAiJson } from "./ai.service.js";
+import { canonicalChemicalAssertions, type ChemicalControlInputs } from "./chemicalPhysics.service.js";
 import {
-  DEFAULT_CHEMICAL_ASSERTIONS,
-  DEFAULT_CHEMICAL_CONTROLS,
-  simulateChemicalPlantState,
-  type ChemicalBatchSample,
-  type ChemicalControlInputs,
-  type ChemicalStateAssertion,
-} from "./chemicalPhysics.service.js";
+  CHEMICAL_SCENARIO_VERSION,
+  QC_RULE as QC_RULE_TEXT,
+  ROBUSTNESS_CHECKS,
+  chemicalBrief,
+  chemicalGuide,
+  chemicalSafetyVeto,
+  chemicalScenario,
+  evaluateChemicalChecks,
+  validateChemicalScenario,
+  type ChemicalRobustnessCheck,
+  type ChemicalSandboxSpec,
+} from "./chemicalTask.service.js";
 import { isCodeLanguage, LANGUAGE_LABELS, runCodeTests, type CodeLanguage, type CodeRunSummary, type CodeTestStatus } from "./codeRunner.service.js";
 import {
   generateCodingTask,
-  int,
-  rngFrom,
   ROUND2_PASS_PERCENTAGE,
   type CodingChallenge,
-  type Rng,
 } from "./codingChallenge.service.js";
 
 export type ItSandboxRuntime = "node" | "typescript" | "python" | "java" | "react";
@@ -53,28 +56,14 @@ export interface Round2OrchestratorProfile {
   runtime?: ItSandboxRuntime;
 }
 
-export interface ChemicalRobustnessCheck {
-  id: string;
-  title: string;
-  feedTempDeltaC?: number;
-  feedFlowFactor?: number;
-}
+export type { ChemicalRobustnessCheck };
 
 export interface Round2TaskSpec {
   domain: "IT" | "CHEMICAL";
   orchestratorProfile?: Round2OrchestratorProfile;
   itSandbox?: { runtime: ItSandboxRuntime; runnerMode: "LOCAL_PROCESS"; entryFile: string };
   codingChallenge?: CodingChallenge;
-  chemicalSandbox?: {
-    scenarioType: "CSTR_REACTOR";
-    initialControls: ChemicalControlInputs;
-    batchSamples: ChemicalBatchSample[];
-    targetAssertions: ChemicalStateAssertion[];
-    qcRule: string;
-    /** Server-only hidden disturbance tests. */
-    robustnessChecks?: ChemicalRobustnessCheck[];
-    passPercentage: number;
-  };
+  chemicalSandbox?: ChemicalSandboxSpec;
   title: string;
   description: string;
   problemStatement: string;
@@ -191,82 +180,8 @@ export function detectOrchestratorProfile(input: {
 }
 
 // ── chemical scenario ──────────────────────────────────────────────────────
-
-const QC_SPEC = { specAssayMin: 99.0, specMoistureMax: 0.25, specImpurityMax: 100 };
-export const QC_RULE =
-  "QUARANTINE if impurity is more than 3× its limit or assay is more than 3.0 points below the minimum. Otherwise REWORK if any result is out of spec. Otherwise RELEASE.";
-
-export function qcDecision(b: Pick<ChemicalBatchSample, "assayPct" | "moisturePct" | "impurityPpm" | "specAssayMin" | "specMoistureMax" | "specImpurityMax">) {
-  if (b.impurityPpm > 3 * b.specImpurityMax || b.assayPct < b.specAssayMin - 3) return "QUARANTINE" as const;
-  if (b.assayPct < b.specAssayMin || b.moisturePct > b.specMoistureMax || b.impurityPpm > b.specImpurityMax) return "REWORK" as const;
-  return "RELEASE" as const;
-}
-
-const r2 = (n: number) => Math.round(n * 100) / 100;
-
-function generateBatches(r: Rng, count: number): ChemicalBatchSample[] {
-  const kinds: Array<"RELEASE" | "REWORK" | "QUARANTINE"> = ["RELEASE", "REWORK", "QUARANTINE"];
-  while (kinds.length < count) kinds.push(kinds[int(r, 0, 2)]!);
-  for (let i = kinds.length - 1; i > 0; i--) {
-    const j = int(r, 0, i);
-    [kinds[i], kinds[j]] = [kinds[j]!, kinds[i]!];
-  }
-  const base = int(r, 2400, 2900);
-  return kinds.map((kind, i) => {
-    let assayPct = r2(99 + r() * 0.9);
-    let moisturePct = r2(0.05 + r() * 0.17);
-    let impurityPpm = int(r, 15, 95);
-    if (kind === "REWORK") {
-      const which = int(r, 0, 2);
-      if (which === 0) assayPct = r2(97.2 + r() * 1.6);
-      if (which === 1) moisturePct = r2(0.27 + r() * 0.3);
-      if (which === 2) impurityPpm = int(r, 110, 280);
-    } else if (kind === "QUARANTINE") {
-      if (r() < 0.5) impurityPpm = int(r, 320, 900);
-      else assayPct = r2(92 + r() * 3.5);
-    }
-    const sample = { batchId: `BATCH-${base + i}`, product: "API-Solvent Grade A", assayPct, moisturePct, impurityPpm, ...QC_SPEC };
-    return { ...sample, expectedDecision: qcDecision(sample) };
-  });
-}
-
-const PLANT_ASSERTIONS = DEFAULT_CHEMICAL_ASSERTIONS.filter((a) => a.metric !== "batchQcScore");
-
-function upsetControls(r: Rng, feedTempC: number): ChemicalControlInputs {
-  for (let i = 0; i < 400; i++) {
-    const c: ChemicalControlInputs = {
-      feedFlowLpm: int(r, 30, 95),
-      feedTempC,
-      coolantValvePct: int(r, 10, 95),
-      agitatorRpm: int(r, 8, 50) * 10,
-      catalystDoseGpm: int(r, 8, 42),
-      refluxRatio: int(r, 6, 50) / 10,
-      reboilerDutyKw: int(r, 16, 72) * 5,
-      reliefValvePct: int(r, 0, 60),
-      batchDecisions: {},
-    };
-    const failing = simulateChemicalPlantState(c, [], PLANT_ASSERTIONS).assertionResults.filter((a) => !a.passed).length;
-    if (failing >= 3) return c;
-  }
-  return { ...DEFAULT_CHEMICAL_CONTROLS, feedTempC, coolantValvePct: 15, catalystDoseGpm: 38, batchDecisions: {} };
-}
-
-export function chemicalScenario(seed: string) {
-  const r = rngFrom(`chem:${seed}`);
-  const feedTempC = int(r, 38, 52);
-  return {
-    scenarioType: "CSTR_REACTOR" as const,
-    initialControls: upsetControls(r, feedTempC),
-    batchSamples: generateBatches(r, 4),
-    targetAssertions: PLANT_ASSERTIONS,
-    qcRule: QC_RULE,
-    robustnessChecks: [
-      { id: "robust-feed-temp", title: "Robustness: feed temperature +6 °C upset", feedTempDeltaC: 6 },
-      { id: "robust-feed-flow", title: "Robustness: feed flow +10% surge", feedFlowFactor: 1.1 },
-    ],
-    passPercentage: ROUND2_PASS_PERCENTAGE,
-  };
-}
+// Scenario, brief, checks and the reference solver live in chemicalTask.service.ts.
+export { QC_RULE, chemicalScenario, qcDecision } from "./chemicalTask.service.js";
 
 // ── generation ─────────────────────────────────────────────────────────────
 
@@ -290,42 +205,21 @@ export async function generateRound2TechnicalProject(input: {
 
   if (profile.domain === "CHEMICAL") {
     const scenario = chemicalScenario(input.seed);
-    const durationMinutes = input.durationMinutes || 45;
+    const problems = validateChemicalScenario(scenario);
+    if (problems.length) logger.warn({ problems }, "Chemical Round 2 variant failed validation");
+    const brief = chemicalBrief(role, scenario);
     return {
       domain: "CHEMICAL",
       orchestratorProfile: profile,
       chemicalSandbox: scenario,
-      title: `${role}: Reactor Stabilisation & QC Release`,
-      description: "Bring an upset CSTR + distillation train back to safe steady state and disposition the QC batches.",
-      problemStatement: `The plant is running off-spec. Feed arrives at ${scenario.initialControls.feedTempC} °C, which you cannot change. Use the coolant valve, agitator, catalyst feed, reflux ratio, reboiler duty and relief valve to bring the reactor to 78–92 °C at ≤ 3.6 bar with ≥ 98.5% overhead purity, ≥ 84% yield, flooding ≤ 78% and no alarms. Then decide RELEASE / REWORK / QUARANTINE for every QC batch.`,
-      objectives: ["Stabilise reactor temperature and pressure", "Meet purity and yield targets without flooding", "Disposition every QC batch correctly"],
-      functionalRequirements: PLANT_ASSERTIONS.map((a) => a.title),
-      technicalRequirements: [`QC rule: ${QC_RULE}`, "Your operating point must also tolerate small feed disturbances (hidden checks)."],
+      ...brief,
       requiredTechnologies: profile.stackOrUnitOps,
-      expectedDeliverables: ["Final operating parameters", "QC decisions", "Short engineering rationale"],
-      implementationInstructions: [
-        "Adjust the controls and press Run Simulation to see which plant targets pass.",
-        "QC batch decisions and disturbance checks are graded only when you submit.",
-        `You pass with at least ${scenario.passPercentage}% of all checks and no runaway risk.`,
-      ],
-      evaluationCriteria: [
-        { id: "plant", name: "Plant targets", description: "Visible steady-state checks", maxMarks: 50 },
-        { id: "qc", name: "QC disposition", description: "Hidden: one check per batch", maxMarks: 33 },
-        { id: "robust", name: "Robustness", description: "Hidden: feed disturbance checks", maxMarks: 17 },
-      ],
-      testCases: PLANT_ASSERTIONS.map((a) => ({
-        id: a.id,
-        title: a.title,
-        input: `Metric: ${a.metric}`,
-        expectedBehavior: a.op === "between" ? `${a.target}–${a.targetMax}${a.unit || ""}` : `${a.op === "gte" ? "≥ " : a.op === "lte" ? "≤ " : ""}${a.target}${a.unit ? ` ${a.unit}` : ""}`,
-      })),
       starterFiles: [],
-      durationMinutes,
+      durationMinutes: input.durationMinutes || 45,
       totalMarks: 100,
       difficulty,
-      scoringRubric: { pass: `≥ ${scenario.passPercentage}% of checks and plant not in runaway risk`, fail: "Below threshold or runaway risk" },
       generatedAt,
-      generatedModel: "chemical-scenario-v2",
+      generatedModel: `chemical-scenario-v${CHEMICAL_SCENARIO_VERSION}`,
     };
   }
 
@@ -384,11 +278,21 @@ export function candidateTaskSpec(spec: Round2TaskSpec | null | undefined) {
     out.codingChallenge = { ...rest, totalTests: tests.length, hiddenTestCount: tests.filter((t) => t.hidden).length };
   }
   if (spec.chemicalSandbox) {
-    const { robustnessChecks, ...rest } = spec.chemicalSandbox;
+    const { robustnessChecks, referenceControls: _ref, ...rest } = spec.chemicalSandbox;
+    // The brief is always rebuilt from the scenario, so tasks generated before a wording fix get it too.
+    const role = String(spec.title || "").split(":")[0]?.trim() || "Engineer";
+    const brief = chemicalBrief(role, spec.chemicalSandbox);
+    Object.assign(out, brief, { testCases: brief.testCases });
+    const { reliefValvePct: _psv, ...initialControls } = rest.initialControls;
     out.chemicalSandbox = {
       ...rest,
+      initialControls,
+      targetAssertions: canonicalChemicalAssertions(rest.targetAssertions),
+      qcRule: QC_RULE_TEXT,
       batchSamples: rest.batchSamples.map(({ expectedDecision: _hidden, ...b }) => b),
-      hiddenCheckCount: rest.batchSamples.length + (robustnessChecks?.length ?? 0),
+      hiddenCheckCount: rest.batchSamples.length + (robustnessChecks?.length || ROBUSTNESS_CHECKS.length),
+      robustnessCheckCount: robustnessChecks?.length || ROBUSTNESS_CHECKS.length,
+      guide: chemicalGuide(spec.chemicalSandbox),
     };
   }
   return out;
@@ -398,59 +302,12 @@ export function candidateTaskSpec(spec: Round2TaskSpec | null | undefined) {
 
 export function runChemicalChecks(spec: Round2TaskSpec, controls: Partial<ChemicalControlInputs> | null | undefined, includeHidden: boolean) {
   const cfg = spec.chemicalSandbox!;
-  // Feed temperature is a plant condition, not a candidate control.
-  const inputs = { ...cfg.initialControls, ...(controls || {}), feedTempC: cfg.initialControls.feedTempC };
-  const { state } = simulateChemicalPlantState(inputs, cfg.batchSamples, cfg.targetAssertions);
-  const plant = simulateChemicalPlantState(inputs, [], cfg.targetAssertions).assertionResults;
-  const results: Round2TestResult[] = plant.map((a) => ({
-    id: a.id,
-    title: a.title,
-    category: "Plant targets",
-    hidden: false,
-    passed: a.passed,
-    status: a.passed ? "PASSED" : "FAILED",
-    expected: a.expected,
-    actual: a.actual,
-  }));
-  if (includeHidden) {
-    const decisions = inputs.batchDecisions || {};
-    for (const b of cfg.batchSamples) {
-      const got = decisions[b.batchId];
-      results.push({
-        id: `qc-${b.batchId}`,
-        title: `QC disposition ${b.batchId}`,
-        category: "QC disposition",
-        hidden: true,
-        passed: got === b.expectedDecision,
-        status: got === b.expectedDecision ? "PASSED" : "FAILED",
-        expected: b.expectedDecision,
-        actual: got || "No decision",
-      });
-    }
-    for (const check of cfg.robustnessChecks || []) {
-      const disturbed = {
-        ...inputs,
-        feedTempC: inputs.feedTempC + (check.feedTempDeltaC || 0),
-        feedFlowLpm: Math.round(Number(inputs.feedFlowLpm) * (check.feedFlowFactor || 1)),
-      };
-      const s = simulateChemicalPlantState(disturbed, [], cfg.targetAssertions).state;
-      const ok = s.safetyStatus !== "RUNAWAY_RISK" && s.reactorTempC <= 94 && s.reactorPressureBar <= 3.6;
-      results.push({
-        id: check.id,
-        title: check.title,
-        category: "Robustness",
-        hidden: true,
-        passed: ok,
-        status: ok ? "PASSED" : "FAILED",
-        expected: "≤ 94 °C, ≤ 3.6 bar, no runaway",
-        actual: `${s.reactorTempC} °C, ${s.reactorPressureBar} bar, ${s.safetyStatus}`,
-      });
-    }
-  }
+  const { inputs, state, results } = evaluateChemicalChecks(cfg, controls, includeHidden);
   const decided = Object.values(inputs.batchDecisions || {}).filter(Boolean).length;
   return {
+    inputs,
     state,
-    results,
+    results: results as Round2TestResult[],
     /** Candidate-safe live state: does not reveal whether QC decisions are right. */
     publicState: { ...state, batchCorrectCount: decided, batchQcScore: undefined },
   };
@@ -491,12 +348,14 @@ export async function gradeRound2Submission(input: {
   const evaluatedAt = new Date().toISOString();
 
   if (spec.domain === "CHEMICAL" && spec.chemicalSandbox) {
-    const { state, results } = runChemicalChecks(spec, input.chemicalState, true);
+    const { inputs, state, results } = runChemicalChecks(spec, input.chemicalState, true);
     const summary = summarise(results);
     const pct = Math.round((summary.passed / Math.max(1, summary.total)) * 100);
     const passPct = spec.chemicalSandbox.passPercentage ?? ROUND2_PASS_PERCENTAGE;
-    const safe = state.safetyStatus !== "RUNAWAY_RISK";
-    const passed = pct >= passPct && safe;
+    const veto = chemicalSafetyVeto(state);
+    const passed = pct >= passPct && veto.safe;
+    const undecided = spec.chemicalSandbox.batchSamples.filter((b) => !inputs.batchDecisions?.[b.batchId]).map((b) => b.batchId);
+    const p2 = (n: number) => n.toFixed(2);
     return {
       overallScore: pct,
       maxScore: 100,
@@ -507,18 +366,24 @@ export async function gradeRound2Submission(input: {
       testResults: results,
       testExecutionResults: results.map((r) => ({ testCase: r.title, passed: r.passed, details: `expected ${r.expected ?? "-"}, got ${r.actual ?? "-"}` })),
       criteriaScores: byCategory(results),
-      chemicalState: state,
+      chemicalState: { ...state, submittedSettings: inputs, mandatorySafetyMet: veto.safe },
       skillsDemonstrated: [...new Set(results.filter((r) => r.passed).map((r) => r.category))],
       skillsMissing: [...new Set(results.filter((r) => !r.passed).map((r) => r.category))],
-      codeQualityAnalysis: `Final state: ${state.reactorTempC} °C, ${state.reactorPressureBar} bar, purity ${state.overheadPurityPct}%, yield ${state.yieldPct}%, flooding ${state.floodingPct}%, ${state.safetyStatus}.`,
+      codeQualityAnalysis: `Submitted settings: feed ${inputs.feedFlowLpm} L/min, coolant ${inputs.coolantValvePct}%, agitator ${inputs.agitatorRpm} rpm, catalyst ${inputs.catalystDoseGpm} g/min, reflux ${inputs.refluxRatio}, reboiler ${inputs.reboilerDutyKw} kW. Final state: ${state.reactorTempC} °C, ${p2(state.reactorPressureBar)} barg, purity ${state.overheadPurityPct}%, yield ${state.yieldPct}%, column load ${state.floodingPct}% of flood, PSV-201 ${state.psvStatus.toLowerCase()}, ${state.safetyStatus}.`,
       technicalStrengths: results.filter((r) => r.passed).map((r) => r.title),
-      weaknessesAndImprovements: results.filter((r) => !r.passed).map((r) => `${r.title}: expected ${r.expected}, got ${r.actual}`),
-      summary: `${summary.passed}/${summary.total} checks passed (${pct}%).${safe ? "" : " Plant left in runaway risk."} ${passed ? "Meets" : "Does not meet"} the ${passPct}% pass mark.`,
+      weaknessesAndImprovements: [
+        ...results.filter((r) => !r.passed).map((r) => `${r.title}: expected ${r.expected}, got ${r.actual}`),
+        ...(undecided.length ? [`No QC decision for ${undecided.join(", ")}`] : []),
+      ],
+      summary:
+        `${summary.passed}/${summary.total} checks passed (${pct}%).` +
+        (veto.safe ? " Mandatory safety condition met." : ` Mandatory safety condition not met: ${veto.criticalAlarms.join("; ")}.`) +
+        ` ${passed ? "Meets" : "Does not meet"} the pass rule (≥ ${passPct}% and no critical alarm).`,
       recommendation: passed ? "PASS" : "FAIL",
       confidence: 1,
-      evaluationLimitations: "Graded by deterministic process simulation and QC rules.",
+      evaluationLimitations: "Graded by a deterministic steady-state simulation and the published QC rule; the server recomputes every check from the submitted settings. Engineering notes are for the hiring team and are not auto-scored.",
       evaluatedAt,
-      evaluatedModel: "chemical-simulator",
+      evaluatedModel: `chemical-simulator-v${CHEMICAL_SCENARIO_VERSION}`,
     };
   }
 

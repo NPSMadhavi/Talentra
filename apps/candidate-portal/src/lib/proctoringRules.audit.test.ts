@@ -141,20 +141,39 @@ test("head: a small turn while reading is fine; a large sustained turn is flagge
   assert.ok(big.includes("head_pose_deviation"));
 });
 
-test("phone: confirmed within 2 frames, instant when very confident, never for other objects or single glitches", () => {
+test("phone: quick on a real phone, never on low scores, other objects, the face or jumping noise", () => {
   const face: NormalizedBox = { x: 0.35, y: 0.2, w: 0.25, h: 0.3, confidence: 0.92 };
-  const phone = (c: number, label = "cell phone"): NormalizedBox => ({ x: 0.55, y: 0.45, w: 0.1, h: 0.18, confidence: c, label });
+  const phone = (c: number, label = "cell phone", x = 0.62, y = 0.55): NormalizedBox => ({ x, y, w: 0.1, h: 0.18, confidence: c, label });
   const tick = (state: ReturnType<typeof createInitialClientProctorState>, t: number, hits: NormalizedBox[]) =>
     evaluateClientProctorTick(state, { faces: [face], persons: [], phoneHits: hits }, t).signals.filter((s) => s.eventType === "phone_detected").length;
 
-  // Single-frame glitches and non-phone labels never alert.
+  // The screenshot case: a 40% "phone" flickering for a long time never alerts.
   let s = createInitialClientProctorState();
   let t = 10_000;
   let n = 0;
+  for (let i = 0; i < 60; i++) n += tick(s, (t += 350), [phone(0.4)]);
+  assert.equal(n, 0);
+
+  // Single-frame glitches and non-phone labels never alert.
+  s = createInitialClientProctorState();
+  n = 0;
   for (let i = 0; i < 30; i++) {
     t += 350;
-    n += tick(s, t, i % 6 === 0 ? [phone(0.55)] : i % 6 === 3 ? [phone(0.9, "remote"), phone(0.9, "mouse")] : []);
+    n += tick(s, t, i % 9 === 0 ? [phone(0.6)] : i % 6 === 3 ? [phone(0.95, "remote"), phone(0.95, "mouse")] : []);
   }
+  assert.equal(n, 0);
+
+  // Moderate hits that jump around the frame (noise) are different objects: no alert.
+  s = createInitialClientProctorState();
+  n = 0;
+  const spots = [[0.05, 0.6], [0.8, 0.1], [0.45, 0.75], [0.1, 0.05], [0.8, 0.7]];
+  for (let i = 0; i < 25; i++) n += tick(s, (t += 350), [phone(0.58, "cell phone", spots[i % 5]![0], spots[i % 5]![1])]);
+  assert.equal(n, 0);
+
+  // A box on the middle of the face (glasses, nostrils) is never a phone.
+  s = createInitialClientProctorState();
+  n = 0;
+  for (let i = 0; i < 10; i++) n += tick(s, (t += 350), [{ x: 0.42, y: 0.28, w: 0.1, h: 0.08, confidence: 0.8, label: "cell phone" }]);
   assert.equal(n, 0);
 
   // Implausible shapes (a whole-frame box, a thin sliver) are not phones.
@@ -166,18 +185,30 @@ test("phone: confirmed within 2 frames, instant when very confident, never for o
   }
   assert.equal(n, 0);
 
-  // Two consecutive moderate frames → alert on the 2nd frame (≈0.35s).
+  // A held phone (same place, typical 0.6–0.7 scores) alerts on the 2nd sighting.
   s = createInitialClientProctorState();
-  assert.equal(tick(s, (t += 350), [phone(0.5)]), 0);
-  assert.equal(tick(s, (t += 350), [phone(0.52)]), 1);
+  assert.equal(tick(s, (t += 350), [phone(0.64)]), 0);
+  assert.equal(tick(s, (t += 350), [phone(0.68, "cell phone", 0.63, 0.56)]), 1);
   // Same continuous episode → no second alert.
   let extra = 0;
   for (let i = 0; i < 40; i++) extra += tick(s, (t += 350), [phone(0.85)]);
   assert.equal(extra, 0);
 
+  // A weaker but steady phone (seen only every other frame, as with zoomed crops) alerts by the 3rd sighting.
+  s = createInitialClientProctorState();
+  n = 0;
+  let firstAt = -1;
+  for (let i = 0; i < 6; i++) {
+    const got = tick(s, (t += 350), i % 2 === 0 ? [phone(0.55)] : []);
+    if (got && firstAt < 0) firstAt = i;
+    n += got;
+  }
+  assert.equal(n, 1);
+  assert.equal(firstAt, 4);
+
   // One very confident frame → immediate.
   s = createInitialClientProctorState();
-  assert.equal(tick(s, (t += 350), [phone(0.8)]), 1);
+  assert.equal(tick(s, (t += 350), [phone(0.92)]), 1);
 });
 
 test("dual-person NMS eliminates single-person ghosts and emits one strike per episode", () => {

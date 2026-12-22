@@ -81,8 +81,8 @@ export interface ClientProctorState {
   multiPersonEpisodeActive: boolean;
   multiPersonClearSinceMs: number | null;
   lastMultiPersonAlertAt: number;
-  /** Top phone score of the most recent ticks (newest last). */
-  phoneScores: number[];
+  /** Phone candidates followed across frames (a real phone stays in one place; noise jumps around). */
+  phoneTracks: PhoneTrack[];
   phoneEpisodeActive: boolean;
   phoneClearSinceMs: number | null;
   lastPhoneAlertAt: number;
@@ -115,7 +115,7 @@ export function createInitialClientProctorState(): ClientProctorState {
     multiPersonEpisodeActive: false,
     multiPersonClearSinceMs: null,
     lastMultiPersonAlertAt: -Infinity,
-    phoneScores: [],
+    phoneTracks: [],
     phoneEpisodeActive: false,
     phoneClearSinceMs: null,
     lastPhoneAlertAt: -Infinity,
@@ -149,9 +149,87 @@ export function isPlausiblePhoneBox(b: NormalizedBox): boolean {
   return aspect <= 3.4;
 }
 
-export const PHONE_MIN_CONFIDENCE = 0.4;
-/** A single frame this confident is enough on its own. */
-export const PHONE_INSTANT_CONFIDENCE = 0.72;
+/** A detection below this is ignored outright (COCO "cell phone" misfires on hands, remotes and dark shapes at 0.3–0.45). */
+export const PHONE_MIN_CONFIDENCE = 0.45;
+/** One frame this confident is enough on its own. */
+export const PHONE_INSTANT_CONFIDENCE = 0.9;
+/** Two sightings of the same object with this mean score confirm a phone (~0.35–0.7 s). */
+export const PHONE_PAIR_MEAN = 0.62;
+/** Three sightings of the same object with this mean score confirm a phone (~0.7–1.1 s). */
+export const PHONE_TRIPLE_MEAN = 0.52;
+/** Sightings older than this no longer count. */
+export const PHONE_TRACK_WINDOW_MS = 2_500;
+
+export interface PhoneTrack {
+  box: NormalizedBox;
+  hits: Array<{ t: number; score: number }>;
+  lastSeen: number;
+}
+
+/** True when the box sits on the inner part of a face (glasses, nostrils, a beard are not phones). */
+export function phoneBoxOnFace(p: NormalizedBox, faces: NormalizedBox[]): boolean {
+  if (p.w <= 0 || p.h <= 0) return false;
+  const cx = p.x + p.w / 2;
+  const cy = p.y + p.h / 2;
+  return faces.some((f) => {
+    if (f.w <= 0 || f.h <= 0) return false;
+    const inner = { x: f.x + f.w * 0.2, y: f.y + f.h * 0.2, w: f.w * 0.6, h: f.h * 0.6 };
+    const centreInside = cx >= inner.x && cx <= inner.x + inner.w && cy >= inner.y && cy <= inner.y + inner.h;
+    return centreInside || computeBoxIoU(p, f) > 0.45;
+  });
+}
+
+function sameObject(a: NormalizedBox, b: NormalizedBox): boolean {
+  if (a.w <= 0 || b.w <= 0) return true; // no geometry: treat score-only hits as one object
+  if (computeBoxIoU(a, b) >= 0.15) return true;
+  const dx = a.x + a.w / 2 - (b.x + b.w / 2);
+  const dy = a.y + a.h / 2 - (b.y + b.h / 2);
+  return Math.hypot(dx, dy) <= Math.max(a.w, a.h, b.w, b.h) * 0.6 + 0.04;
+}
+
+/** Feed one frame's phone candidates into the tracks; returns the best confirmed track, if any. */
+export function updatePhoneTracks(tracks: PhoneTrack[], hits: NormalizedBox[], now: number): { confirmed: PhoneTrack | null; tracks: PhoneTrack[] } {
+  const live = tracks
+    .map((t) => ({ ...t, hits: t.hits.filter((h) => now - h.t <= PHONE_TRACK_WINDOW_MS) }))
+    .filter((t) => t.hits.length > 0 && now - t.lastSeen <= PHONE_TRACK_WINDOW_MS);
+  const used = new Set<PhoneTrack>();
+  for (const hit of [...hits].sort((a, b) => b.confidence - a.confidence)) {
+    const match = live.find((t) => !used.has(t) && sameObject(t.box, hit));
+    if (match) {
+      used.add(match);
+      match.hits.push({ t: now, score: hit.confidence });
+      match.lastSeen = now;
+      if (hit.w > 0 && match.box.w > 0) {
+        const k = 0.5;
+        match.box = {
+          x: match.box.x + (hit.x - match.box.x) * k,
+          y: match.box.y + (hit.y - match.box.y) * k,
+          w: match.box.w + (hit.w - match.box.w) * k,
+          h: match.box.h + (hit.h - match.box.h) * k,
+          confidence: hit.confidence,
+          label: hit.label,
+        };
+      }
+    } else if (live.length < 6) {
+      const t: PhoneTrack = { box: { ...hit }, hits: [{ t: now, score: hit.confidence }], lastSeen: now };
+      live.push(t);
+      used.add(t);
+    }
+  }
+  let confirmed: PhoneTrack | null = null;
+  for (const t of live) {
+    const scores = t.hits.map((h) => h.score);
+    const max = Math.max(...scores);
+    const mean = scores.reduce((a, b) => a + b, 0) / scores.length;
+    const ok =
+      (t.lastSeen === now && max >= PHONE_INSTANT_CONFIDENCE) ||
+      (scores.length >= 2 && mean >= PHONE_PAIR_MEAN) ||
+      (scores.length >= 3 && mean >= PHONE_TRIPLE_MEAN);
+    if (ok && t.lastSeen === now && (!confirmed || max > Math.max(...confirmed.hits.map((h) => h.score)))) confirmed = t;
+  }
+  return { confirmed, tracks: live };
+}
+
 export const PHONE_ALERT_COOLDOWN_MS = 20_000;
 export const PHONE_CLEAR_RESET_MS = 5_000;
 
@@ -563,8 +641,9 @@ const GAZE_WORDS: Record<GazeZone, string> = {
  * One frame of the client engine:
  * - Gaze: off the calibrated screen area for >= 3s (short returns under 0.7s do not reset it).
  * - Head: turned/tilted well past the neutral pose for >= 3s.
- * - Phone: phone-shaped "cell phone" detections, confirmed by 2 of the last 3 frames (or one very
- *   confident frame) + one alert per episode.
+ * - Phone: phone-shaped "cell phone" detections off the face, tracked by position: confirmed by
+ *   2 sightings of the same object (mean ≥ 0.62), 3 sightings (mean ≥ 0.52) or one ≥ 0.9 frame;
+ *   one alert per episode.
  * - Multiple people: NMS-deduped faces/persons, one alert per episode.
  * - Face absence: 5s sustained.
  */
@@ -623,7 +702,7 @@ export function evaluateClientProctorTick(
       state.lastMultiPersonAlertAt = now;
       state.multiPersonEpisodeActive = true;
       state.multiPersonEvidence = 0;
-      const msg = `Multiple people detected in camera frame (${effectivePeople} people).`;
+      const msg = `More than one person visible in camera view (${effectivePeople} detected).`;
       logs.push({ message: `ALERT: ${msg}`, level: "error" });
       signals.push({ eventType: "secondary_person_detected", description: msg, severity: "CRITICAL" });
     }
@@ -638,22 +717,25 @@ export function evaluateClientProctorTick(
     }
   }
 
-  // 3. Phone
-  const phones = input.phoneHits
-    .filter((p) => (p.label === undefined || isPhoneLabel(p.label)) && p.confidence >= PHONE_MIN_CONFIDENCE && isPlausiblePhoneBox(p))
-    .sort((a, b) => b.confidence - a.confidence);
-  const topPhone = phones[0];
-  state.phoneScores.push(topPhone ? topPhone.confidence : 0);
-  if (state.phoneScores.length > 3) state.phoneScores.shift();
-  const recentHits = state.phoneScores.filter((s) => s >= PHONE_MIN_CONFIDENCE).length;
-  const confirmed = Boolean(topPhone) && (topPhone!.confidence >= PHONE_INSTANT_CONFIDENCE || recentHits >= 2);
+  // 3. Phone: phone-shaped "cell phone" boxes, not on the face, seen in the same place across frames.
+  const phones = input.phoneHits.filter(
+    (p) =>
+      (p.label === undefined || isPhoneLabel(p.label)) &&
+      p.confidence >= PHONE_MIN_CONFIDENCE &&
+      isPlausiblePhoneBox(p) &&
+      !phoneBoxOnFace(p, dedupedFaces),
+  );
+  const tracked = updatePhoneTracks(state.phoneTracks, phones, now);
+  state.phoneTracks = tracked.tracks;
+  const confirmedPhone = tracked.confirmed;
 
-  if (topPhone) {
+  if (phones.length) {
     state.phoneClearSinceMs = null;
-    if (confirmed && !state.phoneEpisodeActive && now - state.lastPhoneAlertAt >= PHONE_ALERT_COOLDOWN_MS) {
+    if (confirmedPhone && !state.phoneEpisodeActive && now - state.lastPhoneAlertAt >= PHONE_ALERT_COOLDOWN_MS) {
       state.lastPhoneAlertAt = now;
       state.phoneEpisodeActive = true;
-      const msg = `Mobile phone detected in camera view (${Math.round(topPhone.confidence * 100)}% confidence).`;
+      const peak = Math.max(...confirmedPhone.hits.map((h) => h.score));
+      const msg = `Mobile phone detected in camera view (${Math.round(peak * 100)}% confidence, seen in ${confirmedPhone.hits.length} frame${confirmedPhone.hits.length === 1 ? "" : "s"}).`;
       logs.push({ message: `ALERT: ${msg}`, level: "error" });
       signals.push({ eventType: "phone_detected", description: msg, severity: "CRITICAL" });
     }

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
 import { clsx } from "clsx";
 import { useTenantCtx } from "@/components/layout/TenantContext";
@@ -11,8 +12,9 @@ import { usePortMonitorGuard } from "@/hooks/usePortMonitor";
 import { shouldAcceptViolation } from "@/lib/proctoringRules";
 import { formatAlertTime, postProctoringAlert } from "@/lib/proctoringAlerts";
 import { GazeCalibrationModal } from "@/components/proctoring/ProctoringLabPanel";
+import { ProctoringAlertDock, useProctoringToasts } from "@/components/proctoring/ProctoringAlertDock";
 import type { ProctoringViolationReport } from "./AssessmentRunner";
-import { ChemicalSandboxWorkspace, type ChemicalBatchSampleDto, type ChemicalControlState } from "./ChemicalSandboxWorkspace";
+import { ChemicalSandboxWorkspace, type ChemicalBatchSampleDto, type ChemicalControlState, type ChemicalGuideDto } from "./ChemicalSandboxWorkspace";
 import { ItSandboxWorkspace, type CodeLanguage, type CodingChallengeDto } from "./ItSandboxWorkspace";
 
 export interface Round2TestResultDto {
@@ -50,7 +52,9 @@ export interface Round2TaskSpecDto {
     targetAssertions: Array<{ id: string; title: string; metric: string; op: string; target: number | string; targetMax?: number; unit?: string }>;
     qcRule?: string;
     hiddenCheckCount?: number;
+    robustnessCheckCount?: number;
     passPercentage?: number;
+    guide?: ChemicalGuideDto;
   };
   title: string;
   description: string;
@@ -139,7 +143,6 @@ export function Round2ProjectWorkspace({
       catalystDoseGpm: init?.catalystDoseGpm ?? 18,
       refluxRatio: init?.refluxRatio ?? 2.2,
       reboilerDutyKw: init?.reboilerDutyKw ?? 210,
-      reliefValvePct: init?.reliefValvePct ?? 10,
       batchDecisions: init?.batchDecisions || {},
     };
   });
@@ -165,6 +168,8 @@ export function Round2ProjectWorkspace({
   const lastCategoryAlertAtRef = useRef<Record<string, number>>({});
   const [violationReports, setViolationReports] = useState<ProctoringViolationReport[]>([]);
   const [isDisqualified, setIsDisqualified] = useState(false);
+  const toasts = useProctoringToasts();
+  const { showToast, showSoftBanner } = toasts;
 
   // Autosave a local draft so a refresh does not lose work.
   useEffect(() => {
@@ -198,6 +203,9 @@ export function Round2ProjectWorkspace({
         const cnt = Number(sessionStorage.getItem(key) || "0") + 1;
         if (cnt < 5) {
           sessionStorage.setItem(key, String(cnt));
+          const msg = `Eye gaze warning ${cnt}/5: keep your eyes on the task screen.`;
+          showSoftBanner(msg);
+          showToast("Eye gaze warning", `${description} ${msg}`, "MEDIUM");
           return;
         }
         sessionStorage.setItem(key, "0");
@@ -209,6 +217,9 @@ export function Round2ProjectWorkspace({
         const cnt = Number(sessionStorage.getItem(key) || "0") + 1;
         if (cnt < 5) {
           sessionStorage.setItem(key, String(cnt));
+          const msg = `Head movement warning ${cnt}/5: keep facing the task screen.`;
+          showSoftBanner(msg);
+          showToast("Head movement warning", `${description} ${msg}`, "MEDIUM");
           return;
         }
         sessionStorage.setItem(key, "0");
@@ -231,6 +242,7 @@ export function Round2ProjectWorkspace({
           source,
         },
       ]);
+      showToast(`Proctoring alert ${Math.min(n, 5)}/5 · ${eventType.replaceAll("_", " ")}`, description, n >= 5 ? "CRITICAL" : severity);
       if (n >= 5) {
         finishedRef.current = true;
         setIsDisqualified(true);
@@ -259,7 +271,7 @@ export function Round2ProjectWorkspace({
         }
       });
     },
-    [appId, tenant.slug],
+    [appId, tenant.slug, showSoftBanner, showToast],
   );
 
   // Unified Client Vision AI + Optional Lab Session Telemetry
@@ -326,10 +338,10 @@ export function Round2ProjectWorkspace({
   // copy/paste outside the code editor are alerts.
   useEffect(() => {
     if (isDisqualified) return;
-    const onBlur = () => recordViolation("window_blur", "Window focus lost: switched to another application or window.", "HIGH", "BROWSER_FOCUS");
+    const onBlur = () => recordViolation("window_blur", "The live task window lost focus (another window or app was selected).", "HIGH", "BROWSER_FOCUS");
     const onVisibility = () => {
       if (document.visibilityState === "hidden") {
-        recordViolation("tab_hidden", "Browser tab hidden: switched tab or minimised the live task.", "HIGH", "BROWSER_FOCUS");
+        recordViolation("tab_hidden", "The live task tab was hidden (tab switched or window minimised).", "HIGH", "BROWSER_FOCUS");
       }
     };
     const onFullscreen = () => {
@@ -358,6 +370,15 @@ export function Round2ProjectWorkspace({
 
   // Hardware ports (local Port Monitor on 127.0.0.1:4899, or the browser's multi-screen signal).
   usePortMonitorGuard({ enabled: !isDisqualified, onViolation: recordViolation });
+
+  // Full screen is required, as in Round 1: an overlay asks the candidate to return to it.
+  const fullscreenSupported = typeof document !== "undefined" && Boolean(document.fullscreenEnabled);
+  const [isFullscreen, setIsFullscreen] = useState(() => Boolean(document.fullscreenElement));
+  useEffect(() => {
+    const sync = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener("fullscreenchange", sync);
+    return () => document.removeEventListener("fullscreenchange", sync);
+  }, []);
 
   // Exam mode: hide the portal header/footer while the live task runs.
   useEffect(() => {
@@ -433,18 +454,43 @@ export function Round2ProjectWorkspace({
     );
   }
 
+  const undecidedBatches = isChemicalDomain
+    ? (spec.chemicalSandbox?.batchSamples ?? []).filter((b) => !chemicalControls.batchDecisions[b.batchId]).map((b) => b.batchId)
+    : [];
+  const guide = spec.chemicalSandbox?.guide;
   const mm = String(Math.floor(leftSeconds / 60)).padStart(2, "0");
   const ss = String(Math.floor(leftSeconds % 60)).padStart(2, "0");
 
   return (
     <div className="flex flex-col gap-4 pb-10">
+      {fullscreenSupported && !isFullscreen && !submitting &&
+        createPortal(
+          <div className="fixed inset-0 z-[9997] flex items-center justify-center bg-[#0f1b3d]/85 p-6 backdrop-blur-sm">
+            <div className="w-full max-w-md rounded-2xl bg-white p-6 text-center shadow-2xl space-y-3">
+              <span className="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-rose-100 text-rose-700">
+                <Alert size={20} />
+              </span>
+              <h2 className="text-lg font-bold text-ink">Full screen is required</h2>
+              <p className="text-sm text-ink-muted">
+                Leaving full screen is recorded as a proctoring alert. Return to full screen to continue your live task. Your work is saved.
+              </p>
+              <Button className="w-full" onClick={() => void document.documentElement.requestFullscreen().catch(() => undefined)}>
+                Return to full screen
+              </Button>
+            </div>
+          </div>,
+          document.body,
+        )}
+      <ProctoringAlertDock
+        toast={toasts.toast}
+        softBanner={toasts.softBanner}
+        noPersonAlert={clientVision.noPersonAlert}
+        alertCount={violationReports.length}
+        maxAlerts={5}
+        consequence="the live task is paused for review by the hiring team"
+        onDismiss={toasts.dismiss}
+      />
       {/* Compact Top Bar */}
-      {clientVision.noPersonAlert && (
-        <div className="rounded-xl border border-rose-300 bg-rose-50 px-4 py-2.5 text-xs font-bold text-rose-800 flex items-center gap-2 shadow-xs">
-          <Alert size={15} className="text-rose-600 shrink-0" />
-          <span>{clientVision.noPersonAlert}</span>
-        </div>
-      )}
       <header className="card flex flex-wrap items-center justify-between gap-4 px-5 py-3">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
@@ -479,7 +525,13 @@ export function Round2ProjectWorkspace({
             <p className="font-bold text-ink text-sm">Submit your Round 2 solution?</p>
             <p className="text-xs text-ink-muted mt-0.5">
               You won&apos;t be able to edit after submitting.
+              {isChemicalDomain && " Your current control settings and QC classifications are graded exactly as they are now."}
             </p>
+            {undecidedBatches.length > 0 && (
+              <p className="mt-1 text-xs font-semibold text-amber-800">
+                {undecidedBatches.length} QC batch{undecidedBatches.length === 1 ? " has" : "es have"} no classification yet ({undecidedBatches.join(", ")}); a blank batch scores zero.
+              </p>
+            )}
           </div>
           <div className="flex items-center gap-2">
             <Button variant="ghost" onClick={() => setConfirmSubmit(false)} disabled={submitting}>
@@ -552,23 +604,62 @@ export function Round2ProjectWorkspace({
                     ))}
                   </ul>
                 </div>
-                <p className="rounded-lg bg-brand-soft/50 px-3 py-2 text-[11px] font-medium text-ink-2">
-                  Feed temperature is fixed at {spec.chemicalSandbox.initialControls.feedTempC} °C. On submit, {spec.chemicalSandbox.hiddenCheckCount ?? 0} hidden checks (QC decisions and feed disturbances) are added. You pass with at least {spec.chemicalSandbox.passPercentage ?? 70}% of all checks and no runaway risk.
-                </p>
+                {guide ? (
+                  <div className="space-y-1.5 text-xs text-ink-2">
+                    <details open className="rounded-lg border border-brand/30 bg-brand-soft/40 px-3 py-2">
+                      <summary className="cursor-pointer text-[11px] font-bold uppercase tracking-wider text-ink">Scoring &amp; pass rule</summary>
+                      <ul className="mt-1.5 list-disc space-y-1 pl-4 text-[11.5px] leading-relaxed">
+                        {guide.scoring.map((line) => (
+                          <li key={line}>{line}</li>
+                        ))}
+                      </ul>
+                    </details>
+                    <details className="rounded-lg border border-line px-3 py-2">
+                      <summary className="cursor-pointer text-[11px] font-bold uppercase tracking-wider text-ink">Exercise &amp; process</summary>
+                      <p className="mt-1.5 text-[11.5px] leading-relaxed">{guide.exerciseContext}</p>
+                      <p className="mt-1.5 text-[11.5px] leading-relaxed">{guide.processDescription}</p>
+                    </details>
+                    <details className="rounded-lg border border-line px-3 py-2">
+                      <summary className="cursor-pointer text-[11px] font-bold uppercase tracking-wider text-ink">How the controls behave</summary>
+                      <ul className="mt-1.5 list-disc space-y-1 pl-4 text-[11.5px] leading-relaxed">
+                        {guide.operatingGuide.map((line) => (
+                          <li key={line}>{line}</li>
+                        ))}
+                      </ul>
+                    </details>
+                    <details className="rounded-lg border border-line px-3 py-2">
+                      <summary className="cursor-pointer text-[11px] font-bold uppercase tracking-wider text-ink">Definitions &amp; model notes</summary>
+                      <ul className="mt-1.5 list-disc space-y-1 pl-4 text-[11.5px] leading-relaxed">
+                        {[...guide.metricDefinitions, ...guide.modelNotes].map((line) => (
+                          <li key={line}>{line}</li>
+                        ))}
+                      </ul>
+                    </details>
+                    <details className="rounded-lg border border-line px-3 py-2">
+                      <summary className="cursor-pointer text-[11px] font-bold uppercase tracking-wider text-ink">Hidden disturbance checks</summary>
+                      <p className="mt-1.5 text-[11.5px] leading-relaxed">{guide.disturbanceEnvelope}</p>
+                    </details>
+                  </div>
+                ) : (
+                  <p className="rounded-lg bg-brand-soft/50 px-3 py-2 text-[11px] font-medium text-ink-2">
+                    Feed temperature is fixed at {spec.chemicalSandbox.initialControls.feedTempC} °C. On submit, {spec.chemicalSandbox.hiddenCheckCount ?? 0} hidden checks (QC decisions and feed disturbances) are added. You pass with at least {spec.chemicalSandbox.passPercentage ?? 70}% of all checks and no critical alarm.
+                  </p>
+                )}
               </>
             )}
           </section>
 
           <section className="card p-4 space-y-1">
             <label htmlFor="r2-notes" className="text-xs font-bold text-ink">
-              Notes (optional)
+              {isChemicalDomain ? "Engineering notes (optional, read by the hiring team, not auto-scored)" : "Notes (optional)"}
             </label>
+            {isChemicalDomain && guide?.notesGuidance && <p className="text-[11px] leading-relaxed text-ink-muted">{guide.notesGuidance}</p>}
             <textarea
               id="r2-notes"
               rows={3}
               value={architectureNotes}
               onChange={(e) => setArchitectureNotes(e.target.value)}
-              placeholder={isChemicalDomain ? "Summarise your process adjustments and QC reasoning..." : "Approach, complexity, edge cases..."}
+              placeholder={isChemicalDomain ? "Prediction → observation → why these final settings; QC reasoning; what you would escalate..." : "Approach, complexity, edge cases..."}
               className="w-full rounded-xl border border-line-2 p-2.5 text-xs leading-relaxed focus:border-brand focus:outline-none"
             />
           </section>
@@ -586,6 +677,9 @@ export function Round2ProjectWorkspace({
                 <div className="absolute inset-0 flex items-center justify-center text-[11px] text-slate-300">Camera initializing...</div>
               )}
             </div>
+            <p className="text-[11px] leading-relaxed text-ink-muted">
+              Each alert pops up at the bottom left. At 5 alerts the live task is paused and placed on hold for review by the hiring team; alerts do not change your technical score.
+            </p>
             {violationReports.length > 0 && (
               <ul className="space-y-1 text-[11px] text-amber-900">
                 {violationReports.slice(-3).map((v) => (
@@ -607,6 +701,7 @@ export function Round2ProjectWorkspace({
               controls={chemicalControls}
               batchSamples={spec.chemicalSandbox.batchSamples}
               qcRule={spec.chemicalSandbox.qcRule}
+              guide={spec.chemicalSandbox.guide}
               onChangeControls={setChemicalControls}
             />
           ) : challenge ? (
