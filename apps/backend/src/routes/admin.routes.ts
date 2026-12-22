@@ -15,7 +15,7 @@ adminRoutes.put("/profile", c.updateMyProfile);
 adminRoutes.get("/staff", c.listStaff);
 adminRoutes.post("/staff", adminOnly, c.inviteStaff);
 adminRoutes.put("/staff/:id", adminOnly, c.updateStaff);
-adminRoutes.delete("/staff/:id", c.removeStaff);
+adminRoutes.delete("/staff/:id", adminOnly, c.removeStaff);
 adminRoutes.get("/jobs", c.listJobs);
 adminRoutes.get("/jobs/:id", c.getJob);
 adminRoutes.get("/jobs/:id/pipeline", c.getJobPipeline);

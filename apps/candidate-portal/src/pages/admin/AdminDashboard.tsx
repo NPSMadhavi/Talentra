@@ -756,6 +756,8 @@ export function AdminDashboard() {
     ) ??
     (me.data?.staffOf?.length === 1 ? me.data.staffOf[0] : null);
   const hasStaffAccess = Boolean(staffMembership);
+  /** Only company admins see and manage the Team; recruiters and interviewers get everything else. */
+  const canManageTeam = staffMembership?.role === "ADMIN";
   const adminHomePath = "/admin";
   const tenantSlug = staffMembership?.tenantSlug || tenant.slug; // resolved company slug (common /admin)
 
@@ -2984,6 +2986,11 @@ export function AdminDashboard() {
     setActiveReviewApp(null);
   }, []);
 
+  // A non-admin can never land on the Team page (e.g. from a remembered tab).
+  useEffect(() => {
+    if (activeTab === "staff" && staffMembership && !canManageTeam) setActiveTab("dashboard");
+  }, [activeTab, staffMembership, canManageTeam]);
+
   const switchTab = useCallback(
     (nextTab: typeof activeTab) => {
       closeAllSubPages();
@@ -3165,7 +3172,7 @@ export function AdminDashboard() {
                 { id: "payroll", label: "HR Payroll", icon: <Briefcase size={17} />, badge: 0 },
                 { id: "staff", label: "Team", icon: <Users size={17} />, badge: staff.length },
                 { id: "settings", label: "My Profile", icon: <User size={17} />, badge: 0 },
-              ].map((tab) => {
+              ].filter((tab) => tab.id !== "staff" || canManageTeam).map((tab) => {
                 const isActive = activeTab === tab.id;
                 return (
                   <button
@@ -3318,7 +3325,7 @@ export function AdminDashboard() {
                 { id: "payroll", label: "HR Payroll" },
                 { id: "staff", label: `Team (${staff.length})` },
                 { id: "settings", label: "My Profile" },
-              ].map((tab) => (
+              ].filter((tab) => tab.id !== "staff" || canManageTeam).map((tab) => (
                 <button
                   key={tab.id}
                   type="button"
@@ -5505,7 +5512,7 @@ export function AdminDashboard() {
                     )}
 
                     {/* TAB 5: STAFF */}
-                    {activeTab === "staff" && (
+                    {activeTab === "staff" && canManageTeam && (
                       <div className="space-y-6">
                         <div className="flex items-center justify-between">
                           <div>
