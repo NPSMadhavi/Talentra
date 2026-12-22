@@ -9,9 +9,11 @@ import { safeZone, zonedTime } from "./round2Automation.service.js";
  * N recruiters takes N candidates. Bookings are first come, first served, and a candidate can never
  * hold two rounds at overlapping times.
  */
-export const SLOT_ROUNDS = [2, 3] as const;
+// Recruiter slots are only for the final round (a live interview). Rounds 1 and 2 are run by the AI.
+export const SLOT_ROUNDS = [3] as const;
 export type SlotRound = (typeof SLOT_ROUNDS)[number];
-export const usesRecruiterSlots = (sequence: number): sequence is SlotRound => sequence === 2 || sequence === 3;
+// Only the final round is a live interview with a person; Rounds 1 and 2 are run by the AI.
+export const usesRecruiterSlots = (sequence: number): sequence is SlotRound => sequence === 3;
 
 export const ROUND_NAMES: Record<number, string> = { 1: "First Round", 2: "Second Round", 3: "Final Round" };
 

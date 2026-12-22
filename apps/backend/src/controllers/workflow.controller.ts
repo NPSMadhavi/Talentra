@@ -625,8 +625,8 @@ export const generateRound2Project = ah(async (req, res) => {
   if (!app) throw notFound("application");
 
   const summaryParsed = resumeSummarySchema.safeParse(app.resumeSummary ?? {});
-  const requiredSkills = app.job.requirements.filter((r) => r.kind === "HARD").map((r) => r.label);
-  const preferredSkills = app.job.requirements.filter((r) => r.kind === "PREFERRED").map((r) => r.label);
+  const requiredSkills = app.job.requirements.filter((r) => r.kind === "HARD").flatMap((r) => r.keywords);
+  const preferredSkills = app.job.requirements.filter((r) => r.kind === "PREFERRED").flatMap((r) => r.keywords);
 
   const taskSpec = await generateRound2TechnicalProject({
     seed: `${app.id}:${Date.now()}`,
@@ -817,14 +817,13 @@ export const startRound2 = ah(async (req, res) => {
   if (project.submittedAt) throw new HttpError(409, "already_submitted");
   if (project.status !== "INVITED" && project.status !== "IN_PROGRESS") throw new HttpError(409, "live_task_not_ready");
   if (!project.startedAt) {
-    if (!project.scheduledSlotStart || !project.scheduledSlotEnd) {
-      throw new HttpError(409, "live_task_not_booked", "Book a time slot for your Round 2 live task first");
-    }
-    const opensAt = project.scheduledSlotStart.getTime() - ROUND2_EARLY_OPEN_MINUTES * 60_000;
+    // Open from the invite until the start-by date; no booking needed (older invites used a slot).
+    const opensAt = project.scheduledSlotStart ? project.scheduledSlotStart.getTime() - ROUND2_EARLY_OPEN_MINUTES * 60_000 : 0;
     if (Date.now() < opensAt) {
       throw new HttpError(425, "live_task_not_open_yet", `Your live task opens at ${formatInTimeZone(new Date(opensAt), tenant.timezone)}`);
     }
-    if (Date.now() > project.scheduledSlotEnd.getTime()) throw new HttpError(410, "assessment_link_expired");
+    const closesAt = project.scheduledSlotEnd ?? project.dueAt;
+    if (closesAt && Date.now() > closesAt.getTime()) throw new HttpError(410, "assessment_link_expired");
   }
 
   const updated = await prisma.technicalProjectAssessment.update({

@@ -72,7 +72,8 @@ export async function buildOverview(applicationId: string, now = new Date()): Pr
   const pendingInvite = app.assessmentInvites.find(
     (i) => (i.status === "INVITED" || i.status === "IN_PROGRESS") && i.dueAt > now && (!i.scheduledSlotStart || i.emailSentAt !== null),
   );
-  const toBook = app.interviewRounds.find((r) => r.status === "AWAITING_BOOKING");
+  // Only the final round is booked; a Round 2 booking left from before is ignored.
+  const toBook = app.interviewRounds.find((r) => r.status === "AWAITING_BOOKING" && r.sequence !== 2);
   const liveTask = app.technicalProject;
   // The live task shows once it is being generated, booked (Round 2 slot) or started; while a slot
   // still needs booking, the Round 2 booking below takes over.
@@ -81,7 +82,7 @@ export async function buildOverview(applicationId: string, now = new Date()): Pr
     !liveTask.submittedAt &&
     (liveTask.status === "PENDING_GENERATION" ||
       liveTask.status === "IN_PROGRESS" ||
-      (liveTask.status === "INVITED" && Boolean(liveTask.scheduledSlotEnd) && liveTask.scheduledSlotEnd! > now));
+      (liveTask.status === "INVITED" && (liveTask.scheduledSlotEnd ?? liveTask.dueAt ?? now) > now));
   const liveSpec = (liveTask?.taskSpec ?? {}) as { title?: string; domain?: "IT" | "CHEMICAL" };
   const upcoming = app.interviewRounds.find((r) => r.status === "SCHEDULED" && r.scheduledEnd && r.scheduledEnd > now);
   const requiredOpenTasks = app.onboardingTasks.filter((t) => t.required && (t.status === "PENDING" || t.status === "REJECTED"));

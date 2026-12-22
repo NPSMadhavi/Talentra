@@ -305,7 +305,8 @@ function mapAdminApplication(application: AdminApplicationRecord): ApplicationIt
         : score > 0
           ? score
           : undefined;
-  const resolvedResumeUrl = application.resumeFileId ? `/api/files/${application.resumeFileId}` : undefined;
+  // ?portal=admin: the file is read with the staff session even if a candidate is also signed in here.
+  const resolvedResumeUrl = application.resumeFileId ? `/api/files/${application.resumeFileId}?portal=admin` : undefined;
   const resolvedResumeName = application.resumeFile?.originalName || undefined;
 
   const roundsList = Array.isArray(application.interviewRounds) ? application.interviewRounds : [];
@@ -4094,14 +4095,16 @@ export function AdminDashboard() {
                               </span>
                               <div className="min-w-0">
                                 <span className="font-semibold text-ink block text-sm truncate">
-                                  {activeReviewApp.resumeName || `${(activeReviewApp.candidateName || "Candidate").replace(/\s+/g, "_")}_Resume.pdf`}
+                                  {activeReviewApp.resumeUrl ? activeReviewApp.resumeName || "Résumé" : "Résumé not uploaded"}
                                 </span>
                                 <span className="text-xs text-ink-muted block truncate">
-                                  {activeReviewApp.experience ? `${activeReviewApp.experience} · ` : ""}Verified Candidate Attachment (PDF)
+                                  {activeReviewApp.resumeUrl
+                                    ? `${activeReviewApp.experience ? `${activeReviewApp.experience} · ` : ""}Uploaded by the candidate`
+                                    : "This candidate hasn\u2019t uploaded a résumé yet."}
                                 </span>
                               </div>
                             </div>
-                            <button
+                            {activeReviewApp.resumeUrl && <button
                               type="button"
                               onClick={() => setViewingResumeApp(activeReviewApp)}
                               aria-label="View submitted resume"
@@ -4110,7 +4113,7 @@ export function AdminDashboard() {
                             >
                               <Eye size={15} />
                               <span>View</span>
-                            </button>
+                            </button>}
                           </div>
 
                           {/* SCREENING TEST RESPONSES & APPROVAL */}
@@ -5581,8 +5584,8 @@ export function AdminDashboard() {
             <AdminSubPage
               open={Boolean(viewingResumeApp)}
               onClose={() => setViewingResumeApp(null)}
-              title={viewingResumeApp?.resumeName || `${(viewingResumeApp?.candidateName || "Candidate").replace(/\s+/g, "_")}_Resume.pdf`}
-              subtitle="Uploaded Candidate Resume"
+              title={viewingResumeApp?.resumeUrl ? viewingResumeApp.resumeName || "Résumé" : "Résumé not uploaded"}
+              subtitle={viewingResumeApp?.candidateName || viewingResumeApp?.email || "Candidate"}
               maxWidth="w-full"
             >
               {viewingResumeApp && (() => {
@@ -5600,7 +5603,7 @@ export function AdminDashboard() {
                       />
                     ) : (
                       <div className="rounded-xl border border-dashed border-line-2 bg-canvas/40 p-10 text-center text-xs text-ink-muted">
-                        Uploaded resume file data is not available for preview.
+                        Not uploaded. This candidate hasn&rsquo;t uploaded a résumé yet.
                       </div>
                     )}
 

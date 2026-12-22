@@ -55,6 +55,7 @@ adminRoutes.put("/onboarding-template", c.saveOnboardingTemplate);
 adminRoutes.post("/onboarding-tasks/:id/review", recruiterOnly, c.reviewOnboardingDocument);
 adminRoutes.put("/applications/:id/joining-details", recruiterOnly, c.saveJoiningDetails);
 adminRoutes.post("/applications/:id/hire", recruiterOnly, c.markHired);
+adminRoutes.get("/slots/schedule", slots.listRoundSchedule);
 adminRoutes.get("/slots", slots.listSlots);
 adminRoutes.post("/slots", slots.createSlots);
 adminRoutes.delete("/slots/:id", slots.deleteSlot);

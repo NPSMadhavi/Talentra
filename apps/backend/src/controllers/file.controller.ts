@@ -5,10 +5,7 @@ import { userOf } from "../utils/request.js";
 
 /** Download with authorisation: the uploader, the candidate an offer letter was issued to, or staff of the tenant. */
 
-export const downloadFile = ah(async (req, res) => {
-  const user = userOf(req);
-  const file = await prisma.fileObject.findUnique({ where: { id: req.params.id } });
-  if (!file) throw notFound("file");
+async function mayRead(user: { id: string }, file: { id: string; ownerUserId: string | null; purpose: string; tenantId: string }) {
   let allowed = file.ownerUserId === user.id && file.purpose !== "PROCTOR_RECORDING";
   if (!allowed && file.purpose === "OFFER_LETTER") {
     allowed = Boolean(
@@ -20,6 +17,15 @@ export const downloadFile = ah(async (req, res) => {
   if (!allowed) {
     allowed = Boolean(await prisma.admin.findFirst({ where: { userId: user.id, tenantId: file.tenantId, isActive: true } }));
   }
+  return allowed;
+}
+
+export const downloadFile = ah(async (req, res) => {
+  const user = userOf(req);
+  const file = await prisma.fileObject.findUnique({ where: { id: req.params.id } });
+  if (!file) throw notFound("file");
+  // The same browser may hold a candidate and a staff session; either one may grant access.
+  const allowed = (await mayRead(user, file)) || (req.altUser ? await mayRead(req.altUser, file) : false);
   if (!allowed) throw forbidden();
   res.setHeader("content-type", file.mimeType);
   res.setHeader("content-length", String(file.sizeBytes));

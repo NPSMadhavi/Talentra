@@ -84,6 +84,8 @@ export const listInterviews = ah(async (req, res) => {
     where: {
       applicationId: req.params.appId,
       status: { not: "CANCELLED" },
+      // Round 2 is the AI live task (no booking); an old "book a time" round for it is hidden.
+      NOT: { sequence: 2, status: "AWAITING_BOOKING" },
       application: { userId: userOf(req).id, tenantId: tenantOf(req).id },
     },
     include: { panelists: true, slots: true },

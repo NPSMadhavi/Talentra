@@ -66,9 +66,9 @@
     "body": "Thanks — your assessment for {{jobTitle}} has been submitted. The hiring team will review it."
   },
   "round2_invited": {
-    "subject": "You passed Round 1 — book your Round 2 live task ({{jobTitle}})",
-    "heading": "You passed Round 1. Book your Round 2 live task",
-    "body": "Congratulations! You passed Round 1 for {{jobTitle}}.\n\nRound 2 is a {{taskKind}} (“{{projectTitle}}”) that takes {{durationMinutes}} minutes and is checked automatically against test cases. Please book a time slot in your candidate portal by {{bookBy}}. The task opens 10 minutes before your slot starts.\n\nRound 2 is proctored like Round 1: keep your camera, microphone and screen sharing on, stay in full screen and do not switch tabs."
+    "subject": "You passed Round 1 — your Round 2 live task is ready ({{jobTitle}})",
+    "heading": "You passed Round 1. Your Round 2 live task is ready",
+    "body": "Congratulations! You passed Round 1 for {{jobTitle}}.\n\nRound 2 is a {{taskKind}} (“{{projectTitle}}”) written for this role. It takes {{durationMinutes}} minutes and is checked automatically against test cases. You don’t need to book a slot: start it from your candidate portal whenever you are ready, before {{bookBy}}. The timer starts when you begin.\n\nRound 2 is proctored like Round 1: keep your camera, microphone and screen sharing on, stay in full screen and do not switch tabs."
   },
   "round2_passed": {
     "subject": "Congratulations! You passed Round 2 — book your final round ({{jobTitle}})",

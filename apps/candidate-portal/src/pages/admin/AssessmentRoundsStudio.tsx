@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
 import { api } from "@/lib/api";
 import { Button } from "@/components/ui/Button";
@@ -931,6 +931,10 @@ export function AssessmentRoundsStudio({ jobs, applications, tenant }: Assessmen
   const [proctoringInfoOpen, setProctoringInfoOpen] = useState(false);
   const [pendingDeleteRoundId, setPendingDeleteRoundId] = useState<string | null>(null);
   const [saveConfirmation, setSaveConfirmation] = useState("");
+  /** Rounds with edits that have not been saved yet. */
+  const [dirtyRoundIds, setDirtyRoundIds] = useState<Set<string>>(() => new Set());
+  /** The rounds as loaded for this job: the saved baseline when nothing is stored yet. */
+  const loadedRoundsRef = useRef<AssessmentRoundItem[]>(rounds);
 
   // Pagination State for Round 1 Technical MCQs (5 questions per page)
   const [currentPage, setCurrentPage] = useState<number>(1);
@@ -959,6 +963,8 @@ export function AssessmentRoundsStudio({ jobs, applications, tenant }: Assessmen
       selectedJobId === "default" ? null : readStoredRounds("bh_assessment_rounds_default", selectedJob.title);
     const fresh = savedForJob || savedDefault || getDefaultRounds(selectedJob.title);
     setRounds(fresh);
+    loadedRoundsRef.current = fresh;
+    setDirtyRoundIds(new Set());
     setActiveRoundTab(fresh[0]?.id || "round-1");
     setCurrentPage(1);
     setAllBankQuestions([]);
@@ -1178,53 +1184,83 @@ export function AssessmentRoundsStudio({ jobs, applications, tenant }: Assessmen
     rounds.find((r) => r.id === activeRoundTab) || rounds[0] || getDefaultRounds(selectedJob.title)[0]!;
   const pendingDeleteRound = rounds.find((round) => round.id === pendingDeleteRoundId);
 
-  // Helper: Save all rounds + persist active MCQ bank in one unified action
-  const handleSaveAllRounds = () => {
-    const syncedRounds = normalizeRoundOrder(
-      rounds.map((r) => {
-        if (r.type !== "TECHNICAL_MCQ") return r;
-        const drawCount = Math.max(5, Math.min(70, Number(r.mcqQuestionCount) || 30));
-        const qs = r.mcqQuestions && r.mcqQuestions.length > 0 ? r.mcqQuestions : synthesizeQuestionsForRole(selectedJob.title, 70);
-        if (effectiveJobId) {
-          const sourceBank =
-            allBankQuestions.length >= qs.length
-              ? allBankQuestions.map((q) => qs.find((edited) => edited.id === q.id) ?? q)
-              : qs;
-          const selectedSet = new Set(qs.map((q) => q.id));
-          void api(`/t/${tenant.slug}/jobs/${effectiveJobId}/mcq-bank/curate`, {
-            method: "PUT",
-            json: {
-              selectedIds: qs.map((q) => q.id),
-              curatedTargetCount: qs.length,
-              candidateDrawCount: drawCount,
-              durationMinutes: Number(r.durationMinutes) || 60,
-              confirmed: !selectionMode,
-              questions: sourceBank.map((q) => ({
-                id: q.id,
-                prompt: q.prompt,
-                options: q.options,
-                correctOptionIndex: q.correctOptionIndex,
-                category: q.category || "Technical",
-                points: q.points || 10,
-                selected: selectedSet.has(q.id),
-              })),
-            },
-          }).catch(() => undefined);
-        }
-        return { ...r, mcqQuestionCount: drawCount, mcqQuestions: qs };
-      }),
-    );
-    const storageKey = `bh_assessment_rounds_${selectedJobId}`;
-    localStorage.setItem(storageKey, JSON.stringify(syncedRounds));
-    setRounds(syncedRounds);
-    const scope = selectedJobId === "default" ? "all new jobs" : selectedJob.title;
-    setSaveConfirmation(`Saved ${syncedRounds.length} hiring rounds for ${scope}.`);
+  /** Saved copy of the rounds for this job (what candidates get), separate from unsaved edits on screen. */
+  const storageKeyForJob = `bh_assessment_rounds_${selectedJobId}`;
+  const readSavedRounds = (): AssessmentRoundItem[] =>
+    readStoredRounds(storageKeyForJob, selectedJob.title) ?? loadedRoundsRef.current;
+
+  /** Prepares one round for saving; an MCQ round also syncs its question bank to the server. */
+  const syncRoundForSave = (r: AssessmentRoundItem): AssessmentRoundItem => {
+    if (r.type !== "TECHNICAL_MCQ") return r;
+    const drawCount = Math.max(5, Math.min(70, Number(r.mcqQuestionCount) || 30));
+    const qs = r.mcqQuestions && r.mcqQuestions.length > 0 ? r.mcqQuestions : synthesizeQuestionsForRole(selectedJob.title, 70);
+    if (effectiveJobId) {
+      const sourceBank =
+        allBankQuestions.length >= qs.length
+          ? allBankQuestions.map((q) => qs.find((edited) => edited.id === q.id) ?? q)
+          : qs;
+      const selectedSet = new Set(qs.map((q) => q.id));
+      void api(`/t/${tenant.slug}/jobs/${effectiveJobId}/mcq-bank/curate`, {
+        method: "PUT",
+        json: {
+          selectedIds: qs.map((q) => q.id),
+          curatedTargetCount: qs.length,
+          candidateDrawCount: drawCount,
+          durationMinutes: Number(r.durationMinutes) || 60,
+          confirmed: !selectionMode,
+          questions: sourceBank.map((q) => ({
+            id: q.id,
+            prompt: q.prompt,
+            options: q.options,
+            correctOptionIndex: q.correctOptionIndex,
+            category: q.category || "Technical",
+            points: q.points || 10,
+            selected: selectedSet.has(q.id),
+          })),
+        },
+      }).catch(() => undefined);
+    }
+    return { ...r, mcqQuestionCount: drawCount, mcqQuestions: qs };
   };
 
+  /** Writes the round list in screen order, taking `pick` for the given rounds and the saved copy for the rest. */
+  const writeSaved = (order: AssessmentRoundItem[], pick: Map<string, AssessmentRoundItem>) => {
+    const saved = new Map(readSavedRounds().map((r) => [r.id, r]));
+    const list = normalizeRoundOrder(order.map((r) => pick.get(r.id) ?? saved.get(r.id) ?? r));
+    localStorage.setItem(storageKeyForJob, JSON.stringify(list));
+    return list;
+  };
+
+  /** Save only the round that is open; other rounds keep their last saved settings. */
+  const handleSaveCurrentRound = () => {
+    const synced = syncRoundForSave(currentRound);
+    writeSaved(rounds, new Map([[synced.id, synced]]));
+    setRounds((list) => list.map((r) => (r.id === synced.id ? synced : r)));
+    setDirtyRoundIds((ids) => {
+      const next = new Set(ids);
+      next.delete(synced.id);
+      return next;
+    });
+    const scope = selectedJobId === "default" ? "all new jobs" : selectedJob.title;
+    setSaveConfirmation(`Saved ${getRoundDisplayName(synced)} for ${scope}. Other rounds were not changed.`);
+  };
+
+  // Save every round at once (legacy detailed studio only).
+  const handleSaveAllRounds = () => {
+    const syncedRounds = rounds.map(syncRoundForSave);
+    const written = writeSaved(syncedRounds, new Map(syncedRounds.map((r) => [r.id, r])));
+    setRounds(written);
+    setDirtyRoundIds(new Set());
+    const scope = selectedJobId === "default" ? "all new jobs" : selectedJob.title;
+    setSaveConfirmation(`Saved ${written.length} hiring rounds for ${scope}.`);
+  };
+
+  /** Adding, removing or reordering rounds saves the round list; unsaved edits inside rounds stay drafts. */
   const persistRounds = (updated: AssessmentRoundItem[]) => {
-    const normalized = normalizeRoundOrder(updated);
-    localStorage.setItem(`bh_assessment_rounds_${selectedJobId}`, JSON.stringify(normalized));
-    setRounds(normalized);
+    const savedIds = new Set(readSavedRounds().map((r) => r.id));
+    // A round that was never saved (just added) is stored as it is.
+    writeSaved(updated, new Map(updated.filter((r) => !savedIds.has(r.id)).map((r) => [r.id, r])));
+    setRounds(normalizeRoundOrder(updated));
   };
 
   // Helper: Add a round before the Final Round (HR Live Interview).
@@ -1315,8 +1351,10 @@ export function AssessmentRoundsStudio({ jobs, applications, tenant }: Assessmen
   };
 
   // Helper: Update round properties
+  // Edits stay on screen as a draft for that round until its Save is clicked.
   const handleUpdateRound = (roundId: string, updates: Partial<AssessmentRoundItem>) => {
-    persistRounds(rounds.map((round) => (round.id === roundId ? { ...round, ...updates } : round)));
+    setRounds((list) => list.map((round) => (round.id === roundId ? { ...round, ...updates } : round)));
+    setDirtyRoundIds((ids) => new Set(ids).add(roundId));
   };
 
   // ── AI GENERATION ENGINE ──
@@ -2415,13 +2453,16 @@ SESSION DETAILS:
                 Remove
               </button>
             )}
+            {dirtyRoundIds.has(currentRound.id) && (
+              <span className="text-xs font-medium text-amber-700">Unsaved changes in this round</span>
+            )}
             <Button
               type="button"
               variant="primary"
-              onClick={handleSaveAllRounds}
+              onClick={handleSaveCurrentRound}
               className="text-xs font-bold"
             >
-              Save
+              Save {getRoundDisplayName(currentRound)}
             </Button>
           </footer>
         </section>
@@ -2460,7 +2501,7 @@ SESSION DETAILS:
         <Modal
           open
           onClose={() => setSaveConfirmation("")}
-          title="Rounds saved"
+          title="Saved"
           subtitle={saveConfirmation}
           maxWidth="max-w-md"
         >

@@ -34,6 +34,16 @@ export const loadSession: RequestHandler = async (req, res, next) => {
       }
     }
 
+    // A browser can be signed in to both portals; file access is checked against both accounts.
+    if (req.path.startsWith("/files/") && activeCookieName === primaryCookie) {
+      const altCookie = portal === "admin" ? CANDIDATE_SESSION_COOKIE : ADMIN_SESSION_COOKIE;
+      const altToken = req.cookies?.[altCookie] as string | undefined;
+      if (altToken) {
+        const alt = await userFromToken(altToken).catch(() => null);
+        if (alt) req.altUser = alt.user;
+      }
+    }
+
     if (token) {
       try {
         const found = await userFromToken(token);

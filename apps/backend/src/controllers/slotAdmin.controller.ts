@@ -5,10 +5,10 @@ import { ah, HttpError, notFound, parse } from "../utils/errors.js";
 import { tenantOf, userOf } from "../utils/request.js";
 import { addMs, days, minutes } from "../utils/time.js";
 
-const roundParam = z.coerce.number().int().refine((n) => (SLOT_ROUNDS as readonly number[]).includes(n), "Round must be 2 or 3");
+const roundParam = z.coerce.number().int().refine((n) => (SLOT_ROUNDS as readonly number[]).includes(n), "Slots are only for the final round (3)");
 
-/** Default slot length per round, in minutes (Round 2 = live task + setup; Final = interview). */
-const DEFAULT_SLOT_MINUTES: Record<number, number> = { 2: 90, 3: 45 };
+/** Default slot length per round, in minutes (Final = interview). */
+const DEFAULT_SLOT_MINUTES: Record<number, number> = { 3: 45 };
 
 async function staffDirectory(tenantId: string) {
   const staff = await prisma.admin.findMany({
@@ -199,4 +199,96 @@ export const deleteSlot = ah(async (req, res) => {
   const removed = await prisma.recruiterSlot.deleteMany({ where: { id: slot.id, bookedRoundId: null } });
   if (removed.count !== 1) throw new HttpError(409, "slot_booked", "A candidate just booked this slot.");
   res.status(204).end();
+});
+
+/**
+ * GET /admin/slots/schedule — when each candidate takes or took each round:
+ * Round 1 (AI assessment) and Round 2 (AI live task) times, and the final-round times they booked.
+ */
+export const listRoundSchedule = ah(async (req, res) => {
+  const tenant = tenantOf(req);
+  const since = addMs(new Date(), -days(14));
+  const appSelect = {
+    id: true,
+    job: { select: { title: true } },
+    user: { select: { email: true, displayName: true } },
+    candidate: { select: { firstName: true, lastName: true } },
+  } as const;
+  const [r1, r2, r3, staff] = await Promise.all([
+    prisma.assessmentInvite.findMany({
+      where: { application: { tenantId: tenant.id }, OR: [{ dueAt: { gte: since } }, { attempt: { submittedAt: { gte: since } } }] },
+      select: {
+        id: true, status: true, scheduledSlotStart: true, dueAt: true, createdAt: true,
+        attempt: { select: { startedAt: true, submittedAt: true } },
+        application: { select: appSelect },
+      },
+      orderBy: { createdAt: "desc" },
+      take: 200,
+    }),
+    prisma.technicalProjectAssessment.findMany({
+      where: { tenantId: tenant.id, OR: [{ dueAt: { gte: since } }, { submittedAt: { gte: since } }, { dueAt: null }] },
+      select: {
+        id: true, status: true, startedAt: true, submittedAt: true, dueAt: true, durationMinutes: true, createdAt: true,
+        application: { select: appSelect },
+      },
+      orderBy: { createdAt: "desc" },
+      take: 200,
+    }),
+    prisma.interviewRound.findMany({
+      where: {
+        sequence: 3,
+        application: { tenantId: tenant.id },
+        OR: [{ status: "AWAITING_BOOKING" }, { scheduledStart: { gte: since } }],
+        status: { not: "CANCELLED" },
+      },
+      select: {
+        id: true, status: true, scheduledStart: true, scheduledEnd: true, bookByAt: true,
+        recruiterSlot: { select: { staffUserId: true, bookedAt: true } },
+        application: { select: appSelect },
+      },
+      orderBy: [{ scheduledStart: "asc" }],
+      take: 200,
+    }),
+    staffDirectory(tenant.id),
+  ]);
+  const nameOf = (a: { user: { email: string; displayName: string | null }; candidate: { firstName: string; lastName: string } | null }) =>
+    [a.candidate?.firstName, a.candidate?.lastName].filter(Boolean).join(" ") || a.user.displayName || a.user.email;
+  const who = (a: Parameters<typeof nameOf>[0] & { id: string; job: { title: string } }) => ({
+    applicationId: a.id, candidateName: nameOf(a), email: a.user.email, jobTitle: a.job.title,
+  });
+  const iso = (d: Date | null | undefined) => (d ? d.toISOString() : null);
+  const staffName = new Map(staff.map((s) => [s.userId, s.name]));
+  res.json({
+    timezone: tenant.timezone,
+    rounds: [
+      {
+        round: 1,
+        name: "First Round · AI assessment",
+        booking: "Instant (no slot)",
+        items: r1.map((i) => ({
+          id: i.id, ...who(i.application), status: i.status,
+          startsAt: iso(i.attempt?.startedAt ?? i.scheduledSlotStart), endsAt: iso(i.attempt?.submittedAt), dueAt: iso(i.dueAt), interviewer: null,
+        })),
+      },
+      {
+        round: 2,
+        name: "Second Round · AI live task",
+        booking: "Candidate starts any time before the due date (no slot)",
+        items: r2.map((p) => ({
+          id: p.id, ...who(p.application), status: p.status,
+          startsAt: iso(p.startedAt), endsAt: iso(p.submittedAt), dueAt: iso(p.dueAt), interviewer: null,
+        })),
+      },
+      {
+        round: 3,
+        name: "Final Round · Live interview",
+        booking: "Booked from recruiter slots",
+        items: r3.map((r) => ({
+          id: r.id, ...who(r.application), status: r.status,
+          startsAt: iso(r.scheduledStart), endsAt: iso(r.scheduledEnd), dueAt: iso(r.bookByAt),
+          interviewer: r.recruiterSlot ? staffName.get(r.recruiterSlot.staffUserId) ?? "Former team member" : null,
+        })),
+      },
+    ],
+  });
 });

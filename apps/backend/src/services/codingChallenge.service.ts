@@ -462,35 +462,52 @@ interface AiProblem {
  * execute the reference to produce expected outputs. Returns null when anything
  * does not check out.
  */
-async function aiChallenge(input: { jobTitle: string; skills: string[]; seniority: string; preferredRuntime?: string }): Promise<GeneratedCodingTask | null> {
-  if (!aiEnabled || !availableLanguages().includes("python")) return null;
+async function aiChallenge(input: {
+  jobTitle: string;
+  skills: string[];
+  seniority: string;
+  preferredRuntime?: string;
+  jobDescription?: string | null;
+}): Promise<GeneratedCodingTask | null> {
+  if (!aiEnabled) return null;
+  // The reference solution is run here to produce the expected outputs, so it must be in a language
+  // this server can run: Python when installed, otherwise JavaScript (always available with Node).
+  const refLang: CodeLanguage = availableLanguages().includes("python") ? "python" : "javascript";
+  const refLabel = refLang === "python" ? "Python 3 program using only the standard library" : "Node.js (JavaScript) program using only built-in modules that reads all of process.stdin";
+  const jd = (input.jobDescription || "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 1500);
   const parsed = await callAiJson<AiProblem>({
     systemPrompt:
       "You write fair, unambiguous programming-contest style problems for hiring. Output ONLY valid JSON, no markdown.",
-    message: `Write one console programming problem for a ${input.seniority} ${input.jobTitle} candidate (skills: ${input.skills.slice(0, 8).join(", ") || "general programming"}).
-Rules:
+    message: `Write one console programming problem for a ${input.seniority} ${input.jobTitle} candidate (skills: ${input.skills.slice(0, 12).join(", ") || "general programming"}).
+${jd ? `The job (base the scenario on this work): ${jd}\n` : ""}Rules:
 - The program reads ALL input from stdin and prints the answer to stdout. Deterministic output, exactly one correct answer per input (define tie-breaking and formatting precisely).
 - Solvable in 45 minutes. A realistic workplace scenario related to the role (logs, orders, scheduling, data cleanup...). No floating-point output.
-- "referenceSolution" is a correct, efficient Python 3 program using only the standard library that reads stdin and prints the answer.
-- "testInputs": 9 complete stdin inputs as strings (use \\n for newlines). The first 2 are simple examples shown to the candidate; include edge cases and one larger input (at most 300 lines).
+- The scenario must come from this job's real day-to-day work and use its domain data (not a generic puzzle).
+- "referenceSolution" is a correct, efficient ${refLabel} and prints the answer.
+- "testInputs": 9 complete stdin inputs as JSON strings. Separate lines with the JSON newline escape only (each input must be a single JSON string; never write a backslash followed by n as literal text). The first 2 are simple examples shown to the candidate; include edge cases and one larger input (at most 300 lines).
 Return JSON: {"title": "...", "problemStatement": "...", "inputFormat": "...", "outputFormat": "...", "constraints": ["..."], "referenceSolution": "...", "testInputs": ["...", "..."]}`,
     temperature: 0.3,
     timeoutMs: 120_000,
   }).catch(() => null);
 
   if (!parsed?.title || !parsed.problemStatement || !parsed.referenceSolution || !Array.isArray(parsed.testInputs)) return null;
-  const inputs = parsed.testInputs.map(String).filter((s) => s.trim().length > 0).slice(0, 12);
+  // Models sometimes write "\\n" as text instead of a line break; fix that before running.
+  const inputs = parsed.testInputs
+    .map(String)
+    .map((s) => s.replace(/\\r?\\n/g, "\n"))
+    .filter((s) => s.trim().length > 0)
+    .slice(0, 12);
   if (inputs.length < 6) return null;
 
   const cases: Array<{ input: string; output: string }> = [];
   for (const raw of inputs) {
     const stdin = raw.endsWith("\n") ? raw : `${raw}\n`;
-    const r = await runOnce("python", parsed.referenceSolution, stdin);
+    const r = await runOnce(refLang, parsed.referenceSolution, stdin);
     if (!r.compiled || r.timedOut || r.exitCode !== 0 || !r.stdout.trim()) {
       logger.warn({ stderr: r.stderr?.slice(0, 400) }, "AI Round 2 reference solution failed; using problem bank");
       return null;
     }
-    cases.push({ input: stdin, output: r.stdout.trim() });
+    cases.push({ input: stdin, output: r.stdout.replace(/\r\n/g, "\n").trim() });
   }
   if (new Set(cases.map((c) => c.output)).size < 3) return null;
 
@@ -523,14 +540,19 @@ export async function generateCodingTask(input: {
   skills: string[];
   seniority: string;
   preferredRuntime?: string;
+  jobDescription?: string | null;
   useAi?: boolean;
 }): Promise<GeneratedCodingTask> {
   if (input.useAi !== false) {
-    const ai = await aiChallenge(input).catch((err) => {
-      logger.warn({ err }, "AI Round 2 problem generation failed");
-      return null;
-    });
-    if (ai) return ai;
+    // Two attempts: a problem is only used when its reference solution runs cleanly on every test.
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      const ai = await aiChallenge(input).catch((err) => {
+        logger.warn({ err, attempt }, "AI Round 2 problem generation failed");
+        return null;
+      });
+      if (ai) return ai;
+    }
+    logger.warn({ jobTitle: input.jobTitle }, "AI Round 2 problem not usable; using the problem bank");
   }
   return bankChallenge(input.seed, input.preferredRuntime);
 }

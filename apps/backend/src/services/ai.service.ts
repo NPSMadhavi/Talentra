@@ -15,6 +15,35 @@ function cleanJsonText(raw: string): string {
   return s.trim();
 }
 
+/** Escapes raw newlines/tabs/control characters that appear inside JSON string literals. */
+function escapeControlCharsInStrings(s: string): string {
+  let out = "";
+  let inString = false;
+  let escaped = false;
+  for (const ch of s) {
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+        out += ch;
+      } else if (ch === "\\") {
+        escaped = true;
+        out += ch;
+      } else if (ch === '"') {
+        inString = false;
+        out += ch;
+      } else if (ch === "\n") out += "\\n";
+      else if (ch === "\r") out += "\\r";
+      else if (ch === "\t") out += "\\t";
+      else if (ch.charCodeAt(0) < 0x20) out += `\\u${ch.charCodeAt(0).toString(16).padStart(4, "0")}`;
+      else out += ch;
+    } else {
+      if (ch === '"') inString = true;
+      out += ch;
+    }
+  }
+  return out;
+}
+
 export interface AiChatOptions {
   message: string;
   systemPrompt?: string;
@@ -141,11 +170,14 @@ export async function callAiJson<T>(options: AiChatOptions): Promise<T | null> {
   } catch (err) {
     logger.warn({ err, raw }, "Failed to parse AI JSON response");
     // Attempt relaxed regex extraction of first { ... } or [ ... ]
+    const match = raw.match(/(\{[\s\S]*\}|\[[\s\S]*\])/);
+    const candidate = match ? match[0] : cleanJsonText(raw);
     try {
-      const match = raw.match(/(\{[\s\S]*\}|\[[\s\S]*\])/);
-      if (match) {
-        return JSON.parse(match[0]) as T;
-      }
+      return JSON.parse(candidate) as T;
+    } catch {}
+    // Models often put raw line breaks or tabs inside JSON strings; escape them and retry.
+    try {
+      return JSON.parse(escapeControlCharsInStrings(candidate)) as T;
     } catch {}
     return null;
   }

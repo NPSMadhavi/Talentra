@@ -99,25 +99,22 @@ export async function inviteRound2LiveTask(applicationId: string): Promise<{ inv
     seed: `${app.id}:${Date.now()}`,
     jobTitle: app.job.title,
     jobDescription: app.job.summary,
-    requiredSkills: app.job.requirements.filter((r) => r.kind === "HARD").map((r) => r.label),
-    preferredSkills: app.job.requirements.filter((r) => r.kind === "PREFERRED").map((r) => r.label),
+    requiredSkills: app.job.requirements.filter((r) => r.kind === "HARD").flatMap((r) => r.keywords),
+    preferredSkills: app.job.requirements.filter((r) => r.kind === "PREFERRED").flatMap((r) => r.keywords),
     responsibilities: app.job.summary,
     resumeText: app.resumeText,
     resumeSummary: summary.success ? summary.data : null,
   });
 
+  // Round 2 is run and checked by the AI, so no recruiter slot is needed: the task opens now and
+  // the candidate starts it whenever they are ready within the window (the timer starts then).
   const now = new Date();
-  const bookingRound = await openBookableRound(app.id, app.tenant, {
-    sequence: 2,
-    title: "Round 2: Live Task",
-    description:
-      spec.domain === "CHEMICAL"
-        ? "A proctored process-control simulation, checked automatically. Book the time you want to take it."
-        : "A proctored live coding task, checked automatically by test cases. Book the time you want to take it.",
-    minutes: spec.durationMinutes + ROUND2_SETUP_MINUTES,
-    roomPrefix: "bh-r2",
+  const lastSlotEnd = new Date(now.getTime() + ROUND2_START_WITHIN_DAYS * 86_400_000);
+  // Rounds opened for booking before this change are no longer needed.
+  await prisma.interviewRound.updateMany({
+    where: { applicationId: app.id, sequence: 2, status: "AWAITING_BOOKING" },
+    data: { status: "CANCELLED" },
   });
-  const lastSlotEnd = bookingRound.bookByAt ?? new Date(now.getTime() + BOOKING_WINDOW_DAYS * 86_400_000);
   const project = await prisma.technicalProjectAssessment.update({
     where: { id: placeholder.id },
     data: {
@@ -128,9 +125,9 @@ export async function inviteRound2LiveTask(applicationId: string): Promise<{ inv
       hrTaskApproved: true,
       hrTaskReviewedBy: "automation",
       hrTaskReviewedAt: now,
-      // Opens only once the candidate books a slot (see bookSlot).
-      scheduledSlotStart: null,
-      scheduledSlotEnd: null,
+      // Open from now until the start-by date.
+      scheduledSlotStart: now,
+      scheduledSlotEnd: lastSlotEnd,
       dueAt: lastSlotEnd,
       candidateOpenedAt: null,
       startedAt: null,
@@ -148,21 +145,23 @@ export async function inviteRound2LiveTask(applicationId: string): Promise<{ inv
     vars: {
       jobTitle: app.job.title,
       projectTitle: spec.title,
-      bookBy: formatInTimeZone(bookingRound.bookByAt ?? lastSlotEnd, tz),
+      bookBy: formatInTimeZone(lastSlotEnd, tz),
       durationMinutes: spec.durationMinutes,
       taskKind: spec.domain === "CHEMICAL" ? "process-control simulation" : "live coding task",
     },
-    path: `/${app.tenant.slug}/applications/${app.id}`,
-    buttonLabel: "Book your live task slot",
+    path: `/${app.tenant.slug}/applications/${app.id}/assessments/round-2?round=2`,
+    buttonLabel: "Start your live task",
     dedupKey: `r2-live-invite-${project.id}`,
   }).catch((err) => logger.warn({ err, applicationId: app.id }, "Round 2 invite email failed"));
 
-  await internalEvent(app.id, "round2_invited", { projectId: project.id, roundId: bookingRound.id, title: spec.title, domain: spec.domain }, app.userId);
+  await internalEvent(app.id, "round2_invited", { projectId: project.id, title: spec.title, domain: spec.domain }, app.userId);
   return { invited: true, projectId: project.id };
 }
 
 /** Days a candidate has to book a recruiter slot for a newly opened round. */
 export const BOOKING_WINDOW_DAYS = 7;
+/** Days a candidate has to start the Round 2 live task (matches the 3-day link validity). */
+export const ROUND2_START_WITHIN_DAYS = 3;
 
 /**
  * Creates (once) a round the candidate books from recruiter-offered slots (see slots.service).

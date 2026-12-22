@@ -5,6 +5,8 @@ declare global {
     interface Request {
       user?: User;
       sessionId?: string;
+      /** File downloads only: the user signed in on the other portal in the same browser, if any. */
+      altUser?: User;
       tenant?: Tenant;
       staff?: Admin;
     }

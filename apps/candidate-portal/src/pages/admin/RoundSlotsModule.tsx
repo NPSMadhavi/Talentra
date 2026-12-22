@@ -4,8 +4,10 @@ import { InlineError, Spinner } from "@/components/ui/feedback";
 import { Field, Input, Select } from "@/components/ui/form";
 import { Calendar, Clock, Plus, Trash, Users } from "@/components/ui/icons";
 import { api, ApiError, tp } from "@/lib/api";
+import { RoundScheduleOverview } from "./RoundScheduleOverview";
 
-type SlotRound = 2 | 3;
+// Only the final round (a live interview) uses recruiter slots; Rounds 1 and 2 are run by the AI.
+type SlotRound = 3;
 
 interface Booking {
   roundId: string;
@@ -62,8 +64,7 @@ interface SlotsResponse {
 }
 
 const ROUND_TABS: Array<{ round: SlotRound; label: string; hint: string }> = [
-  { round: 2, label: "Second Round · Live task", hint: "Proctored live coding / domain task" },
-  { round: 3, label: "Final Round · Interview", hint: "Video interview with the hiring team" },
+  { round: 3, label: "Final Round · Live interview", hint: "Video interview with the hiring team" },
 ];
 
 const todayYmd = (tz: string) => new Intl.DateTimeFormat("en-CA", { timeZone: tz }).format(new Date());
@@ -78,7 +79,7 @@ function errorText(e: unknown, fallback: string) {
  * N recruiters takes N candidates (first come, first served) and then shows as full to candidates.
  */
 export function RoundSlotsModule({ tenantSlug }: { tenantSlug: string }) {
-  const [round, setRound] = useState<SlotRound>(2);
+  const [round, setRound] = useState<SlotRound>(3);
   const [data, setData] = useState<SlotsResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<unknown>(null);
@@ -205,8 +206,9 @@ export function RoundSlotsModule({ tenantSlug }: { tenantSlug: string }) {
         <div>
           <h2 className="text-xl font-bold text-ink">Interview slots by round</h2>
           <p className="text-sm text-ink-muted">
-            Recruiters offer their own times. Each recruiter at a time is one seat; candidates book first come, first served, and a full time
-            shows as unavailable. The First Round (AI assessment) is instant and needs no slot.
+            Slots are only needed for the live interview (Final Round). Recruiters offer their own times; each recruiter at a time is one
+            seat, candidates book first come, first served, and a full time shows as unavailable. The First Round (AI assessment) and the
+            Second Round (AI live task) need no slots: candidates take them on their own.
           </p>
         </div>
       </div>
@@ -437,6 +439,8 @@ export function RoundSlotsModule({ tenantSlug }: { tenantSlug: string }) {
           </div>
         </div>
       ) : null}
+
+      <RoundScheduleOverview tenantSlug={tenantSlug} />
     </div>
   );
 }

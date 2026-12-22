@@ -336,6 +336,7 @@ export async function generateRound2TechnicalProject(input: {
     skills,
     seniority: profile.seniority,
     preferredRuntime: profile.runtime,
+    jobDescription: input.jobDescription,
     useAi: input.useAi,
   });
   const ch = coding.challenge;
