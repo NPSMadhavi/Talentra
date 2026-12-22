@@ -3080,7 +3080,6 @@ export function AdminDashboard() {
     setTimeout(() => setSettingsSaved(false), 3000);
   };
 
-  if (me.isPending) return <PageLoader />;
   if (me.isError) {
     const errStatus = (me.error as { status?: number } | null)?.status;
     if (errStatus === 401 || errStatus === 403 || errStatus === 503) {

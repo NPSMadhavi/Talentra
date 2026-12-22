@@ -21,6 +21,7 @@ import { AssessmentsPage } from "@/pages/assessment/AssessmentsPage";
 import { AuthErrorPage } from "@/pages/auth/AuthErrorPage";
 import { LinkAccountPage } from "@/pages/auth/LinkAccountPage";
 import { SignInPage } from "@/pages/auth/SignInPage";
+import { ChooseAccessPage } from "@/pages/auth/ChooseAccessPage";
 import { CandidateResetPasswordPage } from "@/pages/auth/CandidateResetPasswordPage";
 import { VerifyEmailPage } from "@/pages/auth/VerifyEmailPage";
 import { InterviewPage } from "@/pages/interviews/InterviewPage";
@@ -59,6 +60,7 @@ const router = createBrowserRouter([
   { path: "/terms-and-conditions", element: <LegalPage doc="terms" /> },
   { path: "/terms-of-service", element: <LegalPage doc="service" /> },
   { path: "/signin", element: <SignInPage /> },
+  { path: "/choose-access", element: <ChooseAccessPage /> },
   { path: "/register", element: <Navigate to="/signin?mode=register" replace /> },
   { path: "/reset-password", element: <CandidateResetPasswordPage /> },
   { path: "/apply/:jobRef", element: <ApplyEntry /> },

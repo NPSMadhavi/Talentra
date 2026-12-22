@@ -1,0 +1,299 @@
+.choose-access-page {
+  --ca-cyan: #008fc4;
+  --ca-blue: #1474a8;
+  --ca-navy: #0c1b46;
+  --ca-slate: #566078;
+  --ca-sky: #5cc8ec;
+  --ca-line: #dde6f0;
+  --ca-display: "Outfit", "Segoe UI", system-ui, sans-serif;
+  --ca-body: "Outfit", "Segoe UI", system-ui, sans-serif;
+
+  font-family: var(--ca-body);
+  color: var(--ca-navy);
+  position: relative;
+  isolation: isolate;
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  padding: 0 24px 32px;
+  background: radial-gradient(70% 55% at 50% 0, rgba(92, 200, 236, 0.14), transparent 70%), #fff;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.choose-access-page::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    linear-gradient(to right, rgba(12, 27, 70, 0.07) 1px, transparent 1px) 50% 0 / 48px 48px,
+    linear-gradient(to bottom, rgba(12, 27, 70, 0.07) 1px, transparent 1px) 50% 0 / 48px 48px;
+  -webkit-mask-image: radial-gradient(90% 85% at 50% 0, #000 25%, transparent 80%);
+  mask-image: radial-gradient(90% 85% at 50% 0, #000 25%, transparent 80%);
+}
+
+.choose-access-header {
+  display: contents;
+}
+
+.choose-access-logo {
+  align-self: center;
+  margin-top: 46px;
+  width: 222px;
+  height: auto;
+}
+
+.choose-access-title {
+  font: 600 clamp(32px, 3.6vw, 46px) / 1.08 var(--ca-display);
+  letter-spacing: -0.015em;
+  margin: auto 0 32px;
+  text-align: center;
+  color: var(--ca-navy);
+}
+
+.choose-access-main {
+  flex: none;
+  display: flex;
+  width: min(1040px, 100%);
+  margin: 0 auto auto;
+  padding: 0;
+  gap: 32px;
+}
+
+.ca-door {
+  --ring1: rgba(0, 143, 196, 0.11);
+  --ring2: rgba(0, 143, 196, 0.055);
+  --accent: var(--ca-cyan);
+  --tint: #e6f6fc;
+  flex: 1;
+  min-width: 0;
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0;
+  padding: 40px 40px;
+  border-radius: 28px;
+  min-height: min(488px, calc(100vh - 248px));
+  background: radial-gradient(120% 90% at 50% 0, #fff -20%, var(--tint) 65%);
+  color: var(--ca-navy);
+  text-decoration: none;
+  text-align: center;
+  transition: flex-grow 0.85s cubic-bezier(0.22, 1, 0.36, 1), color 0.55s ease;
+}
+
+.ca-door.admin {
+  --ring1: rgba(12, 27, 70, 0.075);
+  --ring2: rgba(12, 27, 70, 0.04);
+  --accent: var(--ca-navy);
+  --tint: #ebeef8;
+}
+
+.ca-door::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--accent);
+  clip-path: circle(0 at 50% 100%);
+  transition: clip-path 0.95s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ca-door:hover,
+.ca-door:focus-visible {
+  flex-grow: 1.45;
+  color: #fff;
+}
+
+.ca-door:hover h2,
+.ca-door:focus-visible h2 {
+  color: #fff;
+}
+
+.ca-door:hover::before,
+.ca-door:focus-visible::before {
+  clip-path: circle(150% at 50% 100%);
+}
+
+.ca-door:focus-visible {
+  outline: 3px solid var(--ca-sky);
+  outline-offset: 3px;
+}
+
+.ca-door h2 {
+  font: 600 40px / 1.1 var(--ca-display);
+  letter-spacing: -0.02em;
+  margin: 0;
+  transition: color 0.55s ease;
+}
+
+.ca-door .ca-desc {
+  font-size: 17px;
+  line-height: 1.6;
+  color: var(--ca-slate);
+  max-width: 30ch;
+  margin: 16px auto 32px;
+  transition: color 0.55s ease;
+}
+
+.ca-door:hover .ca-desc,
+.ca-door:focus-visible .ca-desc {
+  color: #fff;
+}
+
+.ca-badge {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 96px;
+  height: 96px;
+  margin: 24px 0 56px;
+  border-radius: 50%;
+  background: none;
+  color: var(--accent);
+  flex: none;
+}
+
+.ca-badge::before,
+.ca-badge::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  pointer-events: none;
+  background: var(--accent);
+  opacity: 0;
+  animation: ca-signal 2.4s ease-out infinite;
+  transition: background 0.3s;
+}
+
+.ca-badge::after {
+  animation-delay: 1.2s;
+}
+
+.ca-door:hover .ca-badge::before,
+.ca-door:hover .ca-badge::after,
+.ca-door:focus-visible .ca-badge::before,
+.ca-door:focus-visible .ca-badge::after {
+  background: #fff;
+}
+
+@keyframes ca-signal {
+  0% {
+    transform: scale(1);
+    opacity: 0.42;
+  }
+  100% {
+    transform: scale(1.95);
+    opacity: 0;
+  }
+}
+
+.ca-badge svg {
+  position: relative;
+  z-index: 1;
+  width: 96px;
+  height: 96px;
+  padding: 22px;
+  border-radius: 50%;
+  background: #fff;
+  overflow: visible;
+  box-shadow: 0 14px 28px -14px rgba(12, 27, 70, 0.45);
+}
+
+.ca-go {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  max-width: 360px;
+  height: 56px;
+  border-radius: 16px;
+  background: var(--accent);
+  color: #fff;
+  font-weight: 600;
+  font-size: 16px;
+  transition: background 0.3s, color 0.3s;
+}
+
+.ca-go svg {
+  transition: transform 0.3s;
+}
+
+.ca-door:hover .ca-go,
+.ca-door:focus-visible .ca-go {
+  background: #fff;
+  color: var(--accent);
+}
+
+.ca-door:hover .ca-go svg,
+.ca-door:focus-visible .ca-go svg {
+  transform: translateX(4px);
+}
+
+@media (hover: hover) {
+  .ca-door .ca-go {
+    opacity: 0;
+    translate: 0 10px;
+    transition: opacity 0.55s cubic-bezier(0.22, 1, 0.36, 1), translate 0.55s cubic-bezier(0.22, 1, 0.36, 1), background 0.55s ease, color 0.55s ease;
+  }
+  .ca-door:hover .ca-go,
+  .ca-door:focus-visible .ca-go {
+    opacity: 1;
+    translate: 0 0;
+  }
+  .ca-door > .ca-badge,
+  .ca-door > div {
+    translate: 0 40px;
+    transition: translate 0.6s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .ca-door:hover > .ca-badge,
+  .ca-door:hover > div,
+  .ca-door:focus-visible > .ca-badge,
+  .ca-door:focus-visible > div {
+    translate: 0 0;
+  }
+}
+
+@media (max-width: 800px) {
+  .choose-access-page {
+    padding: 0 16px 24px;
+  }
+  .choose-access-main {
+    flex-direction: column;
+    width: min(440px, 100%);
+    gap: 16px;
+  }
+  .choose-access-logo {
+    margin-top: 32px;
+    width: 184px;
+  }
+  .choose-access-title {
+    margin: 32px 0 24px;
+  }
+  .ca-door {
+    min-height: 0;
+    padding: 40px 24px 24px;
+  }
+  .ca-door:hover,
+  .ca-door:focus-visible {
+    flex-grow: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .choose-access-page *,
+  .choose-access-page *::before,
+  .choose-access-page *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}

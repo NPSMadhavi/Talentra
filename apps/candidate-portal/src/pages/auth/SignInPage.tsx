@@ -7,7 +7,7 @@ import { PageLoader } from "@/components/ui/feedback";
 import { ApiError } from "@/lib/api";
 import { applyBrand } from "@/lib/brand";
 import { RegisterForm } from "./RegisterForm";
-import "./SignInPage.css";
+import "./AuthScreen.css";
 
 const TALENTRA_LOGO = "/talentra-logo-transparent.png";
 
@@ -88,6 +88,7 @@ export function SignInPage() {
   const [mode, setMode] = useState<Mode>(params.get("mode") === "register" ? "register" : "signin");
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
+  const [rememberMe, setRememberMe] = useState(false);
   const [showPw, setShowPw] = useState(false);
   const [error, setError] = useState("");
   const [forgotSent, setForgotSent] = useState(false);
@@ -125,7 +126,6 @@ export function SignInPage() {
     if (mode !== "register") idRef.current?.focus();
   }, [mode]);
 
-  if (me.isPending) return <PageLoader />;
   if (me.data && !forceReauth) {
     const target = destination();
     if (window.location.pathname !== target) {
@@ -173,26 +173,60 @@ export function SignInPage() {
   };
 
   return (
-    <div className="cl-page">
-      <section className="cl-panel" aria-label="About this role">
-        <div>
-          <h1>
-            Make your next move <em>clearer.</em>
-          </h1>
-          <p className="cl-sub">
-            Discover roles that fit, track your progress, and get ready for what’s next.
-          </p>
+    <section className="auth-screen candidate screen-enter">
+      <div className="photo">
+        <img
+          src="https://images.pexels.com/photos/3182804/pexels-photo-3182804.jpeg?auto=compress&cs=tinysrgb&w=1600"
+          alt=""
+          onError={(e) => e.currentTarget.remove()}
+        />
+        <img
+          src="https://images.pexels.com/photos/3182772/pexels-photo-3182772.jpeg?auto=compress&cs=tinysrgb&w=1600"
+          alt=""
+          onError={(e) => e.currentTarget.remove()}
+        />
+        <div className="caption">
+          <h2>Your next role starts here</h2>
+          <div className="steps">
+            <span>Apply</span>
+            <span>Assessment</span>
+            <span>Interview</span>
+          </div>
         </div>
-        <LeftJobContext jobRef={jobRef} />
-      </section>
+      </div>
 
-      <main className={`cl-side${mode === "register" ? " cl-side-reg" : ""}`}>
+      <div className="side">
+        <button
+          type="button"
+          className="back-btn"
+          onClick={() => navigate("/choose-access")}
+          aria-label="Back to Choose your access"
+        >
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M15 18l-6-6 6-6" />
+          </svg>
+          <span>Back</span>
+        </button>
+
+        <img
+          className="card-brand"
+          src={TALENTRA_LOGO}
+          alt={tenant.name || "Talentra AI"}
+        />
+
         {mode === "register" ? (
           <RegisterForm
             tenantSlug={tenant.slug || undefined}
             logoSrc={TALENTRA_LOGO}
             onDone={() => {
-              // Straight to the job they came for; otherwise to the profile page to add their details.
               const target = destination();
               const profilePath = tenant.slug ? `/${tenant.slug}/profile` : "/profile";
               navigate(target === defaultPath ? `${profilePath}?welcome=1` : target, { replace: true });
@@ -200,127 +234,189 @@ export function SignInPage() {
             onSignIn={() => switchMode("signin")}
           />
         ) : mode === "signin" ? (
-          <form className="cl-form" onSubmit={handleLogin} noValidate>
-            <img className="cl-logo" src={TALENTRA_LOGO} alt={tenant.name || "Talentra AI"} />
-            <h3>Candidate Sign In</h3>
-            <p className="cl-lead">
-              Sign in to track your applications, complete assessments, and review offers.
-            </p>
-            <label htmlFor="cl-id">Username or email</label>
-            <div className="cl-field">
-              <input
-                ref={idRef}
-                id="cl-id"
-                name="username"
-                autoComplete="username"
-                autoCapitalize="none"
-                spellCheck={false}
-                placeholder="your.username"
-                value={identifier}
-                onChange={(e) => {
-                  setIdentifier(e.target.value);
-                  if (error) setError("");
-                }}
-                className={error ? "bad" : undefined}
-                required
-              />
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <circle cx="12" cy="8" r="4" />
-                <path d="M4 21a8 8 0 0 1 16 0" />
-              </svg>
-            </div>
-            <div className="cl-pw-label">
-              <label htmlFor="cl-pw">Password</label>
-              <button type="button" className="cl-link" onClick={() => switchMode("forgot")}>
-                Forgot password?
-              </button>
-            </div>
-            <div className="cl-field">
-              <input
-                id="cl-pw"
-                name="password"
-                type={showPw ? "text" : "password"}
-                autoComplete="current-password"
-                value={password}
-                onChange={(e) => {
-                  setPassword(e.target.value);
-                  if (error) setError("");
-                }}
-                className={error ? "bad" : undefined}
-                aria-describedby="cl-err"
-                required
-              />
-              <button
-                type="button"
-                className="cl-eye"
-                onClick={() => setShowPw((v) => !v)}
-                aria-label={showPw ? "Hide password" : "Show password"}
-              >
-                <EyeIcon off={showPw} />
-              </button>
-            </div>
-            <p className="cl-msg" id="cl-err" role="alert">
-              {error}
-            </p>
-            <button className="cl-go" type="submit" disabled={login.isPending}>
-              {login.isPending ? (
-                "Signing in…"
-              ) : (
-                <>
-                  Sign in <span aria-hidden="true">→</span>
-                </>
-              )}
-            </button>
-            <p className="cl-switch">
-              New here?{" "}
-              <button type="button" onClick={() => switchMode("register")}>
-                Create an account
-              </button>
-            </p>
-          </form>
-        ) : (
-          <form className="cl-form" onSubmit={handleForgot} noValidate>
-            <img className="cl-logo" src={TALENTRA_LOGO} alt={tenant.name || "Talentra AI"} />
-            <button className="cl-back" type="button" onClick={() => switchMode("signin")}>
-              ‹ Back to sign in
-            </button>
-            <h3>Reset your password</h3>
-            {forgotSent ? (
-              <p className="cl-lead" role="status">
-                If an account matches <b>{identifier.trim()}</b>, we’ve emailed a link to reset the password. It also
-                reminds you of your username. The link works for 30 minutes.
-              </p>
-            ) : (
-              <>
-                <p className="cl-lead">Enter your username or email and we’ll email you a reset link.</p>
-                <label htmlFor="cl-id">Username or email</label>
-                <div className="cl-field">
+          <>
+            <h1>Welcome, candidate</h1>
+            <p className="auth-lead">Sign in to follow your application.</p>
+            <form className="auth-form" onSubmit={handleLogin} noValidate>
+              <div className="field">
+                <label htmlFor="cl-id">Email</label>
+                <div className="input-wrap">
+                  <svg
+                    className="input-icon"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <rect x="3" y="5" width="18" height="14" rx="2" />
+                    <path d="m3 7 9 6 9-6" />
+                  </svg>
                   <input
                     ref={idRef}
                     id="cl-id"
+                    name="username"
+                    type="email"
                     autoComplete="username"
                     autoCapitalize="none"
                     spellCheck={false}
+                    placeholder="you@email.com"
                     value={identifier}
                     onChange={(e) => {
                       setIdentifier(e.target.value);
                       if (error) setError("");
                     }}
-                    className={error ? "bad" : undefined}
                     required
                   />
                 </div>
-                <p className="cl-msg" role="alert">
+              </div>
+
+              <div className="field">
+                <label htmlFor="cl-pw">Password</label>
+                <div className="input-wrap has-toggle">
+                  <svg
+                    className="input-icon"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <rect x="4" y="11" width="16" height="9" rx="2" />
+                    <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+                  </svg>
+                  <input
+                    id="cl-pw"
+                    name="password"
+                    type={showPw ? "text" : "password"}
+                    autoComplete="current-password"
+                    placeholder="Enter your password"
+                    value={password}
+                    onChange={(e) => {
+                      setPassword(e.target.value);
+                      if (error) setError("");
+                    }}
+                    aria-describedby="cl-err"
+                    required
+                  />
+                  <button
+                    type="button"
+                    className="toggle-pw"
+                    onClick={() => setShowPw((v) => !v)}
+                  >
+                    {showPw ? "Hide" : "Show"}
+                  </button>
+                </div>
+              </div>
+
+              {error && (
+                <p className="text-[14px] font-medium text-red-600" id="cl-err" role="alert">
                   {error}
                 </p>
-                <button className="cl-go" type="submit" disabled={forgot.isPending}>
-                  {forgot.isPending ? "Sending…" : "Email me a reset link"}
+              )}
+
+              <div className="form-opts">
+                <label className="remember">
+                  <input
+                    type="checkbox"
+                    checked={rememberMe}
+                    onChange={(e) => setRememberMe(e.target.checked)}
+                  />
+                  <span>Remember me</span>
+                </label>
+
+                <button
+                  type="button"
+                  className="forgot"
+                  onClick={() => switchMode("forgot")}
+                >
+                  Forgot password?
                 </button>
+              </div>
+
+              <button className="submit-btn" type="submit" disabled={login.isPending}>
+                {login.isPending ? "Signing in…" : "Sign in as candidate"}
+              </button>
+
+              <p className="text-center text-[14px] text-[#566078]">
+                New here?{" "}
+                <button
+                  type="button"
+                  className="forgot"
+                  onClick={() => switchMode("register")}
+                >
+                  Create an account
+                </button>
+              </p>
+            </form>
+          </>
+        ) : (
+          <>
+            <h1>Reset your password</h1>
+            {forgotSent ? (
+              <p className="auth-lead" role="status">
+                If an account matches <b>{identifier.trim()}</b>, we’ve emailed a link to reset the password. It also
+                reminds you of your username. The link works for 30 minutes.
+              </p>
+            ) : (
+              <>
+                <p className="auth-lead">Enter your username or email and we’ll email you a reset link.</p>
+                <form className="auth-form" onSubmit={handleForgot} noValidate>
+                  <div className="field">
+                    <label htmlFor="cl-id">Email</label>
+                    <div className="input-wrap">
+                      <svg
+                        className="input-icon"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                      >
+                        <rect x="3" y="5" width="18" height="14" rx="2" />
+                        <path d="m3 7 9 6 9-6" />
+                      </svg>
+                      <input
+                        ref={idRef}
+                        id="cl-id"
+                        autoComplete="username"
+                        autoCapitalize="none"
+                        spellCheck={false}
+                        placeholder="you@email.com"
+                        value={identifier}
+                        onChange={(e) => {
+                          setIdentifier(e.target.value);
+                          if (error) setError("");
+                        }}
+                        required
+                      />
+                    </div>
+                  </div>
+                  {error && (
+                    <p className="text-[14px] font-medium text-red-600" role="alert">
+                      {error}
+                    </p>
+                  )}
+                  <button className="submit-btn" type="submit" disabled={forgot.isPending}>
+                    {forgot.isPending ? "Sending…" : "Email me a reset link"}
+                  </button>
+                  <div className="text-center">
+                    <button type="button" className="forgot" onClick={() => switchMode("signin")}>
+                      Back to sign in
+                    </button>
+                  </div>
+                </form>
               </>
             )}
-          </form>
+          </>
         )}
-      </main>
-    </div>
+      </div>
+    </section>
   );
 }

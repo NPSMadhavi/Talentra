@@ -945,13 +945,7 @@ export function LandingPage() {
 
           <div className="ml-auto hidden items-center gap-4 md:flex lg:ml-0">
             <Link
-              to="/admin"
-              className="text-[14.5px] font-semibold text-[#0B1233] no-underline transition-colors hover:text-[#1477A8]"
-            >
-              Sign In
-            </Link>
-            <Link
-              to="/admin"
+              to="/choose-access"
               className="group inline-flex min-h-[44px] items-center gap-2 rounded-full bg-[#1477A8] px-6 text-[14px] font-semibold text-white no-underline shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:bg-[#0F5F87] hover:shadow-[0_10px_20px_-6px_rgba(20,119,168,0.45)]"
             >
               Get Started
@@ -1003,18 +997,11 @@ export function LandingPage() {
               ))}
               <div className="mt-3 grid gap-2 border-t border-[#E3E7EF] pt-4 md:hidden">
                 <Link
-                  to="/admin"
+                  to="/choose-access"
                   onClick={() => setMobileOpen(false)}
                   className="inline-flex min-h-[44px] items-center justify-center rounded-full bg-[#1477A8] px-4 text-sm font-semibold text-white no-underline"
                 >
                   Get Started
-                </Link>
-                <Link
-                  to="/admin"
-                  onClick={() => setMobileOpen(false)}
-                  className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-[#E3E7EF] bg-white px-4 text-sm font-semibold text-[#0B1233] no-underline"
-                >
-                  Sign In
                 </Link>
               </div>
             </div>
@@ -1109,7 +1096,7 @@ export function LandingPage() {
 
             <div className="word-sharp mt-7 flex flex-wrap items-center justify-center gap-4" style={delayStyle(1900)}>
               <Link
-                to="/admin"
+                to="/choose-access"
                 className="group inline-flex min-h-[48px] items-center gap-2 rounded-full bg-[#1477A8] px-7 text-[15px] font-semibold text-white no-underline shadow-md transition-all duration-200 hover:-translate-y-0.5 hover:bg-[#0F5F87] hover:shadow-[0_10px_20px_-6px_rgba(20,119,168,0.45)]"
               >
                 Get Started
@@ -1497,7 +1484,7 @@ export function LandingPage() {
                   </p>
                 </div>
                 <Link
-                  to="/admin"
+                  to="/choose-access"
                   className="group inline-flex min-h-[48px] items-center gap-2 rounded-full bg-[#1477A8] px-7 text-[15px] font-semibold text-white no-underline shadow-md transition-all duration-200 hover:-translate-y-0.5 hover:bg-[#0F5F87] hover:shadow-[0_10px_20px_-6px_rgba(20,119,168,0.45)]"
                 >
                   Get Started Today
@@ -1548,7 +1535,7 @@ export function LandingPage() {
               <Link to="/signin" className="inline-block text-[14px] text-[#5B6478] no-underline transition-all duration-200 hover:translate-x-1.5 hover:text-[#1477A8]">
                 Candidate Login
               </Link>
-              <Link to="/admin" className="inline-block text-[14px] text-[#5B6478] no-underline transition-all duration-200 hover:translate-x-1.5 hover:text-[#1477A8]">
+              <Link to="/choose-access" className="inline-block text-[14px] text-[#5B6478] no-underline transition-all duration-200 hover:translate-x-1.5 hover:text-[#1477A8]">
                 Get Started
               </Link>
             </div>

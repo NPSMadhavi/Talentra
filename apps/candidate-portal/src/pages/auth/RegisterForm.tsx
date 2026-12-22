@@ -160,15 +160,11 @@ export function RegisterForm({
   }
 
   return (
-    <form className="cl-form cl-reg" onSubmit={onDetails} noValidate>
-      <img className="cl-logo" src={logoSrc} alt="Talentra AI" />
-      <h3>Create your account</h3>
-      <p className="cl-lead">
-        Just the basics to get started. We’ll email you a code to verify your address. You can add your personal
-        details, education and experience on your profile page.
-      </p>
+    <>
+      <h1>Create your account</h1>
+      <p className="auth-lead">Just the basics, then verify your email.</p>
 
-      <div className="grid gap-4 text-left">
+      <form className="auth-form" onSubmit={onDetails} noValidate>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="First name *" htmlFor="r-first" error={err("firstName")}>
             <Input id="r-first" autoComplete="given-name" {...reg("firstName")} aria-invalid={!!err("firstName")} />
@@ -191,23 +187,25 @@ export function RegisterForm({
             <Input id="r-confirm" type={showPw ? "text" : "password"} autoComplete="new-password" {...reg("confirmPassword")} aria-invalid={!!err("confirmPassword")} />
           </Field>
         </div>
-        <label className="cl-check">
-          <input type="checkbox" checked={showPw} onChange={(e) => setShowPw(e.target.checked)} /> Show password
+
+        <label className="remember text-[15px] text-[#0C1B46]">
+          <input type="checkbox" checked={showPw} onChange={(e) => setShowPw(e.target.checked)} />
+          <span>Show password</span>
         </label>
-      </div>
 
-      <InlineError error={sendCode.error} />
+        <InlineError error={sendCode.error} />
 
-      <button className="cl-go" type="submit" disabled={sendCode.isPending}>
-        {sendCode.isPending ? "Sending code…" : "Continue"} {!sendCode.isPending && <span aria-hidden="true">→</span>}
-      </button>
-
-      <p className="cl-switch">
-        Already registered?{" "}
-        <button type="button" onClick={onSignIn}>
-          Sign in
+        <button className="submit-btn" type="submit" disabled={sendCode.isPending}>
+          {sendCode.isPending ? "Sending code…" : "Continue →"}
         </button>
-      </p>
-    </form>
+
+        <p className="text-center text-[15px] text-[#566078]">
+          Already registered?{" "}
+          <button type="button" className="forgot" onClick={onSignIn}>
+            Sign in
+          </button>
+        </p>
+      </form>
+    </>
   );
 }
