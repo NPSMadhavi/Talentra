@@ -542,7 +542,7 @@ export function OverviewPage() {
           </h1>
           <p className="sub">
             {[
-              o.job.location || tenant.name || "Talentra AI",
+              o.job.location || "",
               o.submittedAt ? `Applied ${f.date(o.submittedAt)}` : "",
               o.reference ? `Reference ${o.reference}` : "",
             ]

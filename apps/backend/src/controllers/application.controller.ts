@@ -89,8 +89,12 @@ export const startApplication = ah(async (req, res) => {
       displayName: user.displayName,
     },
     update: {},
-    select: { id: true },
+    select: { id: true, resumeFileId: true },
   });
+  // Start with the résumé kept on the profile (if it is the candidate's own file).
+  const profileResume = candidate.resumeFileId
+    ? await prisma.fileObject.findFirst({ where: { id: candidate.resumeFileId, ownerUserId: user.id, tenantId: tenant.id }, select: { id: true } })
+    : null;
   const created = await prisma.application.create({
     data: {
       reference: await newApplicationReference(tenant.slug),
@@ -99,8 +103,14 @@ export const startApplication = ah(async (req, res) => {
       userId: user.id,
       candidateId: candidate.id,
       jobVersion: job.version,
+      ...(profileResume ? { resumeFileId: profileResume.id, resumeReadStatus: "READING" } : {}),
     },
   });
+  if (profileResume) {
+    void readResumeForApplication(created.id, profileResume.id, () => pingApplication(user.id, tenant, created.id)).catch((err) =>
+      logger.error({ err }, "resume read crashed"),
+    );
+  }
   await internalEvent(created.id, "draft_started", {}, user.id);
   res.status(201).json({ id: created.id, stage: created.stage });
 });

@@ -1,11 +1,9 @@
 import { useTranslation } from "react-i18next";
 import { Link, Outlet, useLocation, useMatch, useNavigate } from "react-router-dom";
-import { useEffect, useState } from "react";
 import { useApplications, useLogout, useMe, useNotifications, useProfile } from "@/api/hooks";
 import { Bell, LogOut } from "@/components/ui/icons";
 import { Avatar } from "@/components/ui/misc";
 import { useRealtime } from "@/hooks/useRealtime";
-import { pullSharedAdminState } from "@/lib/sharedStateSync";
 import "@/styles/v19-portal.css";
 import { TalentraLogo } from "./BrandMark";
 import { Footer } from "./Footer";
@@ -27,46 +25,7 @@ export function PortalLayout() {
   const myAppTo = activeAppId ? `${basePrefix}/applications/${activeAppId}` : `${basePrefix}/applications`;
   const isMyAppActive = Boolean(appMatch) || location.pathname === `${basePrefix}/applications`;
   const notifications = useNotifications(tenant.slug, Boolean(me.data));
-  const [, setNotifVersion] = useState(0);
-
-  useEffect(() => {
-    void pullSharedAdminState(tenant.slug);
-    const onFocus = () => void pullSharedAdminState(tenant.slug);
-    window.addEventListener("focus", onFocus);
-    return () => window.removeEventListener("focus", onFocus);
-  }, [tenant.slug]);
-
-  useEffect(() => {
-    const onUpdate = () => setNotifVersion((v) => v + 1);
-    window.addEventListener("storage", onUpdate);
-    window.addEventListener("bh_application_updated", onUpdate);
-    return () => {
-      window.removeEventListener("storage", onUpdate);
-      window.removeEventListener("bh_application_updated", onUpdate);
-    };
-  }, []);
-
-  const localUnread = (() => {
-    try {
-      const rawEv = localStorage.getItem("bh_application_events");
-      if (!rawEv) return 0;
-      const parsedEv = JSON.parse(rawEv);
-      if (!Array.isArray(parsedEv)) return 0;
-      const rawRead = localStorage.getItem("bh_read_notifications");
-      const readSet = new Set(rawRead ? JSON.parse(rawRead) : []);
-      const userEmail = me.data?.email?.toLowerCase();
-      return parsedEv.filter(
-        (item: any) =>
-          (!userEmail || !item.email || item.email.toLowerCase() === userEmail) &&
-          item.event?.id &&
-          !readSet.has(item.event.id),
-      ).length;
-    } catch {
-      return 0;
-    }
-  })();
-
-  const unread = (notifications.data?.pages[0]?.unread ?? 0) + localUnread;
+  const unread = notifications.data?.pages[0]?.unread ?? 0;
   useRealtime(tenant.slug, Boolean(me.data));
 
   const profile = useProfile(tenant.slug);

@@ -42,7 +42,7 @@ import {
   X,
   Trash,
 } from "@/components/ui/icons";
-import { Avatar, ScoreBadge, StagePill } from "@/components/ui/misc";
+import { Avatar, ScoreBadge } from "@/components/ui/misc";
 import { ResumeDocViewer } from "@/components/common/ResumeDocViewer";
 import { applyBrand } from "@/lib/brand";
 import { TalentraLogo } from "@/components/layout/BrandMark";
@@ -50,7 +50,6 @@ import { api, ApiError, tp } from "@/lib/api";
 import { pushSharedAdminState } from "@/lib/sharedStateSync";
 import { useLogout, useMe } from "@/api/hooks";
 import { initials } from "@/lib/format";
-import { generateJobDescription, generateJobDescriptionHtml } from "@/lib/jobGenerator";
 import { JobDescriptionEditor } from "./JobDescriptionEditor";
 import { BrutallyScoreModule, buildRoleScreeningQuestions, getScreeningCutoffThreshold, getScreeningDeadlineDays, getStandardGlobalScreeningQuestions } from "./BrutallyScoreModule";
 import { AssessmentRoundsStudio, getSavedAssessmentRounds } from "./AssessmentRoundsStudio";
@@ -62,8 +61,8 @@ import { DocumentChecklistModule } from "./DocumentChecklistModule";
 import { PayrollModule } from "./PayrollModule";
 import { CandidateCtcApprovalBox } from "./CandidateCtcApprovalBox";
 import {
-  CandidateRoundsCell,
   CandidateRoundStatusesCard,
+  CandidateStageCell,
   computeCandidateRoundStatuses,
   type RoundOutcomeStatus,
   type RoundSourceApp,
@@ -246,11 +245,18 @@ function toAdminJobPayload(job: JobItem) {
     summary: (job.description || job.title || "Job description").slice(0, 50000),
     status: job.status,
     requirements: job.requirements?.length
-      ? job.requirements
+      ? job.requirements.map((r: any) => ({
+          label: String(r.label || "Required skills").slice(0, 200),
+          kind: r.kind,
+          keywords: (r.keywords || []).map((k: string) => String(k).trim().slice(0, 60)).filter(Boolean).slice(0, 20),
+          weight: Math.max(1, Math.min(10, Math.round(Number(r.weight) || 1))),
+        })).filter((r: any) => r.keywords.length > 0)
       : keywords.length
         ? [{ label: "Required skills", kind: "HARD" as const, keywords, weight: 1 }]
         : [],
-    questions: job.questions || [],
+    // Screening questions are managed by the server (generated from the job description, with
+    // scoring data). An empty list leaves the saved ones untouched; sending them back would replace them.
+    questions: [],
   };
 }
 
@@ -613,68 +619,10 @@ interface StaffItem {
 }
 
 // Authentic candidate uploaded resume helper - points exclusively to real uploaded resume file
+/** The résumé the server holds for this application (never browser storage or another user's profile). */
 function getCandidateUploadedResume(app: ApplicationItem | null) {
-  if (!app) {
-    return {
-      url: "",
-      filename: "Resume.pdf",
-    };
-  }
-
-  const filename =
-    app.resumeName ||
-    (app.candidateName
-      ? `${app.candidateName.replace(/\s+/g, "_")}_Resume.pdf`
-      : "Candidate_Resume.pdf");
-
-  if (app.resumeDataUrl) {
-    return {
-      url: app.resumeDataUrl,
-      filename,
-    };
-  }
-
-  if (app.resumeUrl) {
-    return {
-      url: app.resumeUrl,
-      filename,
-    };
-  }
-
-  try {
-    const draftRaw = localStorage.getItem(`bh_draft_${app.id}`);
-    if (draftRaw) {
-      const draft = JSON.parse(draftRaw);
-      if (draft.resumeDataUrl) {
-        return {
-          url: draft.resumeDataUrl as string,
-          filename: draft.resume?.name || filename,
-        };
-      }
-    }
-  } catch { }
-
-  try {
-    const lastRaw = localStorage.getItem("bh_last_uploaded_resume");
-    if (lastRaw) {
-      const last = JSON.parse(lastRaw);
-      if (
-        last.url &&
-        (!last.email || !app.email || last.email.toLowerCase() === app.email.toLowerCase()) &&
-        (!app.resumeName || last.filename === app.resumeName)
-      ) {
-        return {
-          url: last.url as string,
-          filename: last.filename || filename,
-        };
-      }
-    }
-  } catch { }
-
-  return {
-    url: "",
-    filename: filename.endsWith(".pdf") ? filename : `${filename}.pdf`,
-  };
+  const filename = app?.resumeName || (app?.candidateName ? `${app.candidateName.replace(/\s+/g, "_")}_Resume.pdf` : "Resume.pdf");
+  return { url: app?.resumeUrl || "", filename };
 }
 
 function downloadCandidateResume(url: string, filename: string) {
@@ -1760,49 +1708,6 @@ export function AdminDashboard() {
     }
   }, [activeReviewApp?.id]);
   const [viewingResumeApp, setViewingResumeApp] = useState<ApplicationItem | null>(null);
-  const [resolvedResumeUrl, setResolvedResumeUrl] = useState<string>("");
-
-  useEffect(() => {
-    setResolvedResumeUrl("");
-    if (!viewingResumeApp) return;
-    const direct = getCandidateUploadedResume(viewingResumeApp);
-    if (direct.url) return;
-
-    let cancelled = false;
-    (async () => {
-      try {
-        const res = await fetch(`/api/t/${tenantSlug}/applications/${viewingResumeApp.id}/draft`, {
-          credentials: "include",
-        });
-        if (res.ok) {
-          const data = await res.json();
-          if (!cancelled && data?.resume?.id) {
-            const url = `/api/files/${data.resume.id}`;
-            setResolvedResumeUrl(url);
-            return;
-          }
-        }
-      } catch { }
-
-      try {
-        const res = await fetch(`/api/t/${tenantSlug}/profile`, { credentials: "include" });
-        if (res.ok) {
-          const data = await res.json();
-          if (
-            !cancelled &&
-            data?.latestResume?.url &&
-            (!viewingResumeApp.email || !data.email || viewingResumeApp.email.toLowerCase() === data.email.toLowerCase())
-          ) {
-            setResolvedResumeUrl(data.latestResume.url);
-          }
-        }
-      } catch { }
-    })();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [viewingResumeApp, tenantSlug]);
   const [aiAssessmentGenerating, setAiAssessmentGenerating] = useState(false);
   const [candidateAiExamUrl, setCandidateAiExamUrl] = useState<string | null>(null);
   const [copiedExamLink, setCopiedExamLink] = useState(false);
@@ -1826,6 +1731,7 @@ export function AdminDashboard() {
   const [isJdEditorOpen, setIsJdEditorOpen] = useState(false);
   const [hasDraftLoaded, setHasDraftLoaded] = useState(false);
   const [generateError, setGenerateError] = useState("");
+  const [isGeneratingJd, setIsGeneratingJd] = useState(false);
   const [copiedJobId, setCopiedJobId] = useState<string | null>(null);
   const [shareJobModal, setShareJobModal] = useState<JobItem | null>(null);
 
@@ -1906,30 +1812,38 @@ export function AdminDashboard() {
       .catch(() => undefined);
   }, [tenantSlug, me.data, staffMembership]);
 
-  const handleAutoGenerateDesc = () => {
+  /** Asks the server's AI to write the description for this exact role (title, keywords, experience...). */
+  const requestJobDescription = async (): Promise<string> => {
+    const res = await api<{ html: string; source: "ai" | "template" }>(tp(tenantSlug, "/admin/jobs/generate-description"), {
+      method: "POST",
+      json: {
+        title: newJobTitle.trim(),
+        department: newJobDept.trim(),
+        location: newJobLoc.trim(),
+        experience: newJobExp.trim(),
+        keywords: newJobKeywords.trim(),
+        workplaceType: newJobWorkplace,
+      },
+    });
+    return res.html;
+  };
+
+  const handleAutoGenerateDesc = async () => {
     setGenerateError("");
     if (!newJobTitle.trim()) {
       setGenerateError("Please enter a Job Title before generating the description.");
       return;
     }
-    const plain = generateJobDescription({
-      title: newJobTitle,
-      department: newJobDept,
-      location: newJobLoc,
-      experience: newJobExp,
-      keywords: newJobKeywords,
-      workplaceType: newJobWorkplace,
-    });
-    const html = generateJobDescriptionHtml({
-      title: newJobTitle,
-      department: newJobDept,
-      location: newJobLoc,
-      experience: newJobExp,
-      keywords: newJobKeywords,
-      workplaceType: newJobWorkplace,
-    });
-    setNewJobDesc(plain);
-    setNewJobDescHtml(html);
+    setIsGeneratingJd(true);
+    try {
+      const html = await requestJobDescription();
+      setNewJobDesc(html);
+      setNewJobDescHtml(html);
+    } catch (error) {
+      setGenerateError(adminErrorMessage(error, "Couldn\u2019t generate the description. Please try again."));
+    } finally {
+      setIsGeneratingJd(false);
+    }
   };
 
   const handleSaveDraftJd = async (finalHtml: string) => {
@@ -2025,15 +1939,8 @@ export function AdminDashboard() {
     showFeedback(`Role "${newJobItem.title}" published successfully.`);
   };
 
-  const handleRegenerateJd = () => {
-    const html = generateJobDescriptionHtml({
-      title: newJobTitle,
-      department: newJobDept,
-      location: newJobLoc,
-      experience: newJobExp,
-      keywords: newJobKeywords,
-      workplaceType: newJobWorkplace,
-    });
+  const handleRegenerateJd = async (): Promise<string> => {
+    const html = await requestJobDescription();
     setNewJobDescHtml(html);
     setNewJobDesc(html);
     return html;
@@ -3387,14 +3294,10 @@ export function AdminDashboard() {
                       newJobDescHtml ||
                       (newJobDesc.startsWith("<")
                         ? newJobDesc
-                        : generateJobDescriptionHtml({
-                          title: newJobTitle,
-                          department: newJobDept,
-                          location: newJobLoc,
-                          experience: newJobExp,
-                          keywords: newJobKeywords,
-                          workplaceType: newJobWorkplace,
-                        }))
+                        : newJobDesc
+                          .split(/\n{2,}/)
+                          .map((p) => `<p>${p.replace(/&/g, "&amp;").replace(/</g, "&lt;")}</p>`)
+                          .join(""))
                     }
                     onSaveDraft={handleSaveDraftJd}
                     onPublish={handlePublishJd}
@@ -3531,12 +3434,12 @@ export function AdminDashboard() {
                             </label>
                             <button
                               type="button"
-                              onClick={handleAutoGenerateDesc}
-                              disabled={!newJobTitle.trim()}
+                              onClick={() => void handleAutoGenerateDesc()}
+                              disabled={!newJobTitle.trim() || isGeneratingJd}
                               className="flex items-center gap-1.5 rounded-xl border border-line bg-white px-3.5 py-1.5 text-xs font-semibold text-ink-2 hover:border-brand hover:text-brand transition-all disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
                             >
-                              <Sparkle size={13} />
-                              <span>Auto-Generate with AI</span>
+                              <Sparkle size={13} className={isGeneratingJd ? "animate-spin" : undefined} />
+                              <span>{isGeneratingJd ? "Writing description\u2026" : newJobDescHtml || newJobDesc ? "Regenerate with AI" : "Auto-Generate with AI"}</span>
                             </button>
                           </div>
 
@@ -3545,7 +3448,7 @@ export function AdminDashboard() {
                               <div className="flex items-center justify-between">
                                 <span className="text-xs font-bold text-emerald-900 flex items-center gap-1.5">
                                   <Check size={15} className="text-emerald-700" />
-                                  <span>AI Description Drafted Successfully</span>
+                                  <span>Description drafted for {newJobTitle.trim() || "this role"}</span>
                                 </span>
                                 <span className="text-[11px] text-emerald-800 font-semibold bg-white px-2.5 py-0.5 rounded-full border border-emerald-200">
                                   ~{newJobDesc.replace(/<[^>]+>/g, " ").split(/\s+/).filter(Boolean).length} words
@@ -3562,12 +3465,12 @@ export function AdminDashboard() {
                               </p>
                               <button
                                 type="button"
-                                onClick={handleAutoGenerateDesc}
-                                disabled={!newJobTitle.trim()}
+                                onClick={() => void handleAutoGenerateDesc()}
+                                disabled={!newJobTitle.trim() || isGeneratingJd}
                                 className="inline-flex items-center gap-1.5 rounded-xl bg-white border border-line px-4 py-2 text-xs font-semibold text-ink-2 hover:border-brand hover:text-brand shadow-xs disabled:opacity-50 cursor-pointer"
                               >
-                                <Sparkle size={13} />
-                                <span>Auto-Generate with AI</span>
+                                <Sparkle size={13} className={isGeneratingJd ? "animate-spin" : undefined} />
+                                <span>{isGeneratingJd ? "Writing description\u2026" : "Auto-Generate with AI"}</span>
                               </button>
                             </div>
                           )}
@@ -3822,7 +3725,6 @@ export function AdminDashboard() {
                                     <th className="py-3.5 pl-6 pr-4">Candidate</th>
                                     <th className="py-3.5 px-4">Role</th>
                                     <th className="py-3.5 px-4">AI Score</th>
-                                    <th className="py-3.5 px-4">Round Status</th>
                                     <th className="py-3.5 px-4">Stage</th>
                                     <th className="py-3.5 pl-4 pr-6">Applied</th>
                                   </tr>
@@ -3864,19 +3766,12 @@ export function AdminDashboard() {
                                           <ScoreBadge score={app.score} threshold={threshold} />
                                         </td>
                                         <td className="py-3.5 px-4">
-                                          <div className="space-y-0.5">
-                                            <StagePill stage={app.stage} />
-                                            {app.rejectionReason && (
-                                              <span className="block text-[10px] text-rose-600 font-medium truncate max-w-[180px]" title={app.rejectionReason}>
-                                                {app.rejectionReason}
-                                              </span>
-                                            )}
-                                            {app.holdReason && (
-                                              <span className="block text-[10px] text-amber-700 font-medium truncate max-w-[180px]" title={app.holdReason}>
-                                                {app.holdReason}
-                                              </span>
-                                            )}
-                                          </div>
+                                          <CandidateStageCell
+                                            stage={app.stage}
+                                            overview={computeCandidateRoundStatuses(app as unknown as RoundSourceApp)}
+                                            rejectionReason={app.rejectionReason}
+                                            holdReason={app.holdReason}
+                                          />
                                         </td>
                                         <td className="py-3.5 pl-4 pr-6 text-ink-muted whitespace-nowrap">
                                           {formatAppliedTime(app.submittedAt)}
@@ -4051,7 +3946,10 @@ export function AdminDashboard() {
                                 </div>
                               </div>
                               <div className="flex items-center gap-2">
-                                <StagePill stage={activeReviewApp.stage} />
+                                <CandidateStageCell
+                                  stage={activeReviewApp.stage}
+                                  overview={computeCandidateRoundStatuses(activeReviewApp as unknown as RoundSourceApp)}
+                                />
                                 <Button size="sm" variant="ghost" onClick={() => handleOpenEditCandidate(activeReviewApp)}>
                                   <Pencil size={13} /> Edit candidate
                                 </Button>
@@ -4961,7 +4859,6 @@ export function AdminDashboard() {
                                     <th className="py-3.5 pl-6 pr-4">Candidate</th>
                                     <th className="py-3.5 px-4">Job</th>
                                     <th className="py-3.5 px-4">AI Score</th>
-                                    <th className="py-3.5 px-4">Round Status</th>
                                     <th className="py-3.5 px-4">Stage</th>
                                     <th className="py-3.5 px-4">Next Action</th>
                                     <th className="py-3.5 px-4">Updated</th>
@@ -4998,24 +4895,12 @@ export function AdminDashboard() {
                                         <ScoreBadge score={app.score} threshold={threshold} />
                                       </td>
                                       <td className="py-3.5 px-4">
-                                        <CandidateRoundsCell
+                                        <CandidateStageCell
+                                          stage={app.stage}
                                           overview={computeCandidateRoundStatuses(app as unknown as RoundSourceApp)}
+                                          rejectionReason={app.rejectionReason}
+                                          holdReason={app.holdReason}
                                         />
-                                      </td>
-                                      <td className="py-3.5 px-4">
-                                        <div className="space-y-0.5">
-                                          <StagePill stage={app.stage} />
-                                          {app.rejectionReason && (
-                                            <span className="block text-[10px] text-rose-600 font-medium truncate max-w-[160px]" title={app.rejectionReason}>
-                                              {app.rejectionReason}
-                                            </span>
-                                          )}
-                                          {app.holdReason && (
-                                            <span className="block text-[10px] text-amber-700 font-medium truncate max-w-[160px]" title={app.holdReason}>
-                                              {app.holdReason}
-                                            </span>
-                                          )}
-                                        </div>
                                       </td>
                                       <td className="py-3.5 px-4" onClick={(e) => e.stopPropagation()}>
                                         <div className="flex items-center gap-2">
@@ -5702,7 +5587,7 @@ export function AdminDashboard() {
             >
               {viewingResumeApp && (() => {
                 const { url: rawUrl, filename: resumeFileName } = getCandidateUploadedResume(viewingResumeApp);
-                const resumeUrl = rawUrl || resolvedResumeUrl;
+                const resumeUrl = rawUrl;
 
                 return (
                   <div className="space-y-4">

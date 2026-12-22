@@ -18,6 +18,7 @@ adminRoutes.put("/staff/:id", adminOnly, c.updateStaff);
 adminRoutes.delete("/staff/:id", c.removeStaff);
 adminRoutes.get("/jobs", c.listJobs);
 adminRoutes.get("/jobs/:id", c.getJob);
+adminRoutes.post("/jobs/generate-description", recruiterOnly, c.generateJobDescriptionDraft);
 adminRoutes.post("/jobs", recruiterOnly, c.createJob);
 adminRoutes.put("/jobs/:id", recruiterOnly, c.updateJob);
 adminRoutes.delete("/jobs/:id", recruiterOnly, c.deleteJob);

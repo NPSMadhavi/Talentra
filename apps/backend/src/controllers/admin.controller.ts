@@ -25,6 +25,7 @@ import { z } from "zod";
 import { env } from "../config/env.js";
 import { generateCandidateAssessmentQuestions } from "../services/ai.service.js";
 import { ensureJobScreeningQuestions } from "../services/screeningAi.service.js";
+import { generateJobDescription, jobDescriptionInputSchema } from "../services/jobDescription.service.js";
 import { ensureRound1InviteAndSendForApplication } from "../services/automation.service.js";
 import { sendTemplate } from "../services/email.service.js";
 import { storeUpload } from "../services/file.service.js";
@@ -348,6 +349,11 @@ export const getJob = ah(async (req, res) => {
   res.json(job);
 });
 
+/** Drafts a job description for the role being created, written by the AI for that profession. */
+export const generateJobDescriptionDraft = ah(async (req, res) => {
+  res.json(await generateJobDescription(parse(jobDescriptionInputSchema, req.body)));
+});
+
 export const createJob = ah(async (req, res) => {
   res.status(201).json(await writeJob(tenantOf(req).id, parse(jobUpsertSchema, req.body)));
 });
@@ -406,7 +412,7 @@ export const listApplications = ah(async (req, res) => {
           displayName: true,
           candidates: {
             where: { tenantId: tenantOf(req).id },
-            select: { firstName: true, lastName: true, phone: true, city: true, experience: true },
+            select: { firstName: true, lastName: true, phone: true, city: true, experience: true, resumeFileId: true },
             take: 1,
           },
         },
@@ -459,20 +465,29 @@ export const listApplications = ah(async (req, res) => {
     },
     orderBy: { submittedAt: "desc" },
   });
-  const fileIds = Array.from(new Set(items.map((a) => a.resumeFileId).filter((id): id is string => Boolean(id))));
+  // Each application's own résumé, else the one on that candidate's profile — only files the
+  // candidate owns in this company, so one person's résumé can never show on another's application.
+  const wantedFile = (a: (typeof items)[number]) => a.resumeFileId ?? a.user.candidates[0]?.resumeFileId ?? null;
+  const fileIds = Array.from(new Set(items.map(wantedFile).filter((id): id is string => Boolean(id))));
   const files = fileIds.length > 0
     ? await prisma.fileObject.findMany({
-        where: { id: { in: fileIds } },
-        select: { id: true, originalName: true, mimeType: true },
+        where: { id: { in: fileIds }, tenantId: tenantOf(req).id },
+        select: { id: true, originalName: true, mimeType: true, ownerUserId: true },
       })
     : [];
   const fileMap = new Map(files.map((f) => [f.id, f]));
   const rounds = await roundStatusesFor(items.map((a) => a.id));
-  const enriched = items.map((a) => ({
-    ...a,
-    resumeFile: a.resumeFileId ? fileMap.get(a.resumeFileId) ?? null : null,
-    roundStatuses: rounds.get(a.id) ?? null,
-  }));
+  const enriched = items.map((a) => {
+    const id = wantedFile(a);
+    const f = id ? fileMap.get(id) : undefined;
+    const ok = f && f.ownerUserId === a.userId;
+    return {
+      ...a,
+      resumeFileId: ok ? f.id : null,
+      resumeFile: ok ? { id: f.id, originalName: f.originalName, mimeType: f.mimeType } : null,
+      roundStatuses: rounds.get(a.id) ?? null,
+    };
+  });
   res.json({ items: enriched });
 });
 
@@ -968,7 +983,7 @@ export const getCandidateAiAssessment = ah(async (req, res) => {
   const fullApp = await prisma.application.findUniqueOrThrow({
     where: { id: app.id },
     include: {
-      job: true,
+      job: { include: { requirements: true } },
       user: { select: { email: true, displayName: true } },
       assessmentInvites: { include: { template: { include: { questions: true } } }, orderBy: { createdAt: "desc" } },
     },
@@ -1009,6 +1024,7 @@ export const getCandidateAiAssessment = ah(async (req, res) => {
   const generated = await generateCandidateAssessmentQuestions({
     jobTitle: fullApp.job.title,
     jobDescription: (fullApp.job as any).description || (fullApp.job as any).summary,
+    jobRequiredSkills: fullApp.job.requirements.flatMap((r) => r.keywords),
     candidateName,
     candidateSkills: summary?.skills ?? [],
     candidateExperience: summary?.totalExperience || (profile?.experience ? String(profile.experience) : undefined),
@@ -1027,7 +1043,7 @@ export const approveAndSendAssessment = ah(async (req, res) => {
   const fullApp = await prisma.application.findUniqueOrThrow({
     where: { id: app.id },
     include: {
-      job: true,
+      job: { include: { requirements: true } },
       user: true,
       assessmentInvites: { include: { template: true }, orderBy: { createdAt: "desc" } },
     },
@@ -1054,6 +1070,7 @@ export const approveAndSendAssessment = ah(async (req, res) => {
     const generated = await generateCandidateAssessmentQuestions({
       jobTitle: fullApp.job.title,
       jobDescription: (fullApp.job as any).description || (fullApp.job as any).summary,
+      jobRequiredSkills: fullApp.job.requirements.flatMap((r) => r.keywords),
       candidateName,
       candidateSkills: summary?.skills ?? [],
       candidateExperience: summary?.totalExperience || (profile?.experience ? String(profile.experience) : undefined),

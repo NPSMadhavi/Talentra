@@ -77,26 +77,6 @@ export function JoinPage() {
             },
           }),
         }).catch(() => {});
-        if (next.length >= 5) {
-          try {
-            const rawApps = localStorage.getItem("bh_admin_applications");
-            if (rawApps) {
-              const apps = JSON.parse(rawApps);
-              if (Array.isArray(apps)) {
-                const updated = apps.map((a: any) =>
-                  a.id === appId
-                    ? {
-                        ...a,
-                        stage: "ON_HOLD",
-                        holdReason: "Interview paused & placed on hold after 5 proctoring integrity alerts (pending HR review).",
-                      }
-                    : a
-                );
-                localStorage.setItem("bh_admin_applications", JSON.stringify(updated));
-              }
-            }
-          } catch {}
-        }
         return next;
       });
     },
@@ -132,36 +112,7 @@ export function JoinPage() {
     };
   }, [isRound3, choices, left]);
 
-  // Notify Admin Interviews module when candidate enters Round 3 lobby waiting for approval
-  useEffect(() => {
-    if (!isRound3 || choices || left) return;
-    try {
-      const raw = localStorage.getItem("bh_interview_lobby_notifications");
-      const list = raw ? JSON.parse(raw) : [];
-      const arr = Array.isArray(list) ? list : [];
-      const roundLabel = "Round 3: Manager Interview";
-      const exists = arr.some((n: any) => n.candidateId === appId && n.roundLabel === roundLabel && !n.admitted);
-      if (!exists) {
-        const next = [
-          {
-            id: `lobby-r3-${appId}-${Date.now()}`,
-            candidateId: appId,
-            candidateName: me.data?.displayName || "Candidate",
-            candidateEmail: me.data?.email || "",
-            jobTitle: "Manager Round",
-            roundLabel,
-            joinedAt: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-            read: false,
-            admitted: false,
-          },
-          ...arr.slice(0, 29),
-        ];
-        localStorage.setItem("bh_interview_lobby_notifications", JSON.stringify(next));
-        window.dispatchEvent(new Event("storage"));
-        window.dispatchEvent(new Event("bh_interview_notifications_updated"));
-      }
-    } catch {}
-  }, [isRound3, choices, left, appId, me.data?.displayName, me.data?.email]);
+
 
   // Record Round 3 proctoring & attendance on join
   useEffect(() => {
@@ -208,26 +159,6 @@ export function JoinPage() {
             },
           }),
         }).catch(() => {});
-        if (next.length >= 5) {
-          try {
-            const rawApps = localStorage.getItem("bh_admin_applications");
-            if (rawApps) {
-              const apps = JSON.parse(rawApps);
-              if (Array.isArray(apps)) {
-                const updated = apps.map((a: any) =>
-                  a.id === appId
-                    ? {
-                        ...a,
-                        stage: "ON_HOLD",
-                        holdReason: "Interview paused & placed on hold after 5 proctoring integrity alerts (pending HR review).",
-                      }
-                    : a
-                );
-                localStorage.setItem("bh_admin_applications", JSON.stringify(updated));
-              }
-            }
-          } catch {}
-        }
         return next;
       });
     };
@@ -320,18 +251,6 @@ export function JoinPage() {
     if (isRound1 || isRound2) {
       const suffix = isRound2 ? "-round-2" : "";
       let assessmentUrl = `/${tenant.slug}/applications/${appId}/assessments/invite-${appId}${suffix}`;
-      try {
-        const raw = localStorage.getItem("bh_admin_applications");
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          const app = parsed.find((a: any) => a.id === appId);
-          if (isRound2 && (app?.round2Link || app?.round2AssessmentUrl)) {
-            assessmentUrl = app.round2Link || app.round2AssessmentUrl;
-          } else if (isRound1 && (app?.round1Link || app?.assessmentUrl)) {
-            assessmentUrl = app.round1Link || app.assessmentUrl;
-          }
-        }
-      } catch {}
 
       if (assessmentUrl.startsWith("http")) {
         try {

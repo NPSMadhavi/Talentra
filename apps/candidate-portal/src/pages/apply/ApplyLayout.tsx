@@ -168,9 +168,6 @@ export function ApplyLayout() {
                   {d.job.department}
                 </span>
               )}
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-[#e3e8ef] bg-white px-3 py-1 text-[12.5px] font-medium text-[#1d2a4a]">
-                {tenant.name || "Talentra AI"}
-              </span>
             </div>
           </div>
           <button

@@ -423,15 +423,18 @@ export interface GeneratedAssessment {
   topics: string[];
   durationMinutes: number;
   questions: GeneratedMcqQuestion[];
+  /** "ai": written for this role by the AI; "template": generic fallback (never stored as the job's bank). */
+  source?: "ai" | "template";
 }
 
-const ASSESSMENT_GENERATION_PROMPT = `You are an elite Technical Assessment Architect for Brutallyhired HRMS.
-Your task is to analyze the Job Title, Job Description, and Candidate's verified Skills and Experience to generate a tailored technical MCQ examination.
+const ASSESSMENT_GENERATION_PROMPT = `You are an expert assessment writer for the profession named in the Target Role.
+Your task is to write a multiple-choice examination that tests the knowledge a person needs to do that exact job.
 
 Requirements:
-1. Target the intersection of the role requirements and the candidate's reported skillset.
-2. Calibrate difficulty to the candidate's stated years of experience.
-3. Generate practical, real-world questions with 4 distinct options and one clear correct answer.
+1. The Target Role, its required skills and the Job Description decide the subject matter. Use the candidate's skills only to calibrate depth.
+2. Write in that profession's own subject matter (e.g. a Chemical Engineer gets process, thermodynamics, safety and plant questions). Never ask about software, programming or IT unless the role is about them.
+3. Calibrate difficulty to the stated experience level.
+4. Generate practical, real-world questions with 4 distinct options and one clear correct answer.
 4. Output ONLY valid JSON matching this exact structure:
 {
   "title": "Title of the Assessment",
@@ -479,18 +482,19 @@ export async function generateCandidateAssessmentQuestions(input: {
   const count = Math.max(1, Math.min(100, input.count || 30));
   const skills = (input.candidateSkills || []).slice(0, 15);
   const jobSkills = (input.jobRequiredSkills || []).slice(0, 15);
-  const experience = input.candidateExperience || "1-3 years";
-  const role = input.jobTitle || "Software Engineer";
+  const experience = input.candidateExperience || "Not specified";
+  const role = input.jobTitle || "the advertised role";
+  const plainJd = (input.jobDescription || "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
 
   const message = [
     `Target Role: ${role}`,
-    input.jobDescription ? `Job Description: ${input.jobDescription.slice(0, 2000)}` : "",
+    plainJd ? `Job Description: ${plainJd.slice(0, 2000)}` : "",
     jobSkills.length > 0 ? `Job Required Skills: ${jobSkills.join(", ")}` : "",
     input.candidateName ? `Candidate Name: ${input.candidateName}` : "",
     input.candidateRole ? `Candidate Recent Role: ${input.candidateRole}` : "",
     `Candidate Experience Level: ${experience}`,
-    `Candidate Verified Skills: ${skills.join(", ") || "General Software Engineering"}`,
-    `Please generate exactly ${count} multiple choice questions (MCQs) directly testing the job description skills, subject matter, and this candidate's experience and skill set.`,
+    skills.length ? `Candidate Skills (for calibration only): ${skills.join(", ")}` : "",
+    `Please generate exactly ${count} multiple choice questions (MCQs) testing the subject matter of the ${role} role and its required skills.`,
   ]
     .filter(Boolean)
     .join("\n");
@@ -513,7 +517,7 @@ export async function generateCandidateAssessmentQuestions(input: {
               options: q.options.map(String).slice(0, 4),
               correctOptionIndex: typeof q.correctOptionIndex === "number" ? Math.max(0, Math.min(3, q.correctOptionIndex)) : 0,
               points: Number(q.points) || Math.round(100 / count) || 20,
-              category: String(q.category || skills[idx % skills.length] || "Technical Competency").trim(),
+              category: String(q.category || jobSkills[idx % Math.max(1, jobSkills.length)] || role).trim(),
               difficulty: (["EASY", "MEDIUM", "HARD"].includes(String(q.difficulty).toUpperCase())
                 ? String(q.difficulty).toUpperCase()
                 : "MEDIUM") as "EASY" | "MEDIUM" | "HARD",
@@ -522,10 +526,11 @@ export async function generateCandidateAssessmentQuestions(input: {
 
         if (sanitizedQuestions.length > 0) {
           return {
-            title: String(parsed.title || `${role} Technical Assessment - ${input.candidateName || "Candidate"}`).trim(),
-            topics: Array.isArray(parsed.topics) && parsed.topics.length > 0 ? parsed.topics.map(String) : skills.slice(0, 5),
+            title: String(parsed.title || `${role} Assessment - ${input.candidateName || "Candidate"}`).trim(),
+            topics: Array.isArray(parsed.topics) && parsed.topics.length > 0 ? parsed.topics.map(String) : jobSkills.slice(0, 5),
             durationMinutes: Number(parsed.durationMinutes) || 45,
             questions: sanitizedQuestions.slice(0, count),
+            source: "ai",
           };
         }
       }
@@ -534,75 +539,83 @@ export async function generateCandidateAssessmentQuestions(input: {
     }
   }
 
-  // Fallback high-quality template based on role and candidate skills
-  const fallbackTopics = skills.length > 0 ? skills.slice(0, 4) : ["Architecture", "Databases", "APIs", "Performance"];
+  // Fallback when the AI is unavailable: professional-judgement questions that hold for any role,
+  // phrased for this role. Real subject-matter questions need the AI.
+  const fallbackTopics = jobSkills.length > 0 ? jobSkills.slice(0, 4) : [role, "Professional Practice"];
+  const skillA = jobSkills[0] || `your work as a ${role}`;
   const fallbackQuestions: GeneratedMcqQuestion[] = [
     {
-      prompt: `In designing a production ${role} service with high concurrency, what strategy best prevents database connection exhaustion?`,
+      prompt: `As a ${role}, you notice a deviation from the standard procedure that could affect safety or quality. What should you do first?`,
       options: [
-        "Create a new database connection for each incoming HTTP request",
-        "Use a managed connection pool with bounded max connections and queue timeouts",
-        "Disable transaction isolation levels globally",
-        "Store connections in local component memory",
+        "Contain the issue and report it through the agreed procedure before continuing",
+        "Continue the work and mention it at the next team meeting",
+        "Fix it quietly yourself so the schedule is not affected",
+        "Wait to see whether the deviation corrects itself",
       ],
-      correctOptionIndex: 1,
+      correctOptionIndex: 0,
       points: 20,
-      category: "Architecture & Scalability",
-      difficulty: "MEDIUM",
-    },
-    {
-      prompt: `When building secure APIs with ${skills[0] || "modern web frameworks"}, how should user input be handled to eliminate injection attacks?`,
-      options: [
-        "Directly interpolate variables into raw queries for speed",
-        "Use parameterized queries, prepared statements, and input schema validation",
-        "Rely strictly on client-side form validation attributes",
-        "Encode characters only during HTML rendering",
-      ],
-      correctOptionIndex: 1,
-      points: 20,
-      category: "Security & Clean Code",
-      difficulty: "MEDIUM",
-    },
-    {
-      prompt: `What HTTP response status code must a REST endpoint return when an authenticated client attempts an action they do not have RBAC permissions to execute?`,
-      options: ["401 Unauthorized", "403 Forbidden", "404 Not Found", "422 Unprocessable Entity"],
-      correctOptionIndex: 1,
-      points: 20,
-      category: "API Design Standards",
+      category: "Safety & Quality",
       difficulty: "EASY",
     },
     {
-      prompt: `Which approach is most effective for optimizing read-heavy operations on a relational database like PostgreSQL?`,
+      prompt: `Before changing an established process or method in ${skillA}, what is the best practice?`,
       options: [
-        "Add redundant columns to every table",
-        "Implement read replicas and strategic composite indexing based on query patterns",
-        "Run VACUUM FULL every 5 minutes",
-        "Avoid using foreign keys altogether",
+        "Assess the impact and risks, get the required approval, and document the change",
+        "Make the change immediately if you believe it is an improvement",
+        "Change it on one shift only and keep it informal",
+        "Ask a colleague to make the change so you are not responsible",
       ],
-      correctOptionIndex: 1,
+      correctOptionIndex: 0,
       points: 20,
-      category: "Database Engineering",
+      category: "Change Management",
       difficulty: "MEDIUM",
     },
     {
-      prompt: `In modern asynchronous JavaScript/TypeScript backend services, what occurs if an unhandled promise rejection is triggered?`,
+      prompt: `A problem in your area as a ${role} keeps coming back after quick fixes. What is the most effective approach?`,
       options: [
-        "The runtime silently ignores the error and continues",
-        "The Node.js process terminates with a non-zero exit code unless an unhandledRejection listener is registered",
-        "The server hardware restarts",
-        "The request automatically retries indefinitely",
+        "Carry out a structured root-cause analysis and fix the underlying cause",
+        "Apply the same quick fix more often",
+        "Hand the problem to another team",
+        "Record it as a known issue and stop investigating",
       ],
-      correctOptionIndex: 1,
+      correctOptionIndex: 0,
       points: 20,
-      category: "Runtime & Error Handling",
+      category: "Problem Solving",
+      difficulty: "MEDIUM",
+    },
+    {
+      prompt: `When handing over your work to another ${role} or team, what matters most?`,
+      options: [
+        "Clear, up-to-date records of status, open issues and next steps in the agreed system",
+        "A short verbal update only",
+        "Leaving notes on your personal device",
+        "Letting them work it out from the results",
+      ],
+      correctOptionIndex: 0,
+      points: 20,
+      category: "Documentation & Communication",
+      difficulty: "EASY",
+    },
+    {
+      prompt: `Two stakeholders give you conflicting priorities for the same week. What should you do?`,
+      options: [
+        "Clarify the impact of each with them and agree the priority, escalating if needed",
+        "Do whichever task is easier first",
+        "Work on both partially without telling anyone",
+        "Ignore the request from the less senior stakeholder",
+      ],
+      correctOptionIndex: 0,
+      points: 20,
+      category: "Planning & Prioritisation",
       difficulty: "MEDIUM",
     },
   ];
 
   return {
-    title: `${role} Technical Assessment - ${input.candidateName || "Candidate"}`,
+    title: `${role} Assessment - ${input.candidateName || "Candidate"}`,
     topics: fallbackTopics,
     durationMinutes: 45,
     questions: fallbackQuestions.slice(0, count).map(shuffleQuestionOptions),
+    source: "template",
   };
 }

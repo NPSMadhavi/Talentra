@@ -1,3 +1,4 @@
+import { claimBrowserStorage } from "@/lib/storageScope";
 import {
   useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClient,
 } from "@tanstack/react-query";
@@ -47,7 +48,11 @@ export const useMe = (portal?: "admin" | "candidate") => {
   const resolvedPortal: "admin" | "candidate" = portal ?? (detectPortal() === "admin" ? "admin" : "candidate");
   return useQuery({
     queryKey: qk.me(resolvedPortal),
-    queryFn: () => api<{ user: SessionUser | null }>(`/auth/me?portal=${resolvedPortal}`, { portal: resolvedPortal }).then((r) => r.user),
+    queryFn: () =>
+      api<{ user: SessionUser | null }>(`/auth/me?portal=${resolvedPortal}`, { portal: resolvedPortal }).then((r) => {
+        claimBrowserStorage(resolvedPortal, r.user?.id ?? null);
+        return r.user;
+      }),
     staleTime: 30_000,
     refetchOnWindowFocus: true,
   });
@@ -62,6 +67,7 @@ export function useLogout(portal?: "admin" | "candidate") {
   return useMutation({
     mutationFn: () => api<void>(`/auth/logout?portal=${resolvedPortal}`, { method: "POST", portal: resolvedPortal }),
     onSuccess: () => {
+      claimBrowserStorage(resolvedPortal, null);
       qc.setQueryData(qk.me(resolvedPortal), null);
       void qc.invalidateQueries({ queryKey: qk.me(resolvedPortal) });
     },
@@ -195,6 +201,8 @@ export interface ProfileResumeDto {
   mimeType: string;
   createdAt: string;
   url: string;
+  /** "profile": kept on the profile; "application": the one sent with the latest application. */
+  source?: "profile" | "application";
 }
 
 export const useProfile = (slug: string) =>
@@ -210,6 +218,27 @@ export const useProfile = (slug: string) =>
       }>(tp(slug, "/profile")),
     enabled: Boolean(slug),
   });
+
+/** Upload (or replace) the résumé kept on the profile. */
+export function useUploadProfileResume(slug: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (file: File) => {
+      const form = new FormData();
+      form.set("file", file);
+      return api<{ latestResume: ProfileResumeDto }>(tp(slug, "/profile/resume"), { form });
+    },
+    onSuccess: () => void qc.invalidateQueries({ queryKey: qk.profile(slug) }),
+  });
+}
+
+export function useRemoveProfileResume(slug: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => api<void>(tp(slug, "/profile/resume"), { method: "DELETE" }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: qk.profile(slug) }),
+  });
+}
 
 export function useSaveProfile(slug: string) {
   const qc = useQueryClient();

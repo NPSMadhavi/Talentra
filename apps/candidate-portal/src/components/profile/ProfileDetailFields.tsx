@@ -1,5 +1,4 @@
 import {
-  EDUCATION_LEVELS,
   EXPERIENCE_BANDS,
   GENDERS,
   NOTICE_PERIODS,
@@ -12,7 +11,7 @@ import { useState, type KeyboardEvent, type ReactNode } from "react";
 import { Controller, useFieldArray, type UseFormReturn } from "react-hook-form";
 import { useTranslation } from "react-i18next";
 import { Field, Input, Select } from "@/components/ui/form";
-import { Plus, Trash } from "@/components/ui/icons";
+import { Pin, Plus, Trash } from "@/components/ui/icons";
 
 export type ProfileForm = UseFormReturn<ProfileInput>;
 
@@ -34,9 +33,30 @@ export const EDUCATION_LEVEL_LABELS: Record<EducationLevelKey, string> = {
   OTHER: "Other",
 };
 
+/** Degrees offered in the dropdown, grouped; the level is set from the degree automatically. */
+export const DEGREE_GROUPS: { group: string; level: EducationLevelKey; degrees: string[] }[] = [
+  { group: "School", level: "SECONDARY", degrees: ["Class 10 / SSC"] },
+  { group: "School", level: "HIGHER_SECONDARY", degrees: ["Class 12 / Intermediate"] },
+  { group: "Diploma", level: "DIPLOMA", degrees: ["Diploma", "Polytechnic Diploma", "ITI"] },
+  {
+    group: "Bachelor’s",
+    level: "BACHELORS",
+    degrees: ["B.Tech", "B.E.", "B.Sc", "B.Com", "BCA", "BBA", "B.A.", "B.Pharm", "B.Arch", "B.Des", "MBBS", "LLB"],
+  },
+  { group: "Master’s", level: "MASTERS", degrees: ["M.Tech", "M.E.", "M.Sc", "M.Com", "MCA", "MBA", "M.A.", "M.Pharm", "LLM"] },
+  { group: "Doctorate", level: "DOCTORATE", degrees: ["Ph.D"] },
+  { group: "Other", level: "CERTIFICATION", degrees: ["Professional certification"] },
+  { group: "Other", level: "OTHER", degrees: ["Other"] },
+];
+const LEVEL_OF_DEGREE = new Map(DEGREE_GROUPS.flatMap((g) => g.degrees.map((d) => [d, g.level] as const)));
+export const levelOfDegree = (degree: string): EducationLevelKey => LEVEL_OF_DEGREE.get(degree) ?? "OTHER";
+const DEGREE_OPTGROUPS = Array.from(
+  DEGREE_GROUPS.reduce((m, g) => m.set(g.group, [...(m.get(g.group) ?? []), ...g.degrees]), new Map<string, string[]>()),
+);
+
 export const emptyEducation = (): EducationEntry => ({
   id: `edu-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-  level: "BACHELORS",
+  level: "OTHER",
   degree: "",
   fieldOfStudy: "",
   institution: "",
@@ -54,12 +74,49 @@ function Grid({ children }: { children: ReactNode }) {
 
 const errOf = (form: ProfileForm, k: keyof ProfileInput) => form.formState.errors[k]?.message as string | undefined;
 
+export interface LocationAssist {
+  /** Detected values used as placeholders (and to fill empty fields). */
+  detected: { addressLine: string; state: string; country: string; postalCode: string } | null;
+  status: "idle" | "locating" | "done" | "denied" | "failed";
+  onUseLocation: () => void;
+}
+
 /** Date of birth, gender and address. */
-export function PersonalDetailFields({ form, required = false }: { form: ProfileForm; required?: boolean }) {
+export function PersonalDetailFields({
+  form,
+  required = false,
+  location,
+}: {
+  form: ProfileForm;
+  required?: boolean;
+  location?: LocationAssist;
+}) {
   const { register } = form;
   const today = new Date().toISOString().slice(0, 10);
+  const d = location?.detected;
   return (
     <Grid>
+      {location && (
+        <div className="flex flex-wrap items-center gap-3 sm:col-span-2">
+          <button
+            type="button"
+            onClick={location.onUseLocation}
+            disabled={location.status === "locating"}
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-line bg-white px-3 py-2 text-[13px] font-semibold text-brand shadow-xs hover:bg-canvas disabled:opacity-60"
+          >
+            <Pin size={14} /> {location.status === "locating" ? "Finding your location…" : "Use my current location"}
+          </button>
+          <span className="text-xs text-ink-muted">
+            {location.status === "denied"
+              ? "Location access was blocked. Allow it in your browser, or type your address."
+              : location.status === "failed"
+                ? "Couldn’t find your location. Please type your address."
+                : location.status === "done"
+                  ? "Filled from your current location. Check it and save."
+                  : "Fills your city and address from where you are now."}
+          </span>
+        </div>
+      )}
       <Field label={<>Date of birth{required && req}</>} htmlFor="dob" error={errOf(form, "dateOfBirth")}>
         <Input id="dob" type="date" max={today} autoComplete="bday" {...register("dateOfBirth")} aria-invalid={!!errOf(form, "dateOfBirth")} />
       </Field>
@@ -72,16 +129,16 @@ export function PersonalDetailFields({ form, required = false }: { form: Profile
         </Select>
       </Field>
       <Field label="Address" htmlFor="addressLine" error={errOf(form, "addressLine")} className="sm:col-span-2">
-        <Input id="addressLine" autoComplete="street-address" placeholder="House / street / area" {...register("addressLine")} />
+        <Input id="addressLine" autoComplete="street-address" placeholder={d?.addressLine || "House / street / area"} {...register("addressLine")} />
       </Field>
       <Field label="State" htmlFor="state" error={errOf(form, "state")}>
-        <Input id="state" autoComplete="address-level1" placeholder="e.g. Telangana" {...register("state")} />
+        <Input id="state" autoComplete="address-level1" placeholder={d?.state || "e.g. Telangana"} {...register("state")} />
       </Field>
       <Field label="Country" htmlFor="country" error={errOf(form, "country")}>
-        <Input id="country" autoComplete="country-name" placeholder="e.g. India" {...register("country")} />
+        <Input id="country" autoComplete="country-name" placeholder={d?.country || "e.g. India"} {...register("country")} />
       </Field>
       <Field label="PIN / postal code" htmlFor="postalCode" error={errOf(form, "postalCode")}>
-        <Input id="postalCode" autoComplete="postal-code" placeholder="e.g. 500081" {...register("postalCode")} />
+        <Input id="postalCode" autoComplete="postal-code" placeholder={d?.postalCode || "e.g. 500081"} {...register("postalCode")} />
       </Field>
     </Grid>
   );
@@ -205,15 +262,36 @@ export function EducationEditor({ form }: { form: ProfileForm }) {
               </button>
             </div>
             <Grid>
-              <Field label={<>Level{req}</>} error={e?.level?.message}>
-                <Select {...register(name("level"))}>
-                  {EDUCATION_LEVELS.map((l) => (
-                    <option key={l} value={l}>{EDUCATION_LEVEL_LABELS[l]}</option>
-                  ))}
-                </Select>
-              </Field>
-              <Field label={<>Degree / qualification{req}</>} error={e?.degree?.message}>
-                <Input placeholder="e.g. B.Tech, M.Sc, Class 12" {...register(name("degree"))} aria-invalid={!!e?.degree} />
+              <Field label={<>Degree{req}</>} error={e?.degree?.message}>
+                <Controller
+                  name={name("degree")}
+                  control={control}
+                  render={({ field }) => {
+                    const value = String(field.value ?? "");
+                    const known = LEVEL_OF_DEGREE.has(value);
+                    return (
+                      <Select
+                        value={value}
+                        onBlur={field.onBlur}
+                        aria-invalid={!!e?.degree}
+                        onChange={(ev) => {
+                          field.onChange(ev.target.value);
+                          form.setValue(name("level"), levelOfDegree(ev.target.value), { shouldDirty: true });
+                        }}
+                      >
+                        <option value="">Select degree…</option>
+                        {value && !known && <option value={value}>{value}</option>}
+                        {DEGREE_OPTGROUPS.map(([group, degrees]) => (
+                          <optgroup key={group} label={group}>
+                            {degrees.map((d) => (
+                              <option key={d} value={d}>{d}</option>
+                            ))}
+                          </optgroup>
+                        ))}
+                      </Select>
+                    );
+                  }}
+                />
               </Field>
               <Field label="Field of study / specialisation" error={e?.fieldOfStudy?.message}>
                 <Input placeholder="e.g. Computer Science, Chemical Engg." {...register(name("fieldOfStudy"))} />

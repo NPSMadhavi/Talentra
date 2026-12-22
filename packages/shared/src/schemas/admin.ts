@@ -50,7 +50,8 @@ export const jobUpsertSchema = z.object({
     .array(
       z.object({
         prompt: shortText(300),
-        helpText: optionalText(300),
+        // Saved questions come back with helpText: null, and the edit form sends them back as they are.
+        helpText: z.string().trim().max(300).nullish().transform((v) => v || undefined),
         type: z.enum(QUESTION_TYPES),
         options: z.array(shortText(120)).max(20).default([]),
         required: z.boolean().default(true),

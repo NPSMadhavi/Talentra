@@ -225,3 +225,91 @@ export function CandidateRoundStatusesCard({
     </div>
   );
 }
+
+type Tone = "gray" | "blue" | "amber" | "teal" | "red";
+const TONE_CLS: Record<Tone, string> = {
+  gray: "bg-slate-100 text-slate-700 border-slate-200",
+  blue: "bg-sky-50 text-sky-800 border-sky-200",
+  amber: "bg-amber-50 text-amber-800 border-amber-200",
+  teal: "bg-emerald-50 text-emerald-700 border-emerald-200",
+  red: "bg-rose-50 text-rose-700 border-rose-200",
+};
+const STATUS_TONE: Record<RoundOutcomeStatus, Tone> = { PENDING: "blue", SELECTED: "teal", ON_HOLD: "amber", REJECTED: "red" };
+
+const ROUND_STAGES = new Set(["ASSESSMENT", "TEST_SUBMITTED", "ASSESSMENT_SUBMITTED", "ROUND_1_PASSED", "INTERVIEW"]);
+
+/**
+ * One label for where the candidate is in the hiring journey:
+ * Applied → Resume screening → Shortlisted → Round N · status → Offer → Hired (or On hold / Rejected).
+ */
+export function candidateJourney(stage: string, overview: CandidateRoundsOverview): { label: string; detail: string | null; tone: Tone } {
+  const cur = overview.rounds[overview.currentRound - 1] ?? overview.rounds[0];
+  const roundLabel = `Round ${overview.currentRound}`;
+  const anyRoundStarted = overview.rounds.some((r) => r.started || r.status !== "PENDING");
+  switch (stage) {
+    case "DRAFT":
+      return { label: "Not applied yet", detail: "Profile registered", tone: "gray" };
+    case "SUBMITTED":
+      return { label: "Applied", detail: "Awaiting resume screening", tone: "blue" };
+    case "IN_REVIEW":
+      return { label: "Resume screening", detail: null, tone: "blue" };
+    case "SHORTLISTED":
+      return { label: "Shortlisted", detail: "Resume screening cleared", tone: "teal" };
+    case "OFFER":
+      return { label: "Offer", detail: "All rounds cleared", tone: "teal" };
+    case "ONBOARDING":
+      return { label: "Onboarding", detail: null, tone: "teal" };
+    case "HIRED":
+      return { label: "Hired", detail: null, tone: "teal" };
+    case "WITHDRAWN":
+      return { label: "Withdrawn", detail: null, tone: "gray" };
+    case "ON_HOLD":
+      return anyRoundStarted
+        ? { label: `${roundLabel} · On hold`, detail: cur.subtitle, tone: "amber" }
+        : { label: "On hold", detail: null, tone: "amber" };
+    case "REJECTED":
+    case "NOT_SELECTED":
+      return anyRoundStarted
+        ? { label: `Rejected in ${roundLabel}`, detail: cur.subtitle, tone: "red" }
+        : { label: "Rejected", detail: "At resume screening", tone: "red" };
+  }
+  if (ROUND_STAGES.has(stage)) {
+    if (overview.completed) return { label: "All rounds cleared", detail: null, tone: "teal" };
+    return {
+      label: `${roundLabel} · ${ROUND_STATUS_META[overview.currentStatus].label}`,
+      detail: `${cur.subtitle}${cur.score ? ` · ${cur.score}` : ""}`,
+      tone: STATUS_TONE[overview.currentStatus],
+    };
+  }
+  return { label: stage.replace(/_/g, " ").toLowerCase().replace(/^\w/, (c) => c.toUpperCase()), detail: null, tone: "gray" };
+}
+
+/** Table cell: the candidate's single current stage (with the round status when they are in a round). */
+export function CandidateStageCell({
+  stage,
+  overview,
+  rejectionReason,
+  holdReason,
+}: {
+  stage: string;
+  overview: CandidateRoundsOverview;
+  rejectionReason?: string;
+  holdReason?: string;
+}) {
+  const j = candidateJourney(stage, overview);
+  const note = j.tone === "red" ? rejectionReason : j.tone === "amber" ? holdReason : undefined;
+  return (
+    <div className="space-y-0.5 min-w-[150px]">
+      <span className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold whitespace-nowrap ${TONE_CLS[j.tone]}`}>
+        <span className="h-1.5 w-1.5 rounded-full bg-current opacity-70" />
+        {j.label}
+      </span>
+      {j.detail && <span className="block text-[10px] text-ink-muted">{j.detail}</span>}
+      {note && (
+        <span className={`block max-w-[180px] truncate text-[10px] font-medium ${j.tone === "red" ? "text-rose-600" : "text-amber-700"}`} title={note}>
+          {note}
+        </span>
+      )}
+    </div>
+  );
+}

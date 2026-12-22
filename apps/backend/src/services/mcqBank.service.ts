@@ -133,16 +133,21 @@ async function loadBankFromDb(jobId: string): Promise<JobMcqBankConfig | null> {
   }
 }
 
+// Topic areas that apply to any profession; the role, its keywords and its description decide the content.
 const BATCH_PILLARS = [
-  "Core Architecture & System Design",
-  "Primary Tech Stack & Implementation",
-  "Debugging, Performance & Optimization",
-  "Data Modeling, Security & Reliability",
-  "Testing, Production Operations & Domain Scenarios",
+  "Core Concepts & Fundamentals of the Role",
+  "Key Skills, Tools & Methods from the Keywords",
+  "Problem Solving & Troubleshooting",
+  "Safety, Quality, Standards & Compliance",
+  "Practical Job Scenarios & Decision Making",
 ];
 
+type BankJob = Pick<Job, "id" | "title" | "department" | "summary" | "experienceText"> & { keywords?: string[] };
+
+const plainText = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
+
 async function fetchCompactMcqBatch(
-  job: Pick<Job, "id" | "title" | "department" | "summary">,
+  job: BankJob,
   pillar: string,
   count: number,
   batchIndex: number,
@@ -151,15 +156,18 @@ async function fetchCompactMcqBatch(
   if (!aiEnabled || !env.AI_BASE_URL) return [];
 
   const avoidText = avoidSnippets.length > 0 ? `\nAvoid topics: ${avoidSnippets.slice(0, 10).join("; ")}` : "";
-  const prompt = `Generate ${count} distinct, practical MCQs for "${job.title}" (${job.department || "Engineering"}) focused on: ${pillar}.
-JD: ${(job.summary || "").slice(0, 1400)}${avoidText}
+  const keywords = (job.keywords || []).slice(0, 25).join(", ");
+  const prompt = `Generate ${count} distinct, practical MCQs for the role "${job.title}"${job.department ? ` (${job.department})` : ""}, focused on: ${pillar}.
+Every question must test knowledge a working ${job.title} needs, in that profession's own subject matter.${keywords ? `\nRole keywords (cover these): ${keywords}` : ""}${job.experienceText ? `\nExperience level: ${job.experienceText}` : ""}
+JD: ${plainText(job.summary || "").slice(0, 1400)}${avoidText}
+Do not ask about software, programming or IT unless the role or keywords are about them.
 Output ONLY compact JSON:
 {"items":[{"q":"question","o":["A","B","C","D"],"a":0,"c":"${pillar.split(" ")[0]}"}]}`;
 
   try {
     const res = await callAiJson<{ items?: any[]; questions?: any[] }>({
       message: prompt,
-      systemPrompt: "Output ONLY valid compact JSON with keys items:[{q,o,a,c}]. No markdown.",
+      systemPrompt: "You write accurate assessment questions for the given profession. Output ONLY valid compact JSON with keys items:[{q,o,a,c}]. No markdown.",
       temperature: 0.35,
       timeoutMs: 90_000,
     });
@@ -227,7 +235,8 @@ async function _generateMcqBank100Internal(
   curatedTargetCount = 70,
   candidateDrawCount = 30,
 ): Promise<JobMcqBankConfig> {
-  const job = await prisma.job.findUniqueOrThrow({ where: { id: jobId } });
+  const jobRow = await prisma.job.findUniqueOrThrow({ where: { id: jobId }, include: { requirements: true } });
+  const job: BankJob = { ...jobRow, keywords: jobRow.requirements.flatMap((r) => r.keywords) };
   const seen = new Set<string>();
   const collected: McqBankItem[] = [];
 

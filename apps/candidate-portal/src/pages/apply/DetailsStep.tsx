@@ -9,7 +9,7 @@ import { Check, Shield } from "@/components/ui/icons";
 import { PhoneInput } from "@/components/ui/PhoneInput";
 import { useApply } from "./ApplyLayout";
 
-export function ProfileFields({ form }: { form: ReturnType<typeof useForm<ProfileInput>> }) {
+export function ProfileFields({ form, cityPlaceholder }: { form: ReturnType<typeof useForm<ProfileInput>>; cityPlaceholder?: string }) {
   const { register, formState, control } = form;
   const err = (k: keyof ProfileInput) => formState.errors[k]?.message;
   const inputCls = (hasErr?: boolean) =>
@@ -78,7 +78,7 @@ export function ProfileFields({ form }: { form: ReturnType<typeof useForm<Profil
         <input
           id="city"
           autoComplete="address-level2"
-          placeholder="e.g. Hyderabad"
+          placeholder={cityPlaceholder || "e.g. Hyderabad"}
           className={inputCls(!!formState.errors.city)}
           {...register("city")}
           aria-invalid={!!formState.errors.city}

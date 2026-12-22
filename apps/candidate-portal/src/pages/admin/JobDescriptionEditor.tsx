@@ -13,7 +13,7 @@ export interface JobDescriptionEditorProps {
   initialHtml: string;
   onSaveDraft: (finalHtml: string) => Promise<void> | void;
   onPublish: (finalHtml: string, channels: string[]) => Promise<void> | void;
-  onRegenerate: () => string;
+  onRegenerate: () => Promise<string>;
   onBack: () => void;
 }
 
@@ -37,6 +37,8 @@ export function JobDescriptionEditor({
   const [publishError, setPublishError] = useState("");
   const [unsavedPromptOpen, setUnsavedPromptOpen] = useState(false);
   const [regenerateConfirmOpen, setRegenerateConfirmOpen] = useState(false);
+  const [regenerating, setRegenerating] = useState(false);
+  const [regenerateError, setRegenerateError] = useState("");
   const [channels] = useState<string[]>(
     publishedChannels.length > 0 ? publishedChannels : ["Talentra Portal"],
   );
@@ -339,8 +341,9 @@ export function JobDescriptionEditor({
         open={regenerateConfirmOpen}
         onClose={() => setRegenerateConfirmOpen(false)}
         title="Regenerate Job Description?"
-        subtitle="This will replace your current document text with a freshly generated template."
+        subtitle="The AI will write a new description for this role and replace the current text."
       >
+        {regenerateError && <p className="pb-2 text-xs font-medium text-danger" role="alert">{regenerateError}</p>}
         <div className="flex justify-end gap-2 pt-2">
           <button
             type="button"
@@ -351,16 +354,25 @@ export function JobDescriptionEditor({
           </button>
           <button
             type="button"
-            onClick={() => {
-              const fresh = onRegenerate();
-              setContentHtml(fresh);
-              setIsDirty(true);
-              setSaveStatus("UNSAVED");
-              setRegenerateConfirmOpen(false);
+            disabled={regenerating}
+            onClick={async () => {
+              setRegenerating(true);
+              setRegenerateError("");
+              try {
+                const fresh = await onRegenerate();
+                setContentHtml(fresh);
+                setIsDirty(true);
+                setSaveStatus("UNSAVED");
+                setRegenerateConfirmOpen(false);
+              } catch {
+                setRegenerateError("Couldn\u2019t regenerate the description. Please try again.");
+              } finally {
+                setRegenerating(false);
+              }
             }}
             className="rounded-xl bg-[#007EA7] px-4 py-2 text-xs font-bold text-white hover:bg-[#0B1B48]"
           >
-            Yes, Regenerate
+            {regenerating ? "Writing\u2026" : "Yes, Regenerate"}
           </button>
         </div>
       </Modal>

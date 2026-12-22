@@ -531,7 +531,7 @@ export async function ensureRound1QuestionsGenerated(inviteId: string, count = 3
     where: { id: inviteId },
     include: {
       template: { include: { questions: true } },
-      application: { include: { user: true, job: true, tenant: true } },
+      application: { include: { user: true, job: { include: { requirements: true } }, tenant: true } },
     },
   });
   if (!invite || invite.template.questions.length > 0) return;
@@ -575,6 +575,7 @@ export async function ensureRound1QuestionsGenerated(inviteId: string, count = 3
   const generated = await generateCandidateAssessmentQuestions({
     jobTitle: app.job.title,
     jobDescription: app.job.summary,
+    jobRequiredSkills: app.job.requirements.flatMap((r) => r.keywords),
     candidateName: app.user.displayName || app.user.email,
     candidateSkills: summaryParsed.success ? summaryParsed.data.skills : [],
     candidateExperience: summaryParsed.success ? summaryParsed.data.totalExperience : undefined,
@@ -584,7 +585,8 @@ export async function ensureRound1QuestionsGenerated(inviteId: string, count = 3
 
   if (generated && generated.questions.length > 0) {
     // Also persist fallback-generated questions into the job's MCQ bank so Admin Assessments & Candidate stay in sync
-    if (!bankConfig || bankConfig.questions.length === 0) {
+    // Only AI-written, role-specific questions become the job's bank; the generic fallback is used for this invite only.
+    if (generated.source === "ai" && (!bankConfig || bankConfig.questions.length === 0)) {
       const bankItems = generated.questions.map((q, idx) => ({
         id: `mcq-auto-${app.jobId.slice(-5)}-${idx}-${Date.now()}`,
         prompt: q.prompt,

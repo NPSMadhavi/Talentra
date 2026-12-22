@@ -24,7 +24,7 @@ export function AssessmentsPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-[32px]">{t("assessment.list")}</h1>
         <span className="rounded-full bg-teal-50 border border-teal-200 px-3 py-1 text-xs font-bold text-teal-800">
-          Proctored by Talentra AI
+          Proctored
         </span>
       </div>
       {items.length === 0 ? (

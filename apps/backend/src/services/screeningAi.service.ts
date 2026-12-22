@@ -184,10 +184,10 @@ function buildDefaultMcqOptionsForPrompt(prompt: string, category: string): stri
   }
   if (text.includes("skill") || text.includes("stack") || text.includes("tech") || text.includes("tool")) {
     return [
-      "Hands-on production experience with all core technologies",
-      "Strong working knowledge of most required technologies",
-      "Basic familiarity from academic or personal projects",
-      "No prior hands-on experience with these technologies",
+      "Hands-on professional experience with all the core skills",
+      "Strong working knowledge of most of the required skills",
+      "Basic familiarity from studies, training or personal projects",
+      "No prior hands-on experience with these skills",
     ];
   }
   return [
@@ -198,7 +198,14 @@ function buildDefaultMcqOptionsForPrompt(prompt: string, category: string): stri
   ];
 }
 
-function buildFallbackJdQuestions(job: Pick<Job, "title" | "department" | "location" | "experienceText" | "workplaceType" | "summary">): GeneratedScreeningQuestion[] {
+function roleKeywordsFor(job: { requirements?: { keywords: string[] }[] }): string {
+  const k = (job.requirements || []).flatMap((r) => r.keywords).slice(0, 4);
+  return k.join(", ");
+}
+
+function buildFallbackJdQuestions(
+  job: Pick<Job, "title" | "department" | "location" | "experienceText" | "workplaceType" | "summary"> & { requirements?: { keywords: string[] }[] },
+): GeneratedScreeningQuestion[] {
   const title = job.title || "this role";
   const dept = job.department || "the relevant domain";
   const exp = job.experienceText || "the required experience level";
@@ -212,10 +219,10 @@ function buildFallbackJdQuestions(job: Pick<Job, "title" | "department" | "locat
     "Less than 1 year",
   ];
   const q2Opts = [
-    "Hands-on production experience with all key required tools and technologies",
-    "Strong working knowledge of most required skills",
-    "Basic familiarity from academic or personal projects",
-    "No prior hands-on experience with these technologies",
+    "Hands-on professional experience with all the key skills and tools listed",
+    "Strong working knowledge of most of the required skills",
+    "Basic familiarity from studies, training or personal projects",
+    "No prior hands-on experience with these skills",
   ];
   const q3Opts = [
     "Master's / Postgraduate degree in a relevant field",
@@ -224,9 +231,9 @@ function buildFallbackJdQuestions(job: Pick<Job, "title" | "department" | "locat
     "Do not meet the formal qualification requirement",
   ];
   const q4Opts = [
-    `Delivered multiple end-to-end production projects as a ${title}`,
-    "Contributed to production deliverables within a team",
-    "Assisted on small modules or internal tools only",
+    `Owned multiple end-to-end projects or assignments as a ${title}`,
+    "Contributed to projects or assignments as part of a team",
+    "Assisted on small tasks under supervision only",
     "No prior role-specific delivery experience",
   ];
   const q5Opts = [
@@ -255,9 +262,11 @@ function buildFallbackJdQuestions(job: Pick<Job, "title" | "department" | "locat
       },
     },
     {
-      prompt: `Which statement best describes your proficiency with the core skills and technologies listed for ${title}?`,
+      prompt: roleKeywordsFor(job)
+        ? `Which statement best describes your experience with ${roleKeywordsFor(job)}?`
+        : `Which statement best describes your proficiency with the core skills listed for ${title}?`,
       type: "MCQ",
-      category: "Required Skills & Technologies",
+      category: "Required Skills",
       points: 25,
       required: true,
       options: q2Opts,
@@ -326,8 +335,11 @@ function buildFallbackJdQuestions(job: Pick<Job, "title" | "department" | "locat
 }
 
 export async function generateJdScreeningQuestions(
-  job: Pick<Job, "title" | "department" | "location" | "experienceText" | "workplaceType" | "summary">,
+  job: Pick<Job, "title" | "department" | "location" | "experienceText" | "workplaceType" | "summary"> & {
+    requirements?: { keywords: string[] }[];
+  },
 ): Promise<GeneratedScreeningQuestion[]> {
+  const roleKeywords = (job.requirements || []).flatMap((r) => r.keywords).slice(0, 25).join(", ");
   if (aiEnabled && env.AI_BASE_URL) {
     const prompt = `Generate exactly 5 short, clear, role-specific candidate screening questions tailored strictly to this Job Description.
 
@@ -336,8 +348,9 @@ Department: ${job.department || "General"}
 Location: ${job.location || "Remote / Flexible"}
 Work Mode: ${job.workplaceType || "HYBRID"}
 Experience Target: ${job.experienceText || "Not specified"}
+Role Keywords: ${roleKeywords || "Not specified"}
 Job Description:
-${(job.summary || "").slice(0, 3500)}
+${(job.summary || "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").slice(0, 3500)}
 
 Strict Rules:
 - Return EXACTLY 5 screening questions.
@@ -350,6 +363,7 @@ Strict Rules:
   4. Job-specific experience
   5. Job eligibility and availability (location / work mode / notice period)
 - Keep every question short, clear, and easy to understand.
+- Use the language of this profession (its tools, methods, standards and qualifications). Never assume a software/IT role unless the job is one.
 - "MCQ" questions MUST have 3 to 5 relevant, distinct answer options.
 - "YES_NO" questions MUST have exact options ["Yes", "No"].
 - IMPORTANT: For EVERY question (even if "type" is "YES_NO" or "MCQ"), ALWAYS generate BOTH:
@@ -547,7 +561,7 @@ export async function ensureJobScreeningQuestions(
 ): Promise<JobQuestion[]> {
   const job = await prisma.job.findUnique({
     where: { id: jobId },
-    include: { questions: { orderBy: { order: "asc" } } },
+    include: { questions: { orderBy: { order: "asc" } }, requirements: true },
   });
   if (!job) return [];
 
@@ -690,7 +704,7 @@ export async function ensureJobScreeningQuestions(
 export async function revertQuestionToAi(jobId: string, questionId: string): Promise<JobQuestion[]> {
   const job = await prisma.job.findUnique({
     where: { id: jobId },
-    include: { questions: { orderBy: { order: "asc" } } },
+    include: { questions: { orderBy: { order: "asc" } }, requirements: true },
   });
   if (!job) return [];
 
