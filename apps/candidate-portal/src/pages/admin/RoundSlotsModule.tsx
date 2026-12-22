@@ -7,7 +7,8 @@ import { api, ApiError, tp } from "@/lib/api";
 import { RoundScheduleOverview } from "./RoundScheduleOverview";
 
 // Only the final round (a live interview) uses recruiter slots; Rounds 1 and 2 are run by the AI.
-type SlotRound = 3;
+/** A live-interview round of the hiring pipeline, by position (2 onwards). */
+type SlotRound = number;
 
 interface Booking {
   roundId: string;
@@ -46,6 +47,8 @@ interface StaffMember {
 interface SlotsResponse {
   round: SlotRound;
   roundName: string;
+  /** Every interview round recruiters can offer slots for. */
+  rounds?: Array<{ round: number; name: string; durationMinutes: number }>;
   timezone: string;
   defaultSlotMinutes: number;
   staff: StaffMember[];
@@ -63,9 +66,6 @@ interface SlotsResponse {
   }>;
 }
 
-const ROUND_TABS: Array<{ round: SlotRound; label: string; hint: string }> = [
-  { round: 3, label: "Final Round · Live interview", hint: "Video interview with the hiring team" },
-];
 
 const todayYmd = (tz: string) => new Intl.DateTimeFormat("en-CA", { timeZone: tz }).format(new Date());
 
@@ -79,7 +79,8 @@ function errorText(e: unknown, fallback: string) {
  * N recruiters takes N candidates (first come, first served) and then shows as full to candidates.
  */
 export function RoundSlotsModule({ tenantSlug }: { tenantSlug: string }) {
-  const [round, setRound] = useState<SlotRound>(3);
+  /** null until the server says which interview rounds exist (it then opens the last one). */
+  const [round, setRound] = useState<SlotRound | null>(null);
   const [data, setData] = useState<SlotsResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<unknown>(null);
@@ -96,12 +97,13 @@ export function RoundSlotsModule({ tenantSlug }: { tenantSlug: string }) {
   const [deleting, setDeleting] = useState<string | null>(null);
 
   const load = useCallback(
-    async (r: SlotRound, quiet = false) => {
+    async (r: SlotRound | null, quiet = false) => {
       if (!quiet) setLoading(true);
       setError(null);
       try {
-        const res = await api<SlotsResponse>(tp(tenantSlug, `/admin/slots?round=${r}`));
+        const res = await api<SlotsResponse>(tp(tenantSlug, r === null ? "/admin/slots" : `/admin/slots?round=${r}`));
         setData(res);
+        if (r === null) setRound(res.round);
         setSlotMinutes((prev) => (prev === "" ? res.defaultSlotMinutes : prev));
         setStaffIds((prev) => (prev.length ? prev : [res.me]));
         setDate((prev) => prev || todayYmd(res.timezone));
@@ -214,7 +216,11 @@ export function RoundSlotsModule({ tenantSlug }: { tenantSlug: string }) {
       </div>
 
       <div className="flex flex-wrap gap-2" role="tablist">
-        {ROUND_TABS.map((t) => (
+        {(data?.rounds ?? []).map((o) => ({
+          round: o.round,
+          label: `${o.name} · Live interview`,
+          hint: `Round ${o.round} · ${o.durationMinutes}-minute video interview`,
+        })).map((t) => (
           <button
             key={t.round}
             type="button"

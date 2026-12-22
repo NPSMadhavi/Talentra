@@ -16,7 +16,7 @@ interface ScheduleItem {
 }
 
 interface ScheduleRound {
-  round: 1 | 2 | 3;
+  round: number;
   name: string;
   booking: string;
   items: ScheduleItem[];
@@ -47,7 +47,8 @@ const STATUS_LABEL: Record<string, string> = {
 export function RoundScheduleOverview({ tenantSlug }: { tenantSlug: string }) {
   const [data, setData] = useState<ScheduleResponse | null>(null);
   const [error, setError] = useState<unknown>(null);
-  const [active, setActive] = useState<1 | 2 | 3>(3);
+  /** Index of the open tab; the last tab (the final interview) by default. */
+  const [active, setActive] = useState<number | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -72,7 +73,9 @@ export function RoundScheduleOverview({ tenantSlug }: { tenantSlug: string }) {
       </div>
     );
   }
-  const round = data.rounds.find((r) => r.round === active) ?? data.rounds[0]!;
+  const activeIdx = active ?? data.rounds.length - 1;
+  const round = data.rounds[activeIdx] ?? data.rounds[0]!;
+  const isInterview = /slot/i.test(round.booking) && !/no slot/i.test(round.booking);
 
   return (
     <section className="rounded-2xl border border-line bg-white p-5 shadow-xs space-y-4">
@@ -81,15 +84,15 @@ export function RoundScheduleOverview({ tenantSlug }: { tenantSlug: string }) {
         <p className="text-xs text-ink-muted">Who has booked or taken each round (last 14 days and upcoming).</p>
       </div>
       <div className="flex flex-wrap gap-2" role="tablist">
-        {data.rounds.map((r) => (
+        {data.rounds.map((r, idx) => (
           <button
-            key={r.round}
+            key={`${idx}-${r.round}`}
             type="button"
             role="tab"
-            aria-selected={active === r.round}
-            onClick={() => setActive(r.round)}
+            aria-selected={activeIdx === idx}
+            onClick={() => setActive(idx)}
             className={`rounded-xl border px-3.5 py-2 text-left text-xs transition-colors cursor-pointer ${
-              active === r.round ? "border-brand bg-brand/10 text-brand" : "border-line bg-white text-ink hover:border-brand/50"
+              activeIdx === idx ? "border-brand bg-brand/10 text-brand" : "border-line bg-white text-ink hover:border-brand/50"
             }`}
           >
             <span className="block font-bold">
@@ -109,10 +112,10 @@ export function RoundScheduleOverview({ tenantSlug }: { tenantSlug: string }) {
                 <th className="py-2.5 pr-4">Candidate</th>
                 <th className="py-2.5 pr-4">Job</th>
                 <th className="py-2.5 pr-4">Status</th>
-                <th className="py-2.5 pr-4">{round.round === 3 ? "Booked time" : "Started"}</th>
-                <th className="py-2.5 pr-4">{round.round === 3 ? "Ends" : "Finished"}</th>
-                <th className="py-2.5 pr-4">{round.round === 3 ? "Book by" : "Due"}</th>
-                {round.round === 3 && <th className="py-2.5 pr-4">Interviewer</th>}
+                <th className="py-2.5 pr-4">{isInterview ? "Booked time" : "Started"}</th>
+                <th className="py-2.5 pr-4">{isInterview ? "Ends" : "Finished"}</th>
+                <th className="py-2.5 pr-4">{isInterview ? "Book by" : "Due"}</th>
+                {isInterview && <th className="py-2.5 pr-4">Interviewer</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-line-soft">
@@ -127,7 +130,7 @@ export function RoundScheduleOverview({ tenantSlug }: { tenantSlug: string }) {
                   <td className="py-2.5 pr-4 whitespace-nowrap text-ink">{fmt(i.startsAt)}</td>
                   <td className="py-2.5 pr-4 whitespace-nowrap text-ink-muted">{fmt(i.endsAt)}</td>
                   <td className="py-2.5 pr-4 whitespace-nowrap text-ink-muted">{fmt(i.dueAt)}</td>
-                  {round.round === 3 && <td className="py-2.5 pr-4 text-ink">{i.interviewer ?? "—"}</td>}
+                  {isInterview && <td className="py-2.5 pr-4 text-ink">{i.interviewer ?? "—"}</td>}
                 </tr>
               ))}
             </tbody>

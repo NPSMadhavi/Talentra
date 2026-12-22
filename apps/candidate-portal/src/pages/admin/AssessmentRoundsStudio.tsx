@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
+import type { JobPipelineDto, JobRoundDto, JobRoundKindKey } from "@verity/shared";
 import { Button } from "@/components/ui/Button";
 import { Card, Pill } from "@/components/ui/Card";
 import { Modal } from "@/components/ui/feedback";
@@ -833,6 +834,59 @@ function getRoundDisplayName(round: AssessmentRoundItem) {
   }
 }
 
+/** Round types on this page ↔ the kinds the server's hiring pipeline runs. */
+const KIND_OF: Record<AssessmentRoundType, JobRoundKindKey> = {
+  TECHNICAL_MCQ: "AI_ASSESSMENT",
+  LIVE_CODING: "AI_LIVE_TASK",
+  MANAGERIAL: "LIVE_INTERVIEW",
+  CUSTOM: "LIVE_INTERVIEW",
+};
+const TYPE_OF: Record<JobRoundKindKey, AssessmentRoundType> = {
+  AI_ASSESSMENT: "TECHNICAL_MCQ",
+  AI_LIVE_TASK: "LIVE_CODING",
+  LIVE_INTERVIEW: "MANAGERIAL",
+};
+
+/** The page's rounds as the server pipeline (what the candidate automation actually runs). */
+function toPipelineInput(list: AssessmentRoundItem[]) {
+  return list.map((r) => ({
+    kind: KIND_OF[r.type],
+    name: getRoundDisplayName(r).slice(0, 80),
+    description: r.description?.trim() ? r.description.trim().slice(0, 1000) : null,
+    durationMinutes: Math.max(5, Math.min(480, Math.round(Number(r.durationMinutes) || 45))),
+    passMark: typeof r.passPercentage === "number" ? Math.max(0, Math.min(100, Math.round(r.passPercentage))) : null,
+  }));
+}
+
+/**
+ * Lays the page's rounds (with their questions, tasks and settings) over the server's pipeline:
+ * the server decides which rounds exist and in what order; the page keeps each round's content.
+ */
+function mergeServerPipeline(server: JobRoundDto[], local: AssessmentRoundItem[], jobTitle: string, useServerFields: boolean): AssessmentRoundItem[] {
+  const pool = [...local];
+  const templates = getDefaultRounds(jobTitle);
+  return server.map((s, i) => {
+    const idx = pool.findIndex((r) => KIND_OF[r.type] === s.kind);
+    const base =
+      idx >= 0
+        ? pool.splice(idx, 1)[0]!
+        : { ...templates.find((t) => t.type === TYPE_OF[s.kind])!, id: `round-${s.position}-${Date.now().toString(36)}` };
+    return {
+      ...base,
+      ...(useServerFields || idx < 0
+        ? {
+            name: s.name,
+            description: s.description ?? base.description,
+            durationMinutes: s.durationMinutes,
+            passPercentage: s.passMark ?? base.passPercentage,
+          }
+        : {}),
+      roundNumber: i + 1,
+      isFinalRound: i === server.length - 1,
+    };
+  });
+}
+
 function readStoredRounds(storageKey: string, jobTitle: string): AssessmentRoundItem[] | null {
   const saved = localStorage.getItem(storageKey);
   if (!saved) return null;
@@ -935,6 +989,9 @@ export function AssessmentRoundsStudio({ jobs, applications, tenant }: Assessmen
   const [dirtyRoundIds, setDirtyRoundIds] = useState<Set<string>>(() => new Set());
   /** The rounds as loaded for this job: the saved baseline when nothing is stored yet. */
   const loadedRoundsRef = useRef<AssessmentRoundItem[]>(rounds);
+  /** Why the last change to the round list was refused by the server, if it was. */
+  const [pipelineError, setPipelineError] = useState("");
+  const [pipelineSaving, setPipelineSaving] = useState(false);
 
   // Pagination State for Round 1 Technical MCQs (5 questions per page)
   const [currentPage, setCurrentPage] = useState<number>(1);
@@ -971,8 +1028,28 @@ export function AssessmentRoundsStudio({ jobs, applications, tenant }: Assessmen
     setSelectedBankIds([]);
     setSelectionMode(false);
 
+    setPipelineError("");
     if (!effectiveJobId) return;
     let cancelled = false;
+    // The server's pipeline decides which rounds this job runs; the page keeps each round's content.
+    if (selectedJobId !== "default") {
+      api<JobPipelineDto>(`/t/${tenant.slug}/admin/jobs/${effectiveJobId}/pipeline`)
+        .then((p) => {
+          if (cancelled || !p?.rounds?.length) return;
+          setRounds((prev) => {
+            const merged = mergeServerPipeline(p.rounds, prev, selectedJob.title, !p.isDefault);
+            loadedRoundsRef.current = merged;
+            try {
+              localStorage.setItem(`bh_assessment_rounds_${selectedJobId}`, JSON.stringify(merged));
+            } catch {
+              /* storage full: the server copy still holds the rounds */
+            }
+            setActiveRoundTab((cur) => (merged.some((r) => r.id === cur) ? cur : merged[0]?.id || "round-1"));
+            return merged;
+          });
+        })
+        .catch(() => setPipelineError("Could not load this job's rounds from the server."));
+    }
     setBankGenerating(true);
     api<{ ok: boolean; bank: any }>(`/t/${tenant.slug}/jobs/${effectiveJobId}/mcq-bank`)
       .then((res) => {
@@ -1223,19 +1300,42 @@ export function AssessmentRoundsStudio({ jobs, applications, tenant }: Assessmen
     return { ...r, mcqQuestionCount: drawCount, mcqQuestions: qs };
   };
 
-  /** Writes the round list in screen order, taking `pick` for the given rounds and the saved copy for the rest. */
-  const writeSaved = (order: AssessmentRoundItem[], pick: Map<string, AssessmentRoundItem>) => {
+  /** The round list in screen order, taking `pick` for the given rounds and the saved copy for the rest. */
+  const buildSaved = (order: AssessmentRoundItem[], pick: Map<string, AssessmentRoundItem>) => {
     const saved = new Map(readSavedRounds().map((r) => [r.id, r]));
-    const list = normalizeRoundOrder(order.map((r) => pick.get(r.id) ?? saved.get(r.id) ?? r));
+    return normalizeRoundOrder(order.map((r) => pick.get(r.id) ?? saved.get(r.id) ?? r));
+  };
+
+  /** Saves the rounds to the server's pipeline first (it checks the rules), then keeps the page copy. */
+  const commitSaved = async (list: AssessmentRoundItem[]): Promise<boolean> => {
+    if (selectedJobId !== "default" && effectiveJobId) {
+      setPipelineSaving(true);
+      try {
+        await api(`/t/${tenant.slug}/admin/jobs/${effectiveJobId}/pipeline`, {
+          method: "PUT",
+          json: { rounds: toPipelineInput(list) },
+        });
+        setPipelineError("");
+      } catch (error) {
+        setPipelineError(
+          error instanceof ApiError && error.serverMessage ? error.serverMessage : "The rounds could not be saved. Please try again.",
+        );
+        return false;
+      } finally {
+        setPipelineSaving(false);
+      }
+    }
     localStorage.setItem(storageKeyForJob, JSON.stringify(list));
-    return list;
+    loadedRoundsRef.current = list;
+    return true;
   };
 
   /** Save only the round that is open; other rounds keep their last saved settings. */
-  const handleSaveCurrentRound = () => {
+  const handleSaveCurrentRound = async () => {
     const synced = syncRoundForSave(currentRound);
-    writeSaved(rounds, new Map([[synced.id, synced]]));
-    setRounds((list) => list.map((r) => (r.id === synced.id ? synced : r)));
+    const list = buildSaved(rounds, new Map([[synced.id, synced]]));
+    if (!(await commitSaved(list))) return;
+    setRounds((cur) => cur.map((r) => (r.id === synced.id ? synced : r)));
     setDirtyRoundIds((ids) => {
       const next = new Set(ids);
       next.delete(synced.id);
@@ -1246,9 +1346,10 @@ export function AssessmentRoundsStudio({ jobs, applications, tenant }: Assessmen
   };
 
   // Save every round at once (legacy detailed studio only).
-  const handleSaveAllRounds = () => {
+  const handleSaveAllRounds = async () => {
     const syncedRounds = rounds.map(syncRoundForSave);
-    const written = writeSaved(syncedRounds, new Map(syncedRounds.map((r) => [r.id, r])));
+    const written = buildSaved(syncedRounds, new Map(syncedRounds.map((r) => [r.id, r])));
+    if (!(await commitSaved(written))) return;
     setRounds(written);
     setDirtyRoundIds(new Set());
     const scope = selectedJobId === "default" ? "all new jobs" : selectedJob.title;
@@ -1256,12 +1357,17 @@ export function AssessmentRoundsStudio({ jobs, applications, tenant }: Assessmen
   };
 
   /** Adding, removing or reordering rounds saves the round list; unsaved edits inside rounds stay drafts. */
-  const persistRounds = (updated: AssessmentRoundItem[]) => {
+  const persistRounds = async (updated: AssessmentRoundItem[]): Promise<boolean> => {
     const savedIds = new Set(readSavedRounds().map((r) => r.id));
     // A round that was never saved (just added) is stored as it is.
-    writeSaved(updated, new Map(updated.filter((r) => !savedIds.has(r.id)).map((r) => [r.id, r])));
+    const list = buildSaved(updated, new Map(updated.filter((r) => !savedIds.has(r.id)).map((r) => [r.id, r])));
+    if (!(await commitSaved(list))) return false;
     setRounds(normalizeRoundOrder(updated));
+    return true;
   };
+
+  const hasLiveTask = rounds.some((r) => r.type === "LIVE_CODING");
+  const hasAssessment = rounds.some((r) => r.type === "TECHNICAL_MCQ");
 
   // Helper: Add a round before the Final Round (HR Live Interview).
   const handleAddRound = (type: AssessmentRoundType) => {
@@ -1313,11 +1419,13 @@ export function AssessmentRoundsStudio({ jobs, applications, tenant }: Assessmen
     const nonFinalRounds = rounds.filter((r) => !r.isFinalRound);
     const finalRounds = rounds.filter((r) => r.isFinalRound);
     const updated = [...nonFinalRounds, newRound, ...finalRounds];
-    persistRounds(updated);
-    setActiveRoundTab(newRoundId);
-    setCurrentPage(1);
     setIsAddRoundMenuOpen(false);
     setProctoringInfoOpen(false);
+    void persistRounds(updated).then((ok) => {
+      if (!ok) return;
+      setActiveRoundTab(newRoundId);
+      setCurrentPage(1);
+    });
   };
 
   // Helper: Delete round (Final Round HR Live Interview cannot be deleted)
@@ -1332,9 +1440,11 @@ export function AssessmentRoundsStudio({ jobs, applications, tenant }: Assessmen
       return;
     }
     const updated = rounds.filter((r) => r.id !== roundId);
-    persistRounds(updated);
-    setActiveRoundTab(updated[0]?.id || "round-1");
-    setCurrentPage(1);
+    void persistRounds(updated).then((ok) => {
+      if (!ok) return;
+      setActiveRoundTab(updated[0]?.id || "round-1");
+      setCurrentPage(1);
+    });
   };
 
   const handleMoveRound = (roundId: string, direction: -1 | 1) => {
@@ -1347,7 +1457,7 @@ export function AssessmentRoundsStudio({ jobs, applications, tenant }: Assessmen
     const updated = [...rounds];
     updated[sourceIndex] = targetRound;
     updated[targetIndex] = sourceRound;
-    persistRounds(updated);
+    void persistRounds(updated);
   };
 
   // Helper: Update round properties
@@ -1982,7 +2092,9 @@ SESSION DETAILS:
                   type="button"
                   role="menuitem"
                   onClick={() => handleAddRound("TECHNICAL_MCQ")}
-                  className="flex min-h-[52px] w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm font-semibold text-ink hover:bg-canvas transition-colors"
+                  disabled={hasAssessment}
+                  title={hasAssessment ? "The AI assessment is always the first round, and there is one per job" : undefined}
+                  className="flex min-h-[52px] w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm font-semibold text-ink hover:bg-canvas transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                 >
                   <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600"><Clipboard size={14} /></span>
                   AI-generated MCQ
@@ -1991,7 +2103,9 @@ SESSION DETAILS:
                   type="button"
                   role="menuitem"
                   onClick={() => handleAddRound("LIVE_CODING")}
-                  className="flex min-h-[52px] w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm font-semibold text-ink hover:bg-canvas transition-colors"
+                  disabled={hasLiveTask}
+                  title={hasLiveTask ? "A job can have one AI live task" : undefined}
+                  className="flex min-h-[52px] w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm font-semibold text-ink hover:bg-canvas transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                 >
                   <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-orange-50 font-mono text-xs font-bold text-orange-600">&lt;&gt;</span>
                   Live task
@@ -2496,6 +2610,21 @@ SESSION DETAILS:
             </button>
           </div>
         </Modal>
+      )}
+      {(pipelineError || pipelineSaving) && (
+        <div
+          role={pipelineError ? "alert" : "status"}
+          className={`rounded-xl border px-4 py-2.5 text-xs font-medium ${
+            pipelineError ? "border-rose-200 bg-rose-50 text-rose-700" : "border-line bg-canvas text-ink-muted"
+          }`}
+        >
+          {pipelineError || "Saving the hiring rounds…"}
+          {pipelineError && (
+            <button type="button" onClick={() => setPipelineError("")} className="ml-2 font-semibold underline">
+              Dismiss
+            </button>
+          )}
+        </div>
       )}
       {saveConfirmation && (
         <Modal

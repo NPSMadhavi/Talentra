@@ -1,4 +1,5 @@
 import { roundStatusesOf } from "./roundStatus.service.js";
+import { isLegacyLiveTaskBooking } from "./pipeline.service.js";
 import { ROUND2_EARLY_OPEN_MINUTES } from "./round2Automation.service.js";
 import { prisma, type ApplicationStage } from "@verity/db";
 import {
@@ -73,7 +74,7 @@ export async function buildOverview(applicationId: string, now = new Date()): Pr
     (i) => (i.status === "INVITED" || i.status === "IN_PROGRESS") && i.dueAt > now && (!i.scheduledSlotStart || i.emailSentAt !== null),
   );
   // Only the final round is booked; a Round 2 booking left from before is ignored.
-  const toBook = app.interviewRounds.find((r) => r.status === "AWAITING_BOOKING" && r.sequence !== 2);
+  const toBook = app.interviewRounds.find((r) => r.status === "AWAITING_BOOKING" && !isLegacyLiveTaskBooking(r));
   const liveTask = app.technicalProject;
   // The live task shows once it is being generated, booked (Round 2 slot) or started; while a slot
   // still needs booking, the Round 2 booking below takes over.
@@ -87,7 +88,8 @@ export async function buildOverview(applicationId: string, now = new Date()): Pr
   const upcoming = app.interviewRounds.find((r) => r.status === "SCHEDULED" && r.scheduledEnd && r.scheduledEnd > now);
   const requiredOpenTasks = app.onboardingTasks.filter((t) => t.required && (t.status === "PENDING" || t.status === "REJECTED"));
   const confirmedStart = app.joiningDetails?.confirmedDate?.toISOString() ?? null;
-  const finalSelected = app.interviewRounds.some((r) => r.sequence === 3 && r.hrDecision === "HIRED");
+  // "HIRED" is only ever recorded on the last round of the pipeline (the hire decision).
+  const finalSelected = app.interviewRounds.some((r) => r.hrDecision === "HIRED");
 
   let nextAction: NextAction;
   if (app.stage === "DRAFT") nextAction = { type: "COMPLETE_APPLICATION" };
@@ -195,7 +197,23 @@ export async function buildOverview(applicationId: string, now = new Date()): Pr
       onboarding: onboardingOpen ? requiredOpenTasks.length : 0,
     },
     rounds: await candidateRounds(app.id),
+    screening: screeningState(app, now),
   };
+}
+
+/** Where the automatic post-submit check is: still running, handed to the team, or done. */
+function screeningState(
+  app: { stage: string; submittedAt: Date | null; screeningResult: unknown; assessmentInvites: unknown[] },
+  now: Date,
+): ApplicationOverview["screening"] {
+  if (!app.submittedAt || app.stage === "DRAFT") return null;
+  const result = app.screeningResult as { decision?: string } | null;
+  if (app.assessmentInvites.length > 0 || !["SUBMITTED", "IN_REVIEW", "ON_HOLD"].includes(app.stage)) return "DONE";
+  // Still running: nothing decided yet, shortly after submitting (the check takes about a minute).
+  if (!result?.decision && (app.stage === "SUBMITTED" || app.stage === "IN_REVIEW") && now.getTime() - app.submittedAt.getTime() < 10 * 60_000) {
+    return "CHECKING";
+  }
+  return "REVIEW";
 }
 
 /** Round statuses for the candidate: same as staff see, without internal scores. */

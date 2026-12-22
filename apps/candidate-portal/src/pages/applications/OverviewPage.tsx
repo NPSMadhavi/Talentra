@@ -19,7 +19,6 @@ import { Calendar, Check, Clock, File, Pin, Shield, User, Video } from "@/compon
 import { useFormat } from "@/lib/format";
 import { v19AnimateContainer } from "@/lib/v19Motion";
 import { ApiError } from "@/lib/api";
-import { RoundProgressCard } from "./RoundProgressCard";
 
 const STAGE_STEPS = [
   { key: "applied", label: "Applied", sub: "" },
@@ -269,7 +268,19 @@ export function OverviewPage() {
   let nextCta = "";
   let afterText = "";
 
-  if (o.closed || action?.type === "CLOSED") {
+  if (o.screening === "CHECKING") {
+    pillLabel = "Checking your application";
+    pillTone = "wait";
+    nextTitle = "We're checking your application";
+    nextSub = "This takes about a minute. If you're moved to the next step, your assessment appears right here; there's no need to refresh.";
+    bottomLeft = "You can stay on this page or close it; we'll also email you.";
+  } else if (o.screening === "REVIEW" && !o.closed && (o.stage === "IN_REVIEW" || o.stage === "SUBMITTED" || o.stage === "ON_HOLD")) {
+    pillLabel = "Waiting on Talentra";
+    pillTone = "wait";
+    nextTitle = "Thank you for applying";
+    nextSub = "Our team will review your application and let you know by email.";
+    bottomLeft = "Nothing to do right now. You can close this page.";
+  } else if (o.closed || action?.type === "CLOSED") {
     pillLabel = action?.type === "CLOSED" && action.reason === "WITHDRAWN" ? "Withdrawn" : "Closed";
     pillTone = "wait";
     nextTitle = action?.type === "CLOSED" && action.reason === "WITHDRAWN" ? "Application withdrawn" : "Application closed";
@@ -318,7 +329,7 @@ export function OverviewPage() {
     chips = [`${action.durationMinutes} min once you start`, "Proctored", action.domain === "CHEMICAL" ? "Live simulation" : "Test cases"];
     nextHref = action.ready ? `${base}/assessments/round-2?round=2` : null;
     nextCta = action.ready ? (action.started ? "Resume live task" : "Open live task") : "";
-    bottomLeft = action.ready ? "" : "Refresh in a minute if the button does not appear.";
+    bottomLeft = action.ready ? "" : "This page updates on its own when the task is ready.";
     afterText = "";
   } else if (currentIdx === 3) {
     if (isSlotBooked) {
@@ -1013,7 +1024,6 @@ export function OverviewPage() {
         </div>
       </section>
 
-      {o.rounds && <RoundProgressCard overview={o.rounds} />}
 
       {canWithdraw && (
         <section className="px-1">

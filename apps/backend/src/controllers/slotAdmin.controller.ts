@@ -1,14 +1,13 @@
 import { prisma } from "@verity/db";
 import { z } from "zod";
-import { ROUND_NAMES, SLOT_ROUNDS, slotStarts, zonedDateTime } from "../services/slots.service.js";
+import { interviewRoundOptions, slotStarts, zonedDateTime } from "../services/slots.service.js";
+import { isLegacyLiveTaskBooking, liveTaskPosition, pipelinesFor } from "../services/pipeline.service.js";
 import { ah, HttpError, notFound, parse } from "../utils/errors.js";
 import { tenantOf, userOf } from "../utils/request.js";
 import { addMs, days, minutes } from "../utils/time.js";
 
-const roundParam = z.coerce.number().int().refine((n) => (SLOT_ROUNDS as readonly number[]).includes(n), "Slots are only for the final round (3)");
-
-/** Default slot length per round, in minutes (Final = interview). */
-const DEFAULT_SLOT_MINUTES: Record<number, number> = { 3: 45 };
+// Slots are for live-interview rounds (position 2 onwards); round 1 is always the AI assessment.
+const roundParam = z.coerce.number().int().min(2, "Slots are only for live-interview rounds").max(8);
 
 async function staffDirectory(tenantId: string) {
   const staff = await prisma.admin.findMany({
@@ -25,7 +24,9 @@ async function staffDirectory(tenantId: string) {
  */
 export const listSlots = ah(async (req, res) => {
   const tenant = tenantOf(req);
-  const sequence = parse(roundParam, req.query.round ?? 3);
+  const options = await interviewRoundOptions(tenant.id);
+  const sequence = parse(roundParam, req.query.round ?? options[options.length - 1]?.round ?? 3);
+  const option = options.find((o) => o.round === sequence);
   const now = new Date();
   const [rows, staff, waiting] = await Promise.all([
     prisma.recruiterSlot.findMany({
@@ -102,9 +103,10 @@ export const listSlots = ah(async (req, res) => {
 
   res.json({
     round: sequence,
-    roundName: ROUND_NAMES[sequence],
+    roundName: option?.name ?? `Round ${sequence}`,
+    rounds: options,
     timezone: tenant.timezone,
-    defaultSlotMinutes: DEFAULT_SLOT_MINUTES[sequence],
+    defaultSlotMinutes: option?.durationMinutes ?? 45,
     staff,
     me: userOf(req).id,
     canManageOthers: req.staff?.role === "ADMIN",
@@ -151,7 +153,8 @@ export const createSlots = ah(async (req, res) => {
   const unknown = staffIds.filter((id) => !active.has(id));
   if (unknown.length) throw new HttpError(400, "unknown_staff", "Pick active team members only.");
 
-  const slotMinutes = input.slotMinutes ?? DEFAULT_SLOT_MINUTES[input.round]!;
+  const slotMinutes =
+    input.slotMinutes ?? (await interviewRoundOptions(tenant.id)).find((o) => o.round === input.round)?.durationMinutes ?? 45;
   const from = zonedDateTime(input.date, input.startTime, tenant.timezone);
   const to = zonedDateTime(input.date, input.endTime, tenant.timezone);
   if (from.getTime() <= Date.now()) throw new HttpError(400, "slot_in_past", "Slots must start in the future.");
@@ -236,13 +239,13 @@ export const listRoundSchedule = ah(async (req, res) => {
     }),
     prisma.interviewRound.findMany({
       where: {
-        sequence: 3,
+        sequence: { gte: 2 },
         application: { tenantId: tenant.id },
         OR: [{ status: "AWAITING_BOOKING" }, { scheduledStart: { gte: since } }],
         status: { not: "CANCELLED" },
       },
       select: {
-        id: true, status: true, scheduledStart: true, scheduledEnd: true, bookByAt: true,
+        id: true, sequence: true, roomName: true, title: true, status: true, scheduledStart: true, scheduledEnd: true, bookByAt: true,
         recruiterSlot: { select: { staffUserId: true, bookedAt: true } },
         application: { select: appSelect },
       },
@@ -258,6 +261,20 @@ export const listRoundSchedule = ah(async (req, res) => {
   });
   const iso = (d: Date | null | undefined) => (d ? d.toISOString() : null);
   const staffName = new Map(staff.map((s) => [s.userId, s.name]));
+  const interviews = r3.filter((r) => !isLegacyLiveTaskBooking(r));
+  const options = await interviewRoundOptions(tenant.id);
+  const positions = [...new Set([...options.map((o) => o.round), ...interviews.map((r) => r.sequence)])].sort((a, b) => a - b);
+  // The live task's position is usually 2; show it where most of this company's pipelines put it.
+  const taskPositions = (
+    await pipelinesFor(
+      await prisma.application.findMany({
+        where: { id: { in: r2.map((p) => p.application.id) } },
+        select: { id: true, jobId: true, pipeline: true },
+      }),
+    )
+  );
+  const taskPos = (appId: string) => liveTaskPosition(taskPositions.get(appId) ?? []) ?? 2;
+  const commonTaskPos = r2.length ? taskPos(r2[0]!.application.id) : 2;
   res.json({
     timezone: tenant.timezone,
     rounds: [
@@ -271,24 +288,26 @@ export const listRoundSchedule = ah(async (req, res) => {
         })),
       },
       {
-        round: 2,
-        name: "Second Round · AI live task",
+        round: commonTaskPos,
+        name: "AI live task",
         booking: "Candidate starts any time before the due date (no slot)",
         items: r2.map((p) => ({
-          id: p.id, ...who(p.application), status: p.status,
+          id: p.id, ...who(p.application), status: p.status, round: taskPos(p.application.id),
           startsAt: iso(p.startedAt), endsAt: iso(p.submittedAt), dueAt: iso(p.dueAt), interviewer: null,
         })),
       },
-      {
-        round: 3,
-        name: "Final Round · Live interview",
+      ...positions.map((pos) => ({
+        round: pos,
+        name: `${options.find((o) => o.round === pos)?.name ?? `Round ${pos}`} · Live interview`,
         booking: "Booked from recruiter slots",
-        items: r3.map((r) => ({
-          id: r.id, ...who(r.application), status: r.status,
-          startsAt: iso(r.scheduledStart), endsAt: iso(r.scheduledEnd), dueAt: iso(r.bookByAt),
-          interviewer: r.recruiterSlot ? staffName.get(r.recruiterSlot.staffUserId) ?? "Former team member" : null,
-        })),
-      },
+        items: interviews
+          .filter((r) => r.sequence === pos)
+          .map((r) => ({
+            id: r.id, ...who(r.application), status: r.status, title: r.title,
+            startsAt: iso(r.scheduledStart), endsAt: iso(r.scheduledEnd), dueAt: iso(r.bookByAt),
+            interviewer: r.recruiterSlot ? staffName.get(r.recruiterSlot.staffUserId) ?? "Former team member" : null,
+          })),
+      })),
     ],
   });
 });

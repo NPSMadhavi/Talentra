@@ -29,49 +29,9 @@ const KNOWN_SKILLS = [
   "Data Science", "Statistics", "FastAPI", "Flask", "Django", "Git", "REST API", "GraphQL",
 ];
 
-async function extractResumeSummaryFromFile(file: File): Promise<ResumeSummary> {
-  let rawText = "";
-  try {
-    if (file.name.toLowerCase().endsWith(".pdf") || file.type === "application/pdf") {
-      const buf = new Uint8Array(await file.arrayBuffer());
-      const proxy = await getDocumentProxy(buf);
-      const chunks: string[] = [];
-      for (let p = 1; p <= Math.min(proxy.numPages, 6); p++) {
-        const page = await proxy.getPage(p);
-        const tc = await page.getTextContent();
-        chunks.push((tc.items as any[]).map((it) => it.str || "").join(" "));
-      }
-      rawText = chunks.join("\n");
-    } else {
-      rawText = await file.text();
-    }
-  } catch {
-    rawText = "";
-  }
-
-  const lower = rawText.toLowerCase();
-  const matchedSkills = KNOWN_SKILLS.filter((s) => lower.includes(s.toLowerCase()));
-
-  const expMatch =
-    rawText.match(/(\d+(?:\.\d+)?\s*\+?\s*(?:years?|yrs?)\s*(?:of\s*)?(?:experience)?)/i) ||
-    rawText.match(/experience\s*[:\-]?\s*(\d+(?:\.\d+)?\s*\+?\s*(?:years?|yrs?))/i);
-  const totalExperience = expMatch ? expMatch[1]!.trim() : "";
-
-  const eduPatterns = ["B.Tech", "B.E", "M.Tech", "MCA", "BCA", "B.Sc", "M.Sc", "MBA", "PhD", "Bachelor", "Master"];
-  const education = eduPatterns.filter((e) => new RegExp(`\\b${e.replace(".", "\\.")}`, "i").test(rawText));
-
-  const roleMatch = rawText.match(
-    /(Senior\s+[\w\s/]+?(?:Engineer|Developer|Scientist|Architect|Manager|Analyst)|Machine Learning Engineer|Data Scientist|Full[\s-]Stack Developer|Software Engineer|Software Developer|Backend Developer|Frontend Developer)/i
-  );
-  const currentRole = roleMatch ? roleMatch[1]!.trim() : "";
-
-  return {
-    currentRole,
-    totalExperience,
-    education: education.slice(0, 3),
-    skills: matchedSkills.slice(0, 15),
-    certifications: [],
-  };
+/** Only what was actually found in the CV; empty fields are left out. */
+function summaryHasData(s: ResumeSummary | null | undefined): s is ResumeSummary {
+  return Boolean(s && (s.currentRole || s.totalExperience || s.education?.length || s.skills?.length || s.certifications?.length));
 }
 
 function SummaryView({ s }: { s: ResumeSummary }) {
@@ -82,19 +42,22 @@ function SummaryView({ s }: { s: ResumeSummary }) {
       <span className="min-w-0 flex-1 text-sm">{value}</span>
     </div>
   );
-  const chips = (xs: string[]) =>
-    xs.length ? (
-      <span className="flex flex-wrap gap-1.5">{xs.map((x) => <span key={x} className="rounded-full border border-line-2 bg-white px-3 py-1 text-[13px]">{x}</span>)}</span>
-    ) : (
-      <span className="text-ink-muted">{t("apply.resume.nothing")}</span>
-    );
+  const chips = (xs: string[]) => (
+    <span className="flex flex-wrap gap-1.5">
+      {xs.map((x) => (
+        <span key={x} className="rounded-full border border-line-2 bg-white px-3 py-1 text-[13px]">
+          {x}
+        </span>
+      ))}
+    </span>
+  );
   return (
     <div>
-      {row(t("apply.resume.currentRole"), s.currentRole || <span className="text-ink-muted">{t("apply.resume.nothing")}</span>)}
-      {row(t("apply.resume.totalExperience"), s.totalExperience || <span className="text-ink-muted">{t("apply.resume.nothing")}</span>)}
-      {row(t("apply.resume.education"), chips(s.education))}
-      {row(t("apply.resume.skills"), chips(s.skills))}
-      {row(t("apply.resume.certifications"), chips(s.certifications))}
+      {s.currentRole && row(t("apply.resume.currentRole"), s.currentRole)}
+      {s.totalExperience && row(t("apply.resume.totalExperience"), s.totalExperience)}
+      {s.education?.length > 0 && row(t("apply.resume.education"), chips(s.education))}
+      {s.skills?.length > 0 && row(t("apply.resume.skills"), chips(s.skills))}
+      {s.certifications?.length > 0 && row(t("apply.resume.certifications"), chips(s.certifications))}
     </div>
   );
 }
@@ -216,19 +179,10 @@ export function ResumeStep() {
     void updateDraft.mutateAsync({ resumeId: null } as any).catch(() => undefined);
   };
 
-  const parseAndSaveClientSummary = async (file: File) => {
+  // The summary comes only from the server's read of this CV (no template guessing in the browser).
+  const parseAndSaveClientSummary = async (_file: File) => {
     setRemovedLocal(false);
-    const extracted = await extractResumeSummaryFromFile(file);
-    setLocalSummary(extracted);
-    try {
-      const cur = JSON.parse(localStorage.getItem(`bh_draft_${draft.id}`) || "{}");
-      cur.resumeSummary = extracted;
-      cur.resumeReadStatus = "READ";
-      localStorage.setItem(`bh_draft_${draft.id}`, JSON.stringify(cur));
-    } catch {}
-    if (extracted.skills.length > 0 || extracted.currentRole || extracted.totalExperience) {
-      saveSummary.mutate(extracted);
-    }
+    setLocalSummary(null);
   };
 
   // Keep local draft storage synchronized with backend AI extraction results
@@ -390,14 +344,14 @@ export function ResumeStep() {
         )}
         <InlineError error={upload.error} />
 
-        {draft.resume && !removedLocal && (status === "READ" || Boolean(localSummary)) && (draft.resumeSummary || localSummary) && (
+        {draft.resume && !removedLocal && status === "READ" && summaryHasData(draft.resumeSummary) && (
           <div className="flex flex-col gap-1 rounded-2xl border border-[#DCE5FF] bg-[#F5F8FF] px-5 py-5">
             <div className="flex items-center gap-2.5">
               <Sparkle size={18} className="text-info-ink" />
               <p className="flex-1 font-semibold text-info-ink">{t("apply.resume.readTitle")}</p>
             </div>
             <p className="mb-2 text-[13px] text-ink-2">The hiring team sees this summary next to your resume.</p>
-            <SummaryView s={(draft.resumeSummary ?? localSummary)!} />
+            <SummaryView s={draft.resumeSummary} />
           </div>
         )}
         {draft.resume && status === "UNAVAILABLE" && !localSummary && (

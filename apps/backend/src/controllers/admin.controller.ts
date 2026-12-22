@@ -27,6 +27,7 @@ import { generateCandidateAssessmentQuestions } from "../services/ai.service.js"
 import { ensureJobScreeningQuestions } from "../services/screeningAi.service.js";
 import { generateJobDescription, jobDescriptionInputSchema } from "../services/jobDescription.service.js";
 import { ensureRound1InviteAndSendForApplication } from "../services/automation.service.js";
+import { jobPipeline, pipelineInputSchema, saveJobPipeline } from "../services/pipeline.service.js";
 import { sendTemplate } from "../services/email.service.js";
 import { storeUpload } from "../services/file.service.js";
 import { interviewToken } from "../services/livekit.service.js";
@@ -39,6 +40,7 @@ import { advanceTo, changeStage } from "../services/stage.service.js";
 import { invalidateTenant } from "../services/tenant.service.js";
 import { resolveCompanyRecord } from "../services/tenantDbManager.service.js";
 import { randomToken } from "../utils/crypto.js";
+import { logger } from "../utils/logger.js";
 import { formatInTimeZone } from "../utils/time.js";
 import { ah, conflict, notFound, parse } from "../utils/errors.js";
 import { tenantOf, userOf } from "../utils/request.js";
@@ -347,6 +349,23 @@ export const getJob = ah(async (req, res) => {
   });
   if (!job) throw notFound("job");
   res.json(job);
+});
+
+/** GET /admin/jobs/:id/pipeline — the job's hiring rounds (the default three when none are saved). */
+export const getJobPipeline = ah(async (req, res) => {
+  const job = await prisma.job.findFirst({ where: { id: req.params.id, tenantId: tenantOf(req).id }, select: { id: true } });
+  if (!job) throw notFound("job");
+  res.json(await jobPipeline(job.id));
+});
+
+/** PUT /admin/jobs/:id/pipeline — replace the job's rounds. Candidates already in the process keep theirs. */
+export const updateJobPipeline = ah(async (req, res) => {
+  const job = await prisma.job.findFirst({ where: { id: req.params.id, tenantId: tenantOf(req).id }, select: { id: true } });
+  if (!job) throw notFound("job");
+  const { rounds } = parse(pipelineInputSchema, req.body);
+  const saved = await saveJobPipeline(job.id, rounds);
+  logger.info({ jobId: job.id, by: userOf(req).email, rounds: saved.rounds.map((r) => `${r.kind}:${r.name}`) }, "Job pipeline updated");
+  res.json(saved);
 });
 
 /** Drafts a job description for the role being created, written by the AI for that profession. */
@@ -811,7 +830,7 @@ export const getApplication = ah(async (req, res) => {
 });
 
 const roundStatusUpdateSchema = z.object({
-  round: z.union([z.literal(1), z.literal(2), z.literal(3)]),
+  round: z.coerce.number().int().min(1).max(8),
   // SHORTLISTED is the old name for SELECTED.
   status: z.enum(["PENDING", "SELECTED", "SHORTLISTED", "ON_HOLD", "REJECTED"]).transform((v) => (v === "SHORTLISTED" ? "SELECTED" : v)),
   note: z.string().trim().max(500).optional(),
@@ -842,6 +861,12 @@ export const changeApplicationStage = ah(async (req, res) => {
   const { stage, note } = parse(stageChangeSchema, req.body);
   const nextStage = stage === "SHORTLISTED" ? "ASSESSMENT" : stage;
   let updated = await changeStage(app.id, nextStage, userOf(req).id, note);
+  if (nextStage === "NOT_SELECTED" || nextStage === "REJECTED") {
+    updated = await prisma.application.update({
+      where: { id: app.id },
+      data: { holdReason: note ?? null, closedAt: new Date() },
+    });
+  }
   if (nextStage === "ON_HOLD" || app.stage === "ON_HOLD" || nextStage === "ASSESSMENT") {
     const existingResult =
       app.screeningResult && typeof app.screeningResult === "object" && !Array.isArray(app.screeningResult)
@@ -862,7 +887,14 @@ export const changeApplicationStage = ah(async (req, res) => {
       },
     });
   }
-  if (nextStage === "ASSESSMENT") {
+  // Shortlisting (or resuming before the candidate got past Round 1) sends the Round 1 link; resuming
+  // a candidate who is already in a later round must not send it again.
+  const pastRound1 =
+    nextStage === "ASSESSMENT" &&
+    stage !== "SHORTLISTED" &&
+    ((await prisma.technicalProjectAssessment.count({ where: { applicationId: app.id } })) > 0 ||
+      (await prisma.interviewRound.count({ where: { applicationId: app.id, sequence: { gte: 2 } } })) > 0);
+  if (nextStage === "ASSESSMENT" && !pastRound1) {
     await prisma.assessmentInvite.updateMany({
       where: { applicationId: app.id, roundNumber: 1, hrReviewStatus: "ON_HOLD" },
       data: { hrReviewStatus: "PENDING" },

@@ -260,8 +260,37 @@ model Job {
   requirements          JobRequirement[]
   questions             JobQuestion[]
   applications          Application[]
+  rounds                JobRound[]
 
   @@unique([tenantId, externalRef])
+}
+
+/// How a hiring round is run.
+enum JobRoundKind {
+  /// Proctored AI multiple-choice assessment (always round 1).
+  AI_ASSESSMENT
+  /// AI-generated live task checked by test cases (at most one per pipeline).
+  AI_LIVE_TASK
+  /// Live video interview with the hiring team, booked from recruiter slots.
+  LIVE_INTERVIEW
+}
+
+/// One round of a job's hiring pipeline, in order (position 1..n). The last round is the hiring decision.
+model JobRound {
+  id              String       @id @default(cuid())
+  jobId           String
+  position        Int
+  kind            JobRoundKind
+  name            String
+  description     String?
+  durationMinutes Int
+  /// Pass mark in percent for AI rounds; null for interviews.
+  passMark        Int?
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+  job             Job          @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@unique([jobId, position])
 }
 
 enum RequirementKind {
@@ -399,6 +428,9 @@ model Application {
   closedAt          DateTime?
   holdReason        String?
   screeningResult   Json?
+  /// The job's rounds as they were when this application entered the process (JobRound list).
+  /// Later edits to the job's pipeline do not change rounds for candidates already in it.
+  pipeline          Json?
   createdAt         DateTime         @default(now())
   updatedAt         DateTime         @updatedAt
   tenant            Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)

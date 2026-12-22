@@ -1,40 +1,42 @@
 import { prisma, type Prisma, type Tenant } from "@verity/db";
-import type { RoundOutcomeKey, RoundsOverviewDto, RoundStatusDto } from "@verity/shared";
+import type { JobRoundDto, RoundOutcomeKey, RoundsOverviewDto, RoundStatusDto } from "@verity/shared";
 import { HttpError } from "../utils/errors.js";
 import { logger } from "../utils/logger.js";
-import { formatInTimeZone } from "../utils/time.js";
 import { sendTrackedTemplate } from "./email.service.js";
 import { internalEvent, publishMilestone } from "./notification.service.js";
 import { FINAL_ROUND_SELECTED, finalRoundOf, generateOfferDraft } from "./offerFlow.service.js";
-import { inviteRound2LiveTask, openFinalRound } from "./round2Automation.service.js";
-import { releaseRoundSlot, ROUND_NAMES } from "./slots.service.js";
+import { isLegacyLiveTaskBooking, pipelineForApplication, pipelinesFor, ROUND_KIND_LABEL } from "./pipeline.service.js";
+import { advanceToNextRound } from "./round2Automation.service.js";
+import { releaseRoundSlot } from "./slots.service.js";
 
 /**
- * One source of truth for "where is this candidate, and how did each round go":
- *   Round 1 = AI assessment (AssessmentInvite roundNumber 1)
- *   Round 2 = live task (TechnicalProjectAssessment + its booking round, sequence 2)
- *   Round 3 = final interview (InterviewRound sequence 3)
+ * One source of truth for "where is this candidate, and how did each round go", over the rounds of
+ * the application's pipeline (see pipeline.service):
+ *   AI assessment  = AssessmentInvite roundNumber 1 (always the first round)
+ *   AI live task   = TechnicalProjectAssessment (plus a legacy sequence-2 booking round)
+ *   live interview = InterviewRound with sequence = the round's position
  * Each round is PENDING, SELECTED, ON_HOLD or REJECTED.
  */
 
-export type RoundNo = 1 | 2 | 3;
-const ROUND_KIND: Record<RoundNo, string> = { 1: "AI assessment", 2: "Live task", 3: "Final interview" };
 const CLOSED = new Set(["REJECTED", "NOT_SELECTED", "WITHDRAWN"]);
 const PAST_FINAL = new Set(["OFFER", "ONBOARDING", "HIRED"]);
+
+export interface RoundFact {
+  exists: boolean;
+  decision: string | null;
+  decidedAt: Date | null;
+  score: number | null;
+  scheduledStart: Date | null;
+  /** Live task only: the task's own status (PASSED / REJECTED / ...). */
+  projectStatus?: string | null;
+}
 
 export interface RoundFacts {
   stage: string;
   holdReason: string | null;
-  r1: { exists: boolean; decision: string | null; decidedAt: Date | null; score: number | null; submittedAt: Date | null } | null;
-  r2: {
-    exists: boolean;
-    projectStatus: string | null;
-    decision: string | null;
-    decidedAt: Date | null;
-    score: number | null;
-    scheduledStart: Date | null;
-  } | null;
-  r3: { exists: boolean; status: string | null; decision: string | null; decidedAt: Date | null; score: number | null; scheduledStart: Date | null } | null;
+  pipeline: JobRoundDto[];
+  /** One entry per pipeline round, in order; null when the round hasn't started. */
+  rounds: (RoundFact | null)[];
 }
 
 /** Maps the various stored decision words onto the four statuses. */
@@ -62,46 +64,47 @@ export function outcomeOf(raw: string | null | undefined): RoundOutcomeKey | nul
 
 /** Pure: turn stored facts into round statuses + the round the candidate is in now. */
 export function deriveRoundStatuses(f: RoundFacts): RoundsOverviewDto {
-  const r1Started = Boolean(f.r1?.exists);
-  const r2Started = Boolean(f.r2?.exists);
-  const r3Started = Boolean(f.r3?.exists);
-
-  const s1: RoundOutcomeKey =
-    outcomeOf(f.r1?.decision) ??
-    (r2Started || r3Started ? "SELECTED" : null) ??
-    // Auto-scored below the bar (older data, before the status was stored explicitly).
-    (r1Started && /^Round 1/i.test(f.holdReason ?? "") && (f.stage === "IN_REVIEW" || f.stage === "ON_HOLD") ? "ON_HOLD" : null) ??
-    "PENDING";
-  const s2: RoundOutcomeKey =
-    outcomeOf(f.r2?.decision) ?? outcomeOf(f.r2?.projectStatus) ?? (r3Started ? "SELECTED" : null) ?? "PENDING";
-  const s3: RoundOutcomeKey = outcomeOf(f.r3?.decision) ?? (PAST_FINAL.has(f.stage) ? "SELECTED" : null) ?? "PENDING";
-
-  const statuses: Record<RoundNo, RoundOutcomeKey> = { 1: s1, 2: s2, 3: s3 };
-  const started: Record<RoundNo, boolean> = { 1: r1Started, 2: r2Started, 3: r3Started };
-  const current = (([1, 2, 3] as RoundNo[]).find((n) => statuses[n] !== "SELECTED") ?? 3) as RoundNo;
+  const n = f.pipeline.length;
+  const started = f.pipeline.map((_, i) => Boolean(f.rounds[i]?.exists));
+  const statuses: RoundOutcomeKey[] = f.pipeline.map((r, i) => {
+    const fact = f.rounds[i];
+    const laterStarted = started.slice(i + 1).some(Boolean);
+    return (
+      outcomeOf(fact?.decision) ??
+      (r.kind === "AI_LIVE_TASK" ? outcomeOf(fact?.projectStatus) : null) ??
+      (laterStarted ? "SELECTED" : null) ??
+      // Auto-scored below the bar (older data, before the status was stored explicitly).
+      (i === 0 && started[0] && /^Round 1/i.test(f.holdReason ?? "") && (f.stage === "IN_REVIEW" || f.stage === "ON_HOLD") ? "ON_HOLD" : null) ??
+      (i === n - 1 && PAST_FINAL.has(f.stage) ? "SELECTED" : null) ??
+      "PENDING"
+    );
+  });
+  const currentIdx = Math.max(0, statuses.findIndex((s) => s !== "SELECTED") === -1 ? n - 1 : statuses.findIndex((s) => s !== "SELECTED"));
 
   // An application closed or held at the current round shows that on the round itself.
-  if (statuses[current] === "PENDING" && started[current]) {
-    if (f.stage === "REJECTED" || f.stage === "NOT_SELECTED") statuses[current] = "REJECTED";
-    else if (f.stage === "ON_HOLD") statuses[current] = "ON_HOLD";
+  if (statuses[currentIdx] === "PENDING" && started[currentIdx]) {
+    if (f.stage === "REJECTED" || f.stage === "NOT_SELECTED") statuses[currentIdx] = "REJECTED";
+    else if (f.stage === "ON_HOLD") statuses[currentIdx] = "ON_HOLD";
   }
 
-  const rounds: RoundStatusDto[] = ([1, 2, 3] as RoundNo[]).map((n) => ({
-    round: n,
-    name: ROUND_NAMES[n]!,
-    kind: ROUND_KIND[n],
-    status: statuses[n],
-    started: started[n],
-    isCurrent: n === current,
-    scheduledStart: (n === 2 ? f.r2?.scheduledStart : n === 3 ? f.r3?.scheduledStart : null)?.toISOString() ?? null,
-    decidedAt: (n === 1 ? f.r1?.decidedAt : n === 2 ? f.r2?.decidedAt : f.r3?.decidedAt)?.toISOString() ?? null,
-    score: (n === 1 ? f.r1?.score : n === 2 ? f.r2?.score : f.r3?.score) ?? null,
+  const rounds: RoundStatusDto[] = f.pipeline.map((r, i) => ({
+    round: r.position,
+    name: r.name,
+    kind: ROUND_KIND_LABEL[r.kind],
+    roundKind: r.kind,
+    isFinal: i === n - 1,
+    status: statuses[i]!,
+    started: started[i]!,
+    isCurrent: i === currentIdx,
+    scheduledStart: f.rounds[i]?.scheduledStart?.toISOString() ?? null,
+    decidedAt: f.rounds[i]?.decidedAt?.toISOString() ?? null,
+    score: f.rounds[i]?.score ?? null,
   }));
 
   return {
-    currentRound: current,
-    currentStatus: statuses[current],
-    completed: statuses[3] === "SELECTED",
+    currentRound: currentIdx + 1,
+    currentStatus: statuses[currentIdx]!,
+    completed: statuses[n - 1] === "SELECTED",
     closed: CLOSED.has(f.stage),
     rounds,
   };
@@ -116,65 +119,75 @@ const appFactsInclude = {
   },
   technicalProject: { select: { status: true, hrDecision: true, hrDecisionAt: true, aiReport: true, evaluatedAt: true } },
   interviewRounds: {
-    where: { sequence: { in: [2, 3] } },
-    select: { sequence: true, status: true, hrDecision: true, hrDecidedAt: true, hrScore: true, scheduledStart: true },
+    where: { sequence: { gte: 2 } },
+    orderBy: { createdAt: "desc" },
+    select: { sequence: true, roomName: true, status: true, hrDecision: true, hrDecidedAt: true, hrScore: true, scheduledStart: true },
   },
 } satisfies Prisma.ApplicationSelect;
 
+type InterviewRow = {
+  sequence: number;
+  roomName: string;
+  status: string;
+  hrDecision: string | null;
+  hrDecidedAt: Date | null;
+  hrScore: number | null;
+  scheduledStart: Date | null;
+};
 type FactsRow = {
   stage: string;
   holdReason: string | null;
   assessmentInvites: { hrReviewStatus: string; hrReviewedAt: Date | null; attempt: { submittedAt: Date | null; autoScore: number | null } | null }[];
   technicalProject: { status: string; hrDecision: string; hrDecisionAt: Date | null; aiReport: unknown; evaluatedAt: Date | null } | null;
-  interviewRounds: { sequence: number; status: string; hrDecision: string | null; hrDecidedAt: Date | null; hrScore: number | null; scheduledStart: Date | null }[];
+  interviewRounds: InterviewRow[];
 };
 
-function factsOf(a: FactsRow): RoundFacts {
+function factsOf(a: FactsRow, pipeline: JobRoundDto[]): RoundFacts {
   const inv = a.assessmentInvites[0];
   const tp = a.technicalProject;
-  const r2Round = a.interviewRounds.find((r) => r.sequence === 2 && r.status !== "CANCELLED");
-  // A final round rejected before it took place is cancelled but still carries the decision.
-  const r3Round =
-    a.interviewRounds.find((r) => r.sequence === 3 && r.status !== "CANCELLED") ??
-    a.interviewRounds.find((r) => r.sequence === 3 && r.hrDecision === "REJECTED");
   const tpStarted = Boolean(tp && !["PENDING_GENERATION", "GENERATED"].includes(tp.status));
-  const tpScore = tp?.aiReport && typeof (tp.aiReport as { overallScore?: unknown }).overallScore === "number"
-    ? ((tp.aiReport as { overallScore: number }).overallScore)
-    : null;
-  return {
-    stage: a.stage,
-    holdReason: a.holdReason,
-    r1: inv
-      ? {
-          exists: true,
-          decision: inv.hrReviewStatus === "PENDING" ? null : inv.hrReviewStatus,
-          decidedAt: inv.hrReviewStatus === "PENDING" ? null : inv.hrReviewedAt,
-          score: inv.attempt?.autoScore ?? null,
-          submittedAt: inv.attempt?.submittedAt ?? null,
-        }
-      : null,
-    r2:
-      tpStarted || r2Round
-        ? {
-            exists: true,
-            projectStatus: tp?.status ?? null,
-            decision: tp && tp.hrDecision !== "PENDING" ? tp.hrDecision : null,
-            decidedAt: tp?.hrDecisionAt ?? tp?.evaluatedAt ?? null,
-            score: tpScore,
-            scheduledStart: r2Round?.scheduledStart ?? null,
-          }
-        : null,
-    r3: r3Round
-      ? {
-          exists: true,
-          status: r3Round.status,
-          decision: r3Round.hrDecision && r3Round.hrDecision !== "PENDING" ? r3Round.hrDecision : null,
-          decidedAt: r3Round.hrDecidedAt,
-          score: r3Round.hrScore,
-          scheduledStart: r3Round.scheduledStart,
-        }
-      : null,
-  };
+  const tpScore =
+    tp?.aiReport && typeof (tp.aiReport as { overallScore?: unknown }).overallScore === "number"
+      ? (tp.aiReport as { overallScore: number }).overallScore
+      : null;
+
+  const rounds = pipeline.map((r): RoundFact | null => {
+    if (r.kind === "AI_ASSESSMENT") {
+      if (!inv) return null;
+      const decided = inv.hrReviewStatus !== "PENDING";
+      return {
+        exists: true,
+        decision: decided ? inv.hrReviewStatus : null,
+        decidedAt: decided ? inv.hrReviewedAt : null,
+        score: inv.attempt?.autoScore ?? null,
+        scheduledStart: null,
+      };
+    }
+    if (r.kind === "AI_LIVE_TASK") {
+      const booking = a.interviewRounds.find((x) => isLegacyLiveTaskBooking(x) && x.status !== "CANCELLED");
+      if (!tpStarted && !booking) return null;
+      return {
+        exists: true,
+        projectStatus: tp?.status ?? null,
+        decision: tp && tp.hrDecision !== "PENDING" ? tp.hrDecision : null,
+        decidedAt: tp?.hrDecisionAt ?? tp?.evaluatedAt ?? null,
+        score: tpScore,
+        scheduledStart: booking?.scheduledStart ?? null,
+      };
+    }
+    const own = a.interviewRounds.filter((x) => x.sequence === r.position && !isLegacyLiveTaskBooking(x));
+    // A round rejected before it took place is cancelled but still carries the decision.
+    const row = own.find((x) => x.status !== "CANCELLED") ?? own.find((x) => x.hrDecision === "REJECTED");
+    if (!row) return null;
+    return {
+      exists: true,
+      decision: row.hrDecision && row.hrDecision !== "PENDING" ? row.hrDecision : null,
+      decidedAt: row.hrDecidedAt,
+      score: row.hrScore,
+      scheduledStart: row.scheduledStart,
+    };
+  });
+  return { stage: a.stage, holdReason: a.holdReason, pipeline, rounds };
 }
 
 /** Round statuses for many applications in one query (admin lists). */
@@ -182,9 +195,10 @@ export async function roundStatusesFor(applicationIds: string[]): Promise<Map<st
   if (applicationIds.length === 0) return new Map();
   const apps = await prisma.application.findMany({
     where: { id: { in: applicationIds } },
-    select: { id: true, stage: true, holdReason: true, ...appFactsInclude },
+    select: { id: true, jobId: true, pipeline: true, stage: true, holdReason: true, ...appFactsInclude },
   });
-  return new Map(apps.map((a) => [a.id, deriveRoundStatuses(factsOf(a as unknown as FactsRow))]));
+  const pipelines = await pipelinesFor(apps);
+  return new Map(apps.map((a) => [a.id, deriveRoundStatuses(factsOf(a as unknown as FactsRow, pipelines.get(a.id)!))]));
 }
 
 export async function roundStatusesOf(applicationId: string): Promise<RoundsOverviewDto> {
@@ -292,12 +306,12 @@ export async function decideFinalRound(params: {
     to: app.user.email,
     template: "round_rejected",
     tenant,
-    vars: { jobTitle: app.job.title, roundName: ROUND_NAMES[3] },
+    vars: { jobTitle: app.job.title, roundName: updatedRound.title || "Final Round" },
     path: `/${tenant.slug}/applications/${app.id}`,
     dedupKey: `r3-reject-${updatedRound.id}`,
   });
   await publishMilestone({ applicationId: app.id, type: "application_closed", email: false });
-  await internalEvent(app.id, "application_closed", { round: 3, by: params.actorEmail }, params.actorUserId);
+  await internalEvent(app.id, "application_closed", { round: updatedRound.sequence, by: params.actorEmail }, params.actorUserId);
   return { round: updatedRound, decision: "REJECTED" as const, emailResult, offer: null, offerError: null };
 }
 
@@ -317,14 +331,25 @@ async function cancelUpcomingRounds(applicationId: string, fromSequence: number)
   }
 }
 
+/** The interview row of a pipeline position (ignores legacy live-task bookings). */
+async function interviewRowAt(applicationId: string, position: number) {
+  const rows = await prisma.interviewRound.findMany({ where: { applicationId, sequence: position }, orderBy: { createdAt: "desc" } });
+  const own = rows.filter((r) => !isLegacyLiveTaskBooking(r));
+  return own.find((r) => r.status !== "CANCELLED") ?? own[0] ?? null;
+}
+
+const notHeld = (r: { status: string; scheduledStart: Date | null } | null, now: Date) =>
+  !r || r.status === "AWAITING_BOOKING" || !r.scheduledStart || (r.status !== "COMPLETED" && r.scheduledStart > now);
+
 /**
- * HR sets one round's status. Selecting moves the candidate on to the next round (with its email);
- * rejecting closes the application; on hold pauses it. Every change except back-to-pending emails the candidate.
+ * HR sets one round's status. Selecting moves the candidate on to the next round of their pipeline
+ * (with its email); selecting in the last round is the hire decision. Rejecting closes the application;
+ * on hold pauses it. Every change except back-to-pending emails the candidate.
  */
 export async function setRoundStatus(params: {
   tenant: Tenant;
   applicationId: string;
-  round: RoundNo;
+  round: number;
   status: RoundOutcomeKey;
   actorEmail: string;
   actorUserId: string | null;
@@ -339,13 +364,18 @@ export async function setRoundStatus(params: {
   if (!app) throw new HttpError(404, "not_found", "Application not found");
   if (app.stage === "WITHDRAWN") throw new HttpError(409, "application_withdrawn", "The candidate withdrew this application.");
 
+  const pipeline = await pipelineForApplication(app.id);
+  const def = pipeline[round - 1];
+  if (!def) throw new HttpError(400, "invalid_round", `This candidate's process has ${pipeline.length} rounds.`);
+  const isFinal = round === pipeline.length;
+
   const before = await roundStatusesOf(app.id);
   const current = before.rounds[round - 1]!;
   if (current.status === status) return { changed: false, emailed: null, rounds: before };
 
-  const name = ROUND_NAMES[round]!;
+  const name = def.name;
   if (round > 1 && status !== "PENDING" && before.rounds[round - 2]!.status !== "SELECTED") {
-    throw new HttpError(409, "previous_round_not_selected", `Select the candidate in the ${ROUND_NAMES[round - 1]} first.`);
+    throw new HttpError(409, "previous_round_not_selected", `Select the candidate in the ${pipeline[round - 2]!.name} first.`);
   }
   const laterStarted = before.rounds.slice(round).some((r) => r.started);
   if (laterStarted && (status === "PENDING" || status === "ON_HOLD")) {
@@ -358,7 +388,7 @@ export async function setRoundStatus(params: {
   if (!current.started && status !== "PENDING") {
     throw new HttpError(409, "round_not_started", `The ${name} hasn't started for this candidate yet.`);
   }
-  if (round === 3 && status === "PENDING" && app.offer && !["DRAFT", "WITHDRAWN"].includes(app.offer.status)) {
+  if (isFinal && status === "PENDING" && app.offer && !["DRAFT", "WITHDRAWN"].includes(app.offer.status)) {
     throw new HttpError(409, "offer_exists", "An offer has already been sent. Withdraw it before reopening the final round.");
   }
 
@@ -386,8 +416,26 @@ export async function setRoundStatus(params: {
   let emailed: string | null = null;
   let warning: string | undefined;
   let offerError: string | null | undefined;
+  let finalHandledClose = false;
 
-  if (round === 1) {
+  /** Selected in a round that isn't the last: start the next round (its invite is the selection email). */
+  const moveOn = async () => {
+    await prisma.application.update({ where: { id: app.id }, data: { holdReason: null, closedAt: null } });
+    const next = await advanceToNextRound({
+      applicationId: app.id,
+      tenant,
+      fromPosition: round,
+      panel: undefined,
+    });
+    emailed = next?.emailed ?? null;
+    warning = next?.warning;
+    if (!emailed) {
+      const nextName = pipeline[round]?.name ?? "next round";
+      emailed = await email("round_selected", { nextStep: `The hiring team will send you the details of the ${nextName} shortly.` });
+    }
+  };
+
+  if (def.kind === "AI_ASSESSMENT") {
     await prisma.assessmentInvite.updateMany({
       where: { applicationId: app.id, roundNumber: 1 },
       data: {
@@ -397,21 +445,8 @@ export async function setRoundStatus(params: {
         ...(note ? { hrComments: note } : {}),
       },
     });
-    if (status === "SELECTED") {
-      await prisma.application.update({ where: { id: app.id }, data: { holdReason: null, closedAt: null } });
-      // Moves on to Round 2: the live-task invite ("you passed Round 1, book your slot") is the selection email.
-      try {
-        const r = await inviteRound2LiveTask(app.id);
-        emailed = r.invited ? "round2_invited" : null;
-      } catch (err) {
-        logger.warn({ err, applicationId: app.id }, "Round 2 invite after manual Round 1 selection failed");
-        warning = "Round 2 task could not be prepared automatically; the candidate was told details will follow.";
-      }
-      if (!emailed) {
-        emailed = await email("round_selected", { nextStep: "The hiring team will send you the details of the Second Round shortly." });
-      }
-    }
-  } else if (round === 2) {
+    if (status === "SELECTED") await moveOn();
+  } else if (def.kind === "AI_LIVE_TASK") {
     if (app.technicalProject) {
       const project = app.technicalProject;
       await prisma.technicalProjectAssessment.update({
@@ -433,36 +468,26 @@ export async function setRoundStatus(params: {
     }
     if (status === "SELECTED") {
       await prisma.interviewRound.updateMany({
-        where: { applicationId: app.id, sequence: 2, status: { in: ["SCHEDULED", "AWAITING_BOOKING"] } },
+        where: { applicationId: app.id, sequence: 2, status: { in: ["SCHEDULED", "AWAITING_BOOKING"] }, roomName: { startsWith: "bh-r2-" } },
         data: { status: "COMPLETED" },
       });
-      const finalRound = await openFinalRound(app.id, tenant);
-      await prisma.application.update({ where: { id: app.id }, data: { stage: "INTERVIEW", holdReason: null, closedAt: null } });
-      emailed = await email(
-        "round_selected",
-        {
-          nextStep: `Next is the Final Round: a live video interview with the hiring team. Please book a time in your candidate portal by ${formatInTimeZone(finalRound.bookByAt ?? now, tenant.timezone)}.`,
-        },
-        { path: `${path}/interviews`, buttonLabel: "Book your final round slot" },
-      );
+      await moveOn();
     }
-  } else {
+  } else if (isFinal) {
     const finalRound = await finalRoundOf(app.id);
-    const notHeldYet =
-      !finalRound ||
-      finalRound.status === "AWAITING_BOOKING" ||
-      !finalRound.scheduledStart ||
-      (finalRound.status !== "COMPLETED" && finalRound.scheduledStart > now);
-    if (status === "REJECTED" && notHeldYet) {
+    if (status === "REJECTED" && notHeld(finalRound, now)) {
       // Rejected before the interview took place: record it, free the recruiter's slot, close and email.
-      await prisma.interviewRound.updateMany({
-        where: { applicationId: app.id, sequence: 3, status: { not: "CANCELLED" } },
-        data: { hrDecision: "REJECTED", hrDecidedBy: actorEmail, hrDecidedAt: now, ...(note ? { hrFeedback: note } : {}) },
-      });
+      if (finalRound) {
+        await prisma.interviewRound.update({
+          where: { id: finalRound.id },
+          data: { hrDecision: "REJECTED", hrDecidedBy: actorEmail, hrDecidedAt: now, ...(note ? { hrFeedback: note } : {}) },
+        });
+      }
       await close();
-      await cancelUpcomingRounds(app.id, 3);
+      await cancelUpcomingRounds(app.id, round);
       emailed = await email("round_rejected");
       await publishMilestone({ applicationId: app.id, type: "application_closed", email: false });
+      finalHandledClose = true;
     } else if (status === "SELECTED" || status === "REJECTED") {
       const result = await decideFinalRound({
         tenant,
@@ -474,25 +499,45 @@ export async function setRoundStatus(params: {
       });
       emailed = result.decision === "SELECTED" ? "final_round_selected" : "round_rejected";
       offerError = result.offerError;
-    } else {
-      await prisma.interviewRound.updateMany({
-        where: { applicationId: app.id, sequence: 3, status: { not: "CANCELLED" } },
+      finalHandledClose = true;
+    } else if (finalRound) {
+      await prisma.interviewRound.update({
+        where: { id: finalRound.id },
         data: { hrDecision: status, hrDecidedBy: actorEmail, hrDecidedAt: now, ...(note ? { hrFeedback: note } : {}) },
       });
     }
+  } else {
+    // A live interview before the last round.
+    const row = await interviewRowAt(app.id, round);
+    if (status === "SELECTED" && notHeld(row, now)) {
+      throw new HttpError(409, "round_not_held", `You can select the candidate once the ${name} has taken place.`);
+    }
+    if (row) {
+      await prisma.interviewRound.update({
+        where: { id: row.id },
+        data: {
+          hrDecision: status === "SELECTED" ? "SELECTED" : status,
+          hrDecidedBy: actorEmail,
+          hrDecidedAt: now,
+          ...(status === "SELECTED" ? { status: "COMPLETED" } : {}),
+          ...(note ? { hrFeedback: note } : {}),
+        },
+      });
+    }
+    if (status === "SELECTED") await moveOn();
   }
 
   // Shared consequences of on hold / rejected / back to pending.
   if (status === "ON_HOLD") {
     await hold(`${name} on hold`);
     emailed = await email("round_on_hold");
-  } else if (status === "REJECTED" && !(round === 3)) {
+  } else if (status === "REJECTED" && !finalHandledClose) {
     await close();
     await cancelUpcomingRounds(app.id, round);
     emailed = await email("round_rejected");
     await publishMilestone({ applicationId: app.id, type: "application_closed", email: false });
   } else if (status === "PENDING" && ["ON_HOLD", "REJECTED", "NOT_SELECTED"].includes(app.stage)) {
-    const reopen = round === 1 ? "ASSESSMENT" : "INTERVIEW";
+    const reopen = def.kind === "LIVE_INTERVIEW" ? "INTERVIEW" : "ASSESSMENT";
     await prisma.application.update({ where: { id: app.id }, data: { stage: reopen, holdReason: null, closedAt: null } });
   }
 
@@ -501,7 +546,7 @@ export async function setRoundStatus(params: {
       applicationId: app.id,
       visibility: "INTERNAL",
       type: "round_status_updated",
-      data: { round, status, from: current.status, note, by: actorEmail, emailed },
+      data: { round, roundName: name, status, from: current.status, note, by: actorEmail, emailed },
     },
   });
   logger.info({ applicationId: app.id, round, from: current.status, to: status, emailed }, `${name} set to ${statusLabel[status]}`);

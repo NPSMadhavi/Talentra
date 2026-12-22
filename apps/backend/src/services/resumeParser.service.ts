@@ -480,6 +480,35 @@ function tryParseJsonWithRepair<T>(raw: string): T | null {
   }
 }
 
+const SKILL_HEADINGS = /^(?:technical\s+|key\s+|core\s+|professional\s+)?(?:skills?|skill\s*set|competenc(?:y|ies)|expertise|technical\s+proficienc(?:y|ies)|tools(?:\s*(?:&|and)\s*technologies)?)\s*:?\s*(.*)$/i;
+const EDUCATION_HEADINGS = /^(?:education(?:al)?(?:\s+(?:qualifications?|background|details))?|academic(?:s|\s+(?:qualifications?|background|details))?|qualifications?)\s*:?\s*(.*)$/i;
+const ANY_HEADING =
+  /^(?:experience|work\s+experience|professional\s+experience|employment(?:\s+history)?|projects?|certifications?|achievements?|awards?|summary|profile|objective|career\s+objective|languages?|interests|hobbies|declaration|personal\s+(?:details|information)|references|internships?|publications|training|extra[-\s]?curricular.*|education.*|academic.*|qualifications?|(?:technical\s+|key\s+|core\s+)?skills?.*)\s*:?$/i;
+const DEGREE_RE =
+  /\b(?:b\.?\s?tech|m\.?\s?tech|b\.?\s?e|m\.?\s?e|b\.?\s?sc|m\.?\s?sc|b\.?\s?com|m\.?\s?com|b\.?\s?a|m\.?\s?a|bca|mca|mba|ph\.?\s?d|diploma|bachelor|master|doctorate|12th|10th|hsc|ssc|intermediate)\b/i;
+
+/** The lines under a heading (up to the next heading), split into items by commas, bullets and pipes. */
+function sectionItems(lines: string[], heading: RegExp): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const m = heading.exec(lines[i]!);
+    if (!m || lines[i]!.length > 60) continue;
+    const body = [m[1] ?? ""];
+    for (let j = i + 1; j < lines.length && j < i + 40; j++) {
+      if (ANY_HEADING.test(lines[j]!) && lines[j]!.length <= 60) break;
+      body.push(lines[j]!);
+    }
+    for (const line of body) {
+      for (const part of line.split(/[,;|•·▪●◦\u2022]|\s{2,}/)) {
+        const item = part.replace(/^[-*–>\s]+/, "").replace(/^[A-Za-z ]{2,30}:\s*/, "").trim();
+        if (item.length >= 2) out.push(item);
+      }
+    }
+    break;
+  }
+  return out;
+}
+
 export function extractDeterministicFallback(text: string): StructuredResume {
   const lines = text.split("\n").map((l) => l.trim()).filter(Boolean);
   const emailMatch = text.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/);
@@ -488,13 +517,13 @@ export function extractDeterministicFallback(text: string): StructuredResume {
   const githubMatch = text.match(/https?:\/\/(?:www\.)?github\.com\/[a-zA-Z0-9_-]+/i);
   const expMatch = text.match(/(\d+(?:\.\d+)?)\+?\s*(?:years?|yrs?)\s+(?:of\s+)?(?:experience|exp)/i);
 
-  const knownTokens = [
-    "TypeScript", "JavaScript", "React", "Next.js", "Node.js", "Python", "Java", "Go",
-    "PostgreSQL", "MySQL", "MongoDB", "Redis", "Docker", "Kubernetes", "AWS", "Azure",
-    "Google Cloud", "GraphQL", "REST APIs", "Tailwind CSS", "Prisma", "Express",
-  ];
-  const lower = text.toLowerCase();
-  const foundSkills = normalizeSkillList(knownTokens.filter((t) => lower.includes(t.toLowerCase())));
+  // Skills come only from the CV's own skills section: no fixed list of technologies, which would
+  // invent skills for other professions (e.g. "React" out of "reactor" in a chemical engineer's CV).
+  const foundSkills = normalizeSkillList(sectionItems(lines, SKILL_HEADINGS).filter((item) => item.length <= 60).slice(0, 60));
+  const education = sectionItems(lines, EDUCATION_HEADINGS)
+    .filter((l) => DEGREE_RE.test(l))
+    .slice(0, 6)
+    .map((l) => ({ institution: "", degree: l.slice(0, 160) }));
 
   return {
     fullName: lines[0] && lines[0].length < 60 && !lines[0].includes("@") ? lines[0] : undefined,
@@ -509,7 +538,7 @@ export function extractDeterministicFallback(text: string): StructuredResume {
     secondarySkills: foundSkills.slice(8),
     toolsAndPlatforms: [],
     domainSkills: [],
-    education: [],
+    education,
     projects: [],
     certifications: [],
     languages: [],
@@ -644,7 +673,6 @@ ${text.slice(0, 18000)}`;
     ...primarySkills,
     ...secondarySkills,
     ...toolsAndPlatforms,
-    ...heuristic.skills,
   ]);
 
   return {

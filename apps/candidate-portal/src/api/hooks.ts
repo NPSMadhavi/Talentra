@@ -272,6 +272,14 @@ export const useOverview = (slug: string, id: string) =>
     queryKey: qk.overview(slug, id),
     queryFn: () => api<ApplicationOverview>(tp(slug, `/applications/${id}`)),
     enabled: Boolean(slug && id),
+    // Right after submitting, the automatic check runs for about a minute: follow it without a refresh.
+    refetchInterval: (q) => {
+      const d = q.state.data;
+      if (d?.screening === "CHECKING") return 3000;
+      // The live task is being generated: show its button as soon as it is ready.
+      if (d?.nextAction.type === "TAKE_LIVE_TASK" && !d.nextAction.ready) return 5000;
+      return false;
+    },
   });
 
 export const useDraft = (slug: string, id: string) =>

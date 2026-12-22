@@ -6,7 +6,8 @@ import path from "node:path";
 import { aiEnabled, env } from "../config/env.js";
 import { logger } from "../utils/logger.js";
 import { callAiJson, generateCandidateAssessmentQuestions } from "./ai.service.js";
-import { inviteRound2LiveTask } from "./round2Automation.service.js";
+import { advanceToNextRound } from "./round2Automation.service.js";
+import { snapshotPipeline } from "./pipeline.service.js";
 import { sendTrackedTemplate } from "./email.service.js";
 import { internalEvent, publishMilestone } from "./notification.service.js";
 import { evaluateScreeningAnswersWithAi, readJobScreeningPolicy, screeningAnswerType, type PerQuestionEvaluation } from "./screeningAi.service.js";
@@ -212,6 +213,9 @@ export async function ensureRound1InviteAndSendForApplication(applicationId: str
       user: { select: { id: true, email: true } },
     },
   });
+
+  // The candidate enters the rounds now: fix the job's rounds for this application.
+  await snapshotPipeline(app.id);
 
   let invite = await prisma.assessmentInvite.findFirst({
     where: { applicationId: app.id, roundNumber: 1 },
@@ -745,7 +749,8 @@ export async function onRound1SubmittedAuto(attemptId: string) {
     data: { hrReviewStatus: "APPROVED", hrReviewedBy: "automation", hrReviewedAt: new Date() },
   });
   await internalEvent(app.id, "round1_passed", { score: attempt.autoScore }, app.userId);
-  await inviteRound2LiveTask(app.id);
+  // On to the next round of the job's pipeline (live task, or a live interview).
+  await advanceToNextRound({ applicationId: app.id, tenant: app.tenant, fromPosition: 1 });
 }
 
 /**

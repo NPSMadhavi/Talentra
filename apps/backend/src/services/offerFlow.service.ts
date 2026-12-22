@@ -2,9 +2,11 @@ import { prisma, type Offer, type Prisma, type Tenant } from "@verity/db";
 import { buildExecutiveOfferPdfBytes, resolveOfferDate, titleCaseLocation } from "@verity/shared";
 import { HttpError, notFound } from "../utils/errors.js";
 import { computeCtcBreakdown, generateOfferLetterWithAi } from "./offerAi.service.js";
+import { finalPosition, isLegacyLiveTaskBooking, pipelineForApplication } from "./pipeline.service.js";
 
 /** Value stored on the final round's `hrDecision` when the candidate is selected for an offer. */
 export const FINAL_ROUND_SELECTED = "HIRED";
+/** Final round of the default pipeline; a job's own pipeline may end later (see finalRoundOf). */
 export const FINAL_ROUND_SEQUENCE = 3;
 export const OFFER_RESPONSE_DAYS = 7;
 
@@ -60,8 +62,13 @@ export function offerMeta(offer: Pick<Offer, "ctcBreakdown"> | null | undefined)
   return meta && parseYmd(meta.joiningDate) ? meta : null;
 }
 
+/** The application's last pipeline round (the final interview, where the hire decision is made). */
 export async function finalRoundOf(applicationId: string) {
-  return prisma.interviewRound.findFirst({ where: { applicationId, sequence: FINAL_ROUND_SEQUENCE } });
+  const sequence = finalPosition(await pipelineForApplication(applicationId));
+  const rounds = await prisma.interviewRound.findMany({ where: { applicationId, sequence }, orderBy: { createdAt: "desc" } });
+  const own = rounds.filter((r) => !isLegacyLiveTaskBooking(r));
+  // A final round rejected before it took place is cancelled but still carries the decision.
+  return own.find((r) => r.status !== "CANCELLED") ?? own.find((r) => r.hrDecision === "REJECTED") ?? own[0] ?? null;
 }
 
 export const candidateNameOf = (app: {

@@ -64,6 +64,8 @@ export interface SendOptions {
   body?: string;
   attachments?: { filename: string; content: string | Buffer; contentType: string; cid?: string }[];
   throwOnError?: boolean;
+  /** The interview round (pipeline position) whose link this email carries, to mark it sent. */
+  roundSequence?: number;
 }
 
 async function markCandidateLinkSent(
@@ -92,11 +94,12 @@ async function markCandidateLinkSent(
   }
 
   const sequence =
-    opts.template === "interview_invited"
+    opts.roundSequence ??
+    (opts.template === "interview_invited"
       ? 2
       : opts.template === "round2_passed" || opts.template === "round3_invited"
         ? 3
-        : null;
+        : null);
   if (sequence !== null) {
     await prisma.interviewRound.updateMany({
       where: { applicationId: opts.applicationId, sequence },

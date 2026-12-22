@@ -11,6 +11,8 @@ import { prisma, type Prisma, type Tenant } from "@verity/db";
 import { resumeSummarySchema } from "@verity/shared";
 import { sendTrackedTemplate } from "./email.service.js";
 import { emailRecruiters, internalEvent } from "./notification.service.js";
+import { pipelineForApplication, roundAt, snapshotPipeline } from "./pipeline.service.js";
+import type { JobRoundDto } from "@verity/shared";
 import { generateRound2TechnicalProject, type Round2AiReport } from "./round2Ai.service.js";
 import { logger } from "../utils/logger.js";
 import { formatInTimeZone } from "../utils/time.js";
@@ -81,6 +83,9 @@ export async function inviteRound2LiveTask(applicationId: string): Promise<{ inv
     include: { user: true, tenant: true, job: { include: { requirements: true } }, technicalProject: true },
   });
   if (!app) return { invited: false };
+  const pipeline = await snapshotPipeline(app.id);
+  const taskRound = pipeline.find((r) => r.kind === "AI_LIVE_TASK");
+  const prevRound = taskRound ? roundAt(pipeline, taskRound.position - 1) : null;
   const existing = app.technicalProject;
   if (existing && !["PENDING_GENERATION", "GENERATED", "HR_APPROVED"].includes(existing.status)) {
     return { invited: false, projectId: existing.id };
@@ -112,7 +117,7 @@ export async function inviteRound2LiveTask(applicationId: string): Promise<{ inv
   const lastSlotEnd = new Date(now.getTime() + ROUND2_START_WITHIN_DAYS * 86_400_000);
   // Rounds opened for booking before this change are no longer needed.
   await prisma.interviewRound.updateMany({
-    where: { applicationId: app.id, sequence: 2, status: "AWAITING_BOOKING" },
+    where: { applicationId: app.id, sequence: 2, status: "AWAITING_BOOKING", roomName: { startsWith: "bh-r2-" } },
     data: { status: "CANCELLED" },
   });
   const project = await prisma.technicalProjectAssessment.update({
@@ -144,12 +149,14 @@ export async function inviteRound2LiveTask(applicationId: string): Promise<{ inv
     tenant: app.tenant,
     vars: {
       jobTitle: app.job.title,
+      roundName: taskRound?.name ?? "Second Round",
+      prevRoundName: prevRound?.name ?? "First Round",
       projectTitle: spec.title,
       bookBy: formatInTimeZone(lastSlotEnd, tz),
       durationMinutes: spec.durationMinutes,
       taskKind: spec.domain === "CHEMICAL" ? "process-control simulation" : "live coding task",
     },
-    path: `/${app.tenant.slug}/applications/${app.id}/assessments/round-2?round=2`,
+    path: `/${app.tenant.slug}/applications/${app.id}/assessments/round-2?round=${taskRound?.position ?? 2}`,
     buttonLabel: "Start your live task",
     dedupKey: `r2-live-invite-${project.id}`,
   }).catch((err) => logger.warn({ err, applicationId: app.id }, "Round 2 invite email failed"));
@@ -167,7 +174,7 @@ export const ROUND2_START_WITHIN_DAYS = 3;
  * Creates (once) a round the candidate books from recruiter-offered slots (see slots.service).
  * When no recruiter has free times for that round, the hiring team is emailed to add some.
  */
-async function openBookableRound(
+export async function openBookableRound(
   applicationId: string,
   tenant: TenantLite,
   opts: { sequence: number; title: string; description: string; minutes: number; roomPrefix: string; panel?: { name: string; title: string } },
@@ -210,16 +217,88 @@ async function openBookableRound(
   return prisma.interviewRound.findUniqueOrThrow({ where: { id: round.id }, include: { slots: true, panelists: true } });
 }
 
-/** Round 2 passed: create the final round with open weekday slots. */
-export async function openFinalRound(applicationId: string, tenant: TenantLite, panel?: { name: string; title: string; staffUserId?: string | null }) {
+/** Opens a live-interview round of the pipeline for booking from recruiter slots. */
+export async function openInterviewRound(
+  applicationId: string,
+  tenant: TenantLite,
+  round: JobRoundDto,
+  panel?: { name: string; title: string; staffUserId?: string | null },
+) {
   return openBookableRound(applicationId, tenant, {
-    sequence: 3,
-    title: "Final Round: HR & Leadership Interview",
-    description: "A live video interview with the hiring team about your experience, the role and next steps.",
-    minutes: FINAL_ROUND_MINUTES,
-    roomPrefix: "bh-r3",
+    sequence: round.position,
+    title: round.name,
+    description: round.description || "A live video interview with the hiring team.",
+    minutes: round.durationMinutes,
+    roomPrefix: `bh-iv${round.position}`,
     panel: panel ? { name: panel.name, title: panel.title } : undefined,
   });
+}
+
+/** Opens the last round of the pipeline (the final interview). */
+export async function openFinalRound(applicationId: string, tenant: TenantLite, panel?: { name: string; title: string; staffUserId?: string | null }) {
+  const pipeline = await snapshotPipeline(applicationId);
+  return openInterviewRound(applicationId, tenant, pipeline[pipeline.length - 1]!, panel);
+}
+
+/**
+ * The candidate cleared the round at `fromPosition`: start the next round of their pipeline.
+ *   AI live task   → generate the task and email the link (round2_invited)
+ *   live interview → open it for booking and email "you cleared X, book the next round"
+ * Returns null when `fromPosition` is the last round (the hire decision is made there instead).
+ */
+export async function advanceToNextRound(params: {
+  applicationId: string;
+  tenant: TenantLite;
+  fromPosition: number;
+  panel?: { name: string; title: string; staffUserId?: string | null };
+  /** Override the email sent when the next round is an interview (the live-task result email does this). */
+  interviewEmail?: (next: JobRoundDto, bookBy: Date) => Promise<unknown>;
+}): Promise<{ next: JobRoundDto; emailed: string | null; interviewRoundId?: string; warning?: string } | null> {
+  const { applicationId, tenant, fromPosition } = params;
+  const pipeline = await snapshotPipeline(applicationId);
+  const from = roundAt(pipeline, fromPosition);
+  const next = roundAt(pipeline, fromPosition + 1);
+  if (!next) return null;
+
+  if (next.kind === "AI_LIVE_TASK") {
+    try {
+      const r = await inviteRound2LiveTask(applicationId);
+      return { next, emailed: r.invited ? "round2_invited" : null };
+    } catch (err) {
+      logger.warn({ err, applicationId }, "Live task invite failed");
+      return { next, emailed: null, warning: `The ${next.name} task could not be prepared automatically.` };
+    }
+  }
+
+  const round = await openInterviewRound(applicationId, tenant, next, params.panel);
+  const app = await prisma.application.update({
+    where: { id: applicationId },
+    data: { stage: "INTERVIEW", holdReason: null, closedAt: null },
+    include: { user: true, job: true },
+  });
+  const bookBy = round.bookByAt ?? new Date(Date.now() + BOOKING_WINDOW_DAYS * 86_400_000);
+  if (params.interviewEmail) {
+    await params.interviewEmail(next, bookBy);
+    return { next, emailed: "custom", interviewRoundId: round.id };
+  }
+  await sendTrackedTemplate({
+    tenantId: tenant.id,
+    applicationId,
+    to: app.user.email,
+    template: "round_selected",
+    tenant,
+    vars: {
+      jobTitle: app.job.title,
+      roundName: from?.name ?? `Round ${fromPosition}`,
+      nextStep: `Next is the ${next.name}: a live video interview with the hiring team. Please book a time in your candidate portal by ${formatInTimeZone(bookBy, tenant.timezone)}.`,
+    },
+    path: `/${tenant.slug}/applications/${applicationId}/interviews`,
+    buttonLabel: `Book your ${next.name} slot`,
+    roundSequence: next.position,
+    dedupKey: `round-advance-${applicationId}-${next.position}-${round.id}`,
+  }).catch((err) => logger.warn({ err, applicationId }, "Next round email failed"));
+  await internalEvent(applicationId, "round_opened", { position: next.position, name: next.name, roundId: round.id }, null);
+  return { next, emailed: "round_selected", interviewRoundId: round.id };
 }
 
 /** Minutes reserved for a Round 2 slot: the task itself plus time for the system check. */
@@ -239,9 +318,11 @@ export async function applyRound2Outcome(params: {
   const tests = `${report.testSummary.passed}/${report.testSummary.total} test cases passed`;
   // The booked Round 2 slot is used up once the task is submitted.
   await prisma.interviewRound.updateMany({
-    where: { applicationId, sequence: 2, status: { in: ["SCHEDULED", "AWAITING_BOOKING"] } },
+    where: { applicationId, sequence: 2, status: { in: ["SCHEDULED", "AWAITING_BOOKING"] }, roomName: { startsWith: "bh-r2-" } },
     data: { status: "COMPLETED" },
   });
+  const pipeline = await pipelineForApplication(applicationId);
+  const taskRound = pipeline.find((r) => r.kind === "AI_LIVE_TASK") ?? roundAt(pipeline, 2)!;
 
   if (disqualified) {
     // Proctoring already put the application on hold and emailed the candidate.
@@ -249,25 +330,36 @@ export async function applyRound2Outcome(params: {
   }
 
   if (report.passed) {
-    const finalRound = await openFinalRound(app.id, tenant);
-    await prisma.application.update({ where: { id: app.id }, data: { stage: "INTERVIEW", holdReason: null } });
-    await sendTrackedTemplate({
-      tenantId: tenant.id,
+    await prisma.application.update({ where: { id: app.id }, data: { holdReason: null } });
+    const advanced = await advanceToNextRound({
       applicationId: app.id,
-      to: app.user.email,
-      template: "round2_passed",
       tenant,
-      vars: {
-        jobTitle: app.job.title,
-        score: String(report.overallScore),
-        tests,
-        bookBy: formatInTimeZone(finalRound.bookByAt ?? new Date(Date.now() + FINAL_ROUND_BOOK_WITHIN_DAYS * 86_400_000), tenant.timezone),
-      },
-      path: `/${tenant.slug}/applications/${app.id}/interviews`,
-      buttonLabel: "Book your final round slot",
-      dedupKey: `r2-pass-${app.id}`,
-    }).catch((err) => logger.warn({ err, applicationId: app.id }, "Round 2 pass email failed"));
-    await internalEvent(app.id, "round2_passed", { score: report.overallScore, tests, finalRoundId: finalRound.id }, app.userId);
+      fromPosition: taskRound.position,
+      interviewEmail: (next, bookBy) =>
+        sendTrackedTemplate({
+          tenantId: tenant.id,
+          applicationId: app.id,
+          to: app.user.email,
+          template: "round2_passed",
+          tenant,
+          vars: {
+            jobTitle: app.job.title,
+            prevRoundName: taskRound.name,
+            roundName: next.name,
+            score: String(report.overallScore),
+            tests,
+            bookBy: formatInTimeZone(bookBy, tenant.timezone),
+          },
+          path: `/${tenant.slug}/applications/${app.id}/interviews`,
+          buttonLabel: `Book your ${next.name} slot`,
+          roundSequence: next.position,
+          dedupKey: `r2-pass-${app.id}`,
+        }).catch((err) => logger.warn({ err, applicationId: app.id }, "Round 2 pass email failed")),
+    });
+    const finalRound = advanced?.interviewRoundId
+      ? await prisma.interviewRound.findUnique({ where: { id: advanced.interviewRoundId } })
+      : null;
+    await internalEvent(app.id, "round2_passed", { score: report.overallScore, tests, nextRoundId: finalRound?.id ?? null }, app.userId);
     return { outcome: "PASSED" as const, finalRound };
   }
 
@@ -276,7 +368,7 @@ export async function applyRound2Outcome(params: {
     data: {
       stage: "REJECTED",
       closedAt: new Date(),
-      holdReason: `Round 2 live task: ${tests} (${report.overallScore}%), below the ${report.passPercentage}% pass mark.`,
+      holdReason: `${taskRound.name} live task: ${tests} (${report.overallScore}%), below the ${report.passPercentage}% pass mark.`,
     },
   });
   await sendTrackedTemplate({
@@ -285,10 +377,10 @@ export async function applyRound2Outcome(params: {
     to: app.user.email,
     template: "round2_rejected",
     tenant,
-    vars: { jobTitle: app.job.title, score: String(report.overallScore), tests, passMark: String(report.passPercentage) },
+    vars: { jobTitle: app.job.title, roundName: taskRound.name, score: String(report.overallScore), tests, passMark: String(report.passPercentage) },
     path: `/${tenant.slug}/applications/${app.id}`,
     dedupKey: `r2-reject-${app.id}`,
   }).catch((err) => logger.warn({ err, applicationId: app.id }, "Round 2 result email failed"));
-  await internalEvent(app.id, "application_closed", { round: 2, score: report.overallScore, tests }, app.userId);
+  await internalEvent(app.id, "application_closed", { round: taskRound.position, score: report.overallScore, tests }, app.userId);
   return { outcome: "REJECTED" as const, finalRound: null };
 }

@@ -45,13 +45,9 @@ export function AssessmentPage() {
   const f = useFormat();
   const qc = useQueryClient();
   const { appId: rawAppId = "", inviteId = "" } = useParams();
-  const isRound2 = useMemo(
-    () =>
-      inviteId.includes("round-2") ||
-      inviteId.includes("r2") ||
-      (typeof window !== "undefined" && window.location.search.includes("round=2")),
-    [inviteId],
-  );
+  // The live task has its own fixed route (/assessments/round-2). Real invite ids are random and must
+  // never be read for "r2"-like text, or a First Round link could open as an empty live task.
+  const isRound2 = inviteId === "round-2";
 
   const q = useAssessment(tenant.slug, inviteId, !isRound2);
   const appId = rawAppId || q.data?.applicationId || "";
@@ -61,6 +57,10 @@ export function AssessmentPage() {
   const candidateEmail = me.data?.email || "";
   const jobTitle = overview.data?.job.title || "";
   const appStage = overview.data?.stage;
+  /** This page's round as the job's hiring process names it (e.g. "First Round · AI assessment"). */
+  const pipelineRound = overview.data?.rounds?.rounds.find((r) =>
+    isRound2 ? r.roundKind === "AI_LIVE_TASK" : r.roundKind === "AI_ASSESSMENT",
+  );
 
   const start = useStartAttempt(tenant.slug, inviteId);
   const proctor = useProctoring(tenant.slug);
@@ -100,6 +100,15 @@ export function AssessmentPage() {
   const [assessmentMode, setAssessmentMode] = useState<"STANDARD" | "HIGHER_ASSURANCE">("HIGHER_ASSURANCE");
   const video = useRef<HTMLVideoElement>(null);
   const [online, setOnline] = useState(navigator.onLine);
+
+  /** Bumped every few seconds while the live task is still being generated, to load it as soon as it's ready. */
+  const [round2Poll, setRound2Poll] = useState(0);
+  const round2Preparing = isRound2 && !round2LinkExpired && (!round2Project || round2Project.status === "PENDING_GENERATION");
+  useEffect(() => {
+    if (!round2Preparing) return;
+    const id = window.setInterval(() => setRound2Poll((n) => n + 1), 5000);
+    return () => window.clearInterval(id);
+  }, [round2Preparing]);
 
   useEffect(() => {
     if (!appId) return;
@@ -154,7 +163,7 @@ export function AssessmentPage() {
         })
         .catch(() => undefined);
     }
-  }, [appId, isRound2, tenant.slug]);
+  }, [appId, isRound2, tenant.slug, round2Poll]);
 
   useEffect(() => {
     let active = true;
@@ -258,8 +267,8 @@ export function AssessmentPage() {
     applicationId: appId,
     roundNumber: isRound2 ? 2 : 1,
     title: isRound2 && round2Project
-      ? `Round 2: ${round2Project.taskSpec.title}`
-      : "Assessment",
+      ? `${pipelineRound?.name ?? "Live task"}: ${round2Project.taskSpec.title}`
+      : pipelineRound?.name ?? (isRound2 ? "Live task" : "Assessment"),
     description:
       isRound2 && round2Project
         ? round2Project.taskSpec.description
@@ -267,7 +276,7 @@ export function AssessmentPage() {
     durationMinutes:
       isRound2 && round2Project
         ? round2Project.durationMinutes
-        : 45,
+        : 0,
     proctored: true,
     topics:
       isRound2 && round2Project
@@ -275,11 +284,10 @@ export function AssessmentPage() {
         : [],
     questionCount:
       isRound2 && round2Project
-        ? round2Project.taskSpec.functionalRequirements?.length || 4
+        ? round2Project.taskSpec.functionalRequirements?.length || 0
         : 0,
-    dueAt:
-      (isRound2 && round2Project?.dueAt) ||
-      new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString(),
+    // Only a real closing time is shown; nothing is made up while the round isn't ready.
+    dueAt: (isRound2 && round2Project?.dueAt) || "",
     status:
       isRound2 && round2Project
         ? round2Project.status === "IN_PROGRESS"
@@ -618,14 +626,22 @@ export function AssessmentPage() {
           <h1 className="font-display text-2xl sm:text-[26px] font-bold tracking-tight text-[#0f1b3d]">{inv.title}</h1>
           <div className="flex flex-wrap items-center gap-2 text-[12.5px] text-[#5d6985]">
             <span className="inline-flex items-center rounded-full border border-[#e3e8ef] bg-white px-3.5 py-1 font-medium text-[#1d2a4a]">
-              {isRound2 ? "Round 2 · Live task" : "Round 1 · Assessment"}
+              {pipelineRound
+                ? `Round ${pipelineRound.round} · ${pipelineRound.kind}`
+                : isRound2
+                  ? "Live task"
+                  : "AI assessment"}
             </span>
-            <span className="inline-flex items-center rounded-full border border-[#e3e8ef] bg-white px-3.5 py-1 font-medium text-[#1d2a4a]">
-              {inv.questionCount} questions
-            </span>
-            <span className="inline-flex items-center rounded-full border border-[#e3e8ef] bg-white px-3.5 py-1 font-medium text-[#1d2a4a]">
-              {inv.durationMinutes} min
-            </span>
+            {inv.questionCount > 0 && (
+              <span className="inline-flex items-center rounded-full border border-[#e3e8ef] bg-white px-3.5 py-1 font-medium text-[#1d2a4a]">
+                {isRound2 ? `${inv.questionCount} requirements` : `${inv.questionCount} questions`}
+              </span>
+            )}
+            {inv.durationMinutes > 0 && (
+              <span className="inline-flex items-center rounded-full border border-[#e3e8ef] bg-white px-3.5 py-1 font-medium text-[#1d2a4a]">
+                {inv.durationMinutes} min
+              </span>
+            )}
             <span className="inline-flex items-center rounded-full border border-[#e3e8ef] bg-white px-3.5 py-1 font-medium text-[#1d2a4a]">
               {inv.proctored ? "Proctored: camera and screen are recorded" : "Standard"}
             </span>
@@ -754,7 +770,7 @@ export function AssessmentPage() {
                   {inv.proctored && isRound2 && !round2Unlocked && (
                     <Notice tone="warn">
                       {round2Project?.status === "PENDING_GENERATION" || !round2Project
-                        ? "Your live task is still being prepared. We will email you when it is ready; you can also refresh this page in a minute."
+                        ? "Your live task is being prepared for you. This page opens it automatically as soon as it is ready (usually within two minutes)."
                         : "This live task is not open."}
                     </Notice>
                   )}

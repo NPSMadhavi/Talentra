@@ -17,7 +17,8 @@ import {
   runChemicalChecks,
   type Round2TaskSpec,
 } from "../services/round2Ai.service.js";
-import { applyRound2Outcome, inviteRound2LiveTask, openFinalRound, ROUND2_EARLY_OPEN_MINUTES } from "../services/round2Automation.service.js";
+import { advanceToNextRound, applyRound2Outcome, ROUND2_EARLY_OPEN_MINUTES } from "../services/round2Automation.service.js";
+import { finalPosition, isLegacyLiveTaskBooking, pipelineForApplication } from "../services/pipeline.service.js";
 import { alertsForApplication, listAttemptAlerts, MAX_PROCTORING_ALERTS } from "../services/proctoringAlerts.service.js";
 import { ah, HttpError, notFound } from "../utils/errors.js";
 import { logger } from "../utils/logger.js";
@@ -497,7 +498,9 @@ export const submitRound1 = ah(async (req, res) => {
   if (passedRound1) {
     // Hand off to the Round 2 live task in the background: generation can take a while,
     // the candidate gets an email with the link as soon as it is ready.
-    void inviteRound2LiveTask(app.id).catch((err) => logger.warn({ err, applicationId: app.id }, "Round 2 live task invite failed"));
+    void advanceToNextRound({ applicationId: app.id, tenant, fromPosition: 1 }).catch((err) =>
+      logger.warn({ err, applicationId: app.id }, "Starting the next round after Round 1 failed"),
+    );
   }
 
   await internalEvent(app.id, "assessment_submitted", {
@@ -599,10 +602,10 @@ export const reviewRound1 = ah(async (req, res) => {
     return res.json({ ok: true, decision, round2Project: null });
   }
 
-  // APPROVED -> generate the Round 2 live task and email the candidate.
-  const result = await inviteRound2LiveTask(app.id);
+  // APPROVED -> start the next round of the job's pipeline and email the candidate.
+  const result = await advanceToNextRound({ applicationId: app.id, tenant, fromPosition: 1 });
   const round2Project = await prisma.technicalProjectAssessment.findUnique({ where: { applicationId: app.id } });
-  res.json({ ok: true, decision, round2Project, invited: result.invited });
+  res.json({ ok: true, decision, round2Project, invited: Boolean(result?.emailed), nextRound: result?.next ?? null });
 });
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -1036,29 +1039,36 @@ export const decideRound2 = ah(async (req, res) => {
     passMark: String(rep.passPercentage ?? 70),
   };
 
+  const pipeline = await pipelineForApplication(app.id);
+  const taskRound = pipeline.find((r) => r.kind === "AI_LIVE_TASK") ?? pipeline[1]!;
   if (decision === "APPROVED") {
-    round3Interview = await openFinalRound(app.id, tenant, {
-      name: req.user?.displayName || req.user?.email || "Hiring team",
-      title: req.staff?.role ?? "Interviewer",
-      staffUserId: req.user?.id ?? null,
-    });
-
-    await prisma.application.update({
-      where: { id: app.id },
-      data: { stage: "INTERVIEW" },
-    });
-
-    emailResult = await sendTrackedTemplate({
-      tenantId: tenant.id,
+    const advanced = await advanceToNextRound({
       applicationId: app.id,
-      to: app.user.email,
-      template: "round2_passed",
       tenant,
-      vars: { ...resultVars, bookBy: formatInTimeZone(round3Interview.bookByAt ?? new Date(Date.now() + 5 * 86_400_000), tenant.timezone) },
-      path: `/${tenant.slug}/applications/${app.id}/interviews`,
-      buttonLabel: "Book your final round slot",
-      dedupKey: `r2-pass-${app.id}`,
+      fromPosition: taskRound.position,
+      panel: {
+        name: req.user?.displayName || req.user?.email || "Hiring team",
+        title: req.staff?.role ?? "Interviewer",
+        staffUserId: req.user?.id ?? null,
+      },
+      interviewEmail: async (next, bookBy) => {
+        emailResult = await sendTrackedTemplate({
+          tenantId: tenant.id,
+          applicationId: app.id,
+          to: app.user.email,
+          template: "round2_passed",
+          tenant,
+          vars: { ...resultVars, prevRoundName: taskRound.name, roundName: next.name, bookBy: formatInTimeZone(bookBy, tenant.timezone) },
+          path: `/${tenant.slug}/applications/${app.id}/interviews`,
+          buttonLabel: `Book your ${next.name} slot`,
+          roundSequence: next.position,
+          dedupKey: `r2-pass-${app.id}`,
+        });
+      },
     });
+    round3Interview = advanced?.interviewRoundId
+      ? await prisma.interviewRound.findUnique({ where: { id: advanced.interviewRoundId }, include: { slots: true, panelists: true } })
+      : null;
 
     await prisma.technicalProjectAssessment.update({
       where: { id: updated.id },
@@ -1078,7 +1088,7 @@ export const decideRound2 = ah(async (req, res) => {
       to: app.user.email,
       template: "round2_rejected",
       tenant,
-      vars: resultVars,
+      vars: { ...resultVars, roundName: taskRound.name },
       path: `/${tenant.slug}/applications/${app.id}`,
       dedupKey: `r2-reject-${app.id}`,
     });
@@ -1128,10 +1138,17 @@ export const scheduleRound3 = ah(async (req, res) => {
   const dur = Number(durationMinutes) || 45;
   const end = scheduledEnd ? new Date(scheduledEnd) : new Date(start.getTime() + dur * 60_000);
 
-  let round = await prisma.interviewRound.findFirst({
-    where: { applicationId: app.id, sequence: 3 },
-    include: { panelists: true, slots: true },
-  });
+  const pipeline = await pipelineForApplication(app.id);
+  const finalSeq = finalPosition(pipeline);
+  const finalDef = pipeline[finalSeq - 1]!;
+  let round =
+    (
+      await prisma.interviewRound.findMany({
+        where: { applicationId: app.id, sequence: finalSeq },
+        include: { panelists: true, slots: true },
+        orderBy: { createdAt: "desc" },
+      })
+    ).find((r) => !isLegacyLiveTaskBooking(r)) ?? null;
 
   if (round) {
     round = await prisma.interviewRound.update({
@@ -1148,9 +1165,9 @@ export const scheduleRound3 = ah(async (req, res) => {
     round = await prisma.interviewRound.create({
       data: {
         applicationId: app.id,
-        sequence: 3,
-        title: "Round 3: Final HR & Leadership Interview",
-        description: "Final proctored HR interview covering leadership, role alignment, and offer readiness.",
+        sequence: finalSeq,
+        title: finalDef.name,
+        description: finalDef.description || "Final interview with the hiring team.",
         durationMinutes: dur,
         status: "SCHEDULED",
         scheduledStart: start,
@@ -1209,7 +1226,12 @@ export const recordRound3Attendance = ah(async (req, res) => {
   const { action = "JOIN", proctoringSummary } = req.body || {};
 
   const round = await prisma.interviewRound.findFirst({
-    where: { applicationId: appId, sequence: 3, application: { tenantId: tenant.id } },
+    where: {
+      applicationId: appId,
+      sequence: finalPosition(await pipelineForApplication(String(appId))),
+      status: { not: "CANCELLED" },
+      application: { tenantId: tenant.id },
+    },
   });
   if (!round) throw notFound("round3_interview");
 

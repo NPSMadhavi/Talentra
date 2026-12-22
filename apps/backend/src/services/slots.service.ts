@@ -2,20 +2,47 @@ import { prisma, type Prisma } from "@verity/db";
 import { HttpError } from "../utils/errors.js";
 import { addMs, minutes } from "../utils/time.js";
 import { safeZone, zonedTime } from "./round2Automation.service.js";
+import { DEFAULT_PIPELINE, isLegacyLiveTaskBooking } from "./pipeline.service.js";
 
 /**
- * Recruiter-offered slots for the booked rounds (2 = live task, 3 = final interview).
+ * Recruiter-offered slots for the live-interview rounds of the hiring pipeline (RecruiterSlot.sequence =
+ * the round's position).
  * Each RecruiterSlot row is one recruiter free for one candidate at one time, so a time offered by
  * N recruiters takes N candidates. Bookings are first come, first served, and a candidate can never
  * hold two rounds at overlapping times.
  */
-// Recruiter slots are only for the final round (a live interview). Rounds 1 and 2 are run by the AI.
-export const SLOT_ROUNDS = [3] as const;
-export type SlotRound = (typeof SLOT_ROUNDS)[number];
-// Only the final round is a live interview with a person; Rounds 1 and 2 are run by the AI.
-export const usesRecruiterSlots = (sequence: number): sequence is SlotRound => sequence === 3;
+/** Live-interview rounds are booked from recruiter slots; AI rounds (assessment, live task) are not. */
+export const usesRecruiterSlots = (round: { sequence: number; roomName?: string | null }): boolean =>
+  round.sequence >= 2 && !isLegacyLiveTaskBooking(round);
 
-export const ROUND_NAMES: Record<number, string> = { 1: "First Round", 2: "Second Round", 3: "Final Round" };
+/**
+ * The interview rounds recruiters can offer slots for: every live-interview position in this company's
+ * job pipelines (jobs without saved rounds use the default, whose final interview is round 3).
+ */
+export async function interviewRoundOptions(tenantId: string): Promise<{ round: number; name: string; durationMinutes: number }[]> {
+  const [rows, jobsWithout] = await Promise.all([
+    prisma.jobRound.findMany({
+      where: { kind: "LIVE_INTERVIEW", job: { tenantId } },
+      select: { position: true, name: true, durationMinutes: true },
+      orderBy: [{ position: "asc" }],
+    }),
+    prisma.job.count({ where: { tenantId, rounds: { none: {} } } }),
+  ]);
+  const all = [...rows];
+  if (jobsWithout > 0 || rows.length === 0) {
+    const def = DEFAULT_PIPELINE.find((r) => r.kind === "LIVE_INTERVIEW")!;
+    all.push({ position: def.position, name: def.name, durationMinutes: def.durationMinutes });
+  }
+  const byPos = new Map<number, { round: number; names: Set<string>; durationMinutes: number }>();
+  for (const r of all) {
+    const e = byPos.get(r.position) ?? { round: r.position, names: new Set<string>(), durationMinutes: r.durationMinutes };
+    e.names.add(r.name);
+    byPos.set(r.position, e);
+  }
+  return [...byPos.values()]
+    .sort((a, b) => a.round - b.round)
+    .map((e) => ({ round: e.round, name: [...e.names].slice(0, 2).join(" / ") + (e.names.size > 2 ? " …" : ""), durationMinutes: e.durationMinutes }));
+}
 
 /** A candidate can't book a time starting sooner than this. */
 export const BOOKING_LEAD_MS = minutes(60);

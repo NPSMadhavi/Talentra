@@ -162,6 +162,12 @@ export interface ApplicationOverview {
   badges: { assessment: number; interviews: number; offer: number; onboarding: number };
   /** Round-wise status for the candidate (scores omitted). */
   rounds: RoundsOverviewDto;
+  /**
+   * The automatic check that runs right after submitting:
+   * CHECKING while it runs (about a minute), REVIEW when the team will look at it themselves,
+   * DONE once the candidate was moved on (e.g. the First Round is open). null before submitting.
+   */
+  screening: "CHECKING" | "REVIEW" | "DONE" | null;
 }
 
 export interface AssessmentInviteDto {
@@ -382,13 +388,36 @@ export interface RiskScoreTelemetry {
   topContributingFactors: string[];
 }
 
-/** Round-wise status: First Round (AI assessment), Second Round (live task), Final Round (interview). */
+/** Round-wise status, one entry per round of the job's hiring pipeline. */
 export type RoundOutcomeKey = "PENDING" | "SELECTED" | "ON_HOLD" | "REJECTED";
 
-export interface RoundStatusDto {
-  round: 1 | 2 | 3;
+/** What a pipeline round is: run by the AI (assessment / live task) or a live interview with people. */
+export type JobRoundKindKey = "AI_ASSESSMENT" | "AI_LIVE_TASK" | "LIVE_INTERVIEW";
+
+export interface JobRoundDto {
+  position: number;
+  kind: JobRoundKindKey;
   name: string;
+  description: string | null;
+  durationMinutes: number;
+  passMark: number | null;
+}
+
+export interface JobPipelineDto {
+  jobId: string;
+  /** True when the job still uses the default three rounds (nothing saved yet). */
+  isDefault: boolean;
+  rounds: JobRoundDto[];
+}
+
+export interface RoundStatusDto {
+  /** Position in the pipeline, from 1. */
+  round: number;
+  name: string;
+  /** Human label of the round type ("AI assessment", "Live task", "Live interview"). */
   kind: string;
+  roundKind: JobRoundKindKey;
+  isFinal: boolean;
   status: RoundOutcomeKey;
   /** The candidate has reached this round (invited / booked / taken). */
   started: boolean;
@@ -400,7 +429,7 @@ export interface RoundStatusDto {
 }
 
 export interface RoundsOverviewDto {
-  currentRound: 1 | 2 | 3;
+  currentRound: number;
   currentStatus: RoundOutcomeKey;
   /** Selected in the final round. */
   completed: boolean;

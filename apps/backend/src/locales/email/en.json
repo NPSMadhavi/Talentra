@@ -66,19 +66,19 @@
     "body": "Thanks — your assessment for {{jobTitle}} has been submitted. The hiring team will review it."
   },
   "round2_invited": {
-    "subject": "You passed Round 1 — your Round 2 live task is ready ({{jobTitle}})",
-    "heading": "You passed Round 1. Your Round 2 live task is ready",
-    "body": "Congratulations! You passed Round 1 for {{jobTitle}}.\n\nRound 2 is a {{taskKind}} (“{{projectTitle}}”) written for this role. It takes {{durationMinutes}} minutes and is checked automatically against test cases. You don’t need to book a slot: start it from your candidate portal whenever you are ready, before {{bookBy}}. The timer starts when you begin.\n\nRound 2 is proctored like Round 1: keep your camera, microphone and screen sharing on, stay in full screen and do not switch tabs."
+    "subject": "You cleared the {{prevRoundName}} — your {{roundName}} live task is ready ({{jobTitle}})",
+    "heading": "You cleared the {{prevRoundName}}. Your {{roundName}} live task is ready",
+    "body": "Congratulations! You cleared the {{prevRoundName}} for {{jobTitle}}.\n\nThe {{roundName}} is a {{taskKind}} (“{{projectTitle}}”) written for this role. It takes {{durationMinutes}} minutes and is checked automatically against test cases. You don’t need to book a slot: start it from your candidate portal whenever you are ready, before {{bookBy}}. The timer starts when you begin.\n\nThe live task is proctored like the assessment: keep your camera, microphone and screen sharing on, stay in full screen and do not switch tabs."
   },
   "round2_passed": {
-    "subject": "Congratulations! You passed Round 2 — book your final round ({{jobTitle}})",
-    "heading": "Congratulations, you passed the Round 2 live task!",
-    "body": "Great work! Your Round 2 live task for {{jobTitle}} scored {{score}}% ({{tests}}).\n\nYou are through to the final round: an interview with the hiring team. Please book a time slot in your candidate portal by {{bookBy}}."
+    "subject": "Congratulations! You passed the {{prevRoundName}} — book your {{roundName}} ({{jobTitle}})",
+    "heading": "Congratulations, you passed the {{prevRoundName}} live task!",
+    "body": "Great work! Your live task for {{jobTitle}} scored {{score}}% ({{tests}}).\n\nYou are through to the {{roundName}}: a live interview with the hiring team. Please book a time slot in your candidate portal by {{bookBy}}."
   },
   "round2_rejected": {
-    "subject": "Your Round 2 result — {{jobTitle}}",
-    "heading": "Your Round 2 live task result",
-    "body": "Thank you for completing the Round 2 live task for {{jobTitle}}. Your submission scored {{score}}% ({{tests}}), below the {{passMark}}% needed to continue, so we will not be moving forward with your application at this time.\n\nWe appreciate the time you invested and wish you the best."
+    "subject": "Your {{roundName}} result — {{jobTitle}}",
+    "heading": "Your {{roundName}} live task result",
+    "body": "Thank you for completing the {{roundName}} live task for {{jobTitle}}. Your submission scored {{score}}% ({{tests}}), below the {{passMark}}% needed to continue, so we will not be moving forward with your application at this time.\n\nWe appreciate the time you invested and wish you the best."
   },
   "round3_invited": {
     "subject": "Round 3 HR Interview Invitation — {{jobTitle}}",

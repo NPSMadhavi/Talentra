@@ -67,6 +67,7 @@ import {
   type RoundOutcomeStatus,
   type RoundSourceApp,
 } from "./RoundStatusesCard";
+import { CandidateActionMenu, candidateActions, type CandidateAction } from "./CandidateActionMenu";
 import {
   sendEmailNotification,
   getSentEmails,
@@ -1518,8 +1519,14 @@ export function AdminDashboard() {
     message: string;
     actionType: "create" | "update" | "delete";
     confirmLabel: string;
-    onConfirm: () => void;
+    /** Ask for a reason before confirming (saved with the change). */
+    reason?: { required: boolean; label: string };
+    onConfirm: (reason?: string) => void;
   } | null>(null);
+  const [confirmReason, setConfirmReason] = useState("");
+  useEffect(() => {
+    if (confirmDialog?.open) setConfirmReason("");
+  }, [confirmDialog]);
 
   const [staff, setStaff] = useState<StaffItem[]>([]);
 
@@ -2168,9 +2175,10 @@ export function AdminDashboard() {
   // Filters
   const [searchQuery, setSearchQuery] = useState("");
   const [stageFilter, setStageFilter] = useState("ALL");
-  const [roundFilter, setRoundFilter] = useState<"ALL" | "1" | "2" | "3">("ALL");
+  const [roundFilter, setRoundFilter] = useState<string>("ALL");
   const [roundStatusFilter, setRoundStatusFilter] = useState<"ALL" | RoundOutcomeStatus>("ALL");
-  const [savingRoundStatus, setSavingRoundStatus] = useState<1 | 2 | 3 | null>(null);
+  const [savingRoundStatus, setSavingRoundStatus] = useState<number | null>(null);
+  const [actionBusyId, setActionBusyId] = useState<string | null>(null);
 
   const filteredApps = applications.filter((app) => {
     const matchesSearch =
@@ -2208,7 +2216,8 @@ export function AdminDashboard() {
     return true;
   });
 
-  const ROUND_NAME: Record<1 | 2 | 3, string> = { 1: "First Round", 2: "Second Round", 3: "Final Round" };
+  const roundNameOf = (app: ApplicationItem, round: number) =>
+    computeCandidateRoundStatuses(app as unknown as RoundSourceApp).rounds[round - 1]?.title ?? `Round ${round}`;
   const ROUND_STATUS_LABEL: Record<RoundOutcomeStatus, string> = {
     PENDING: "Pending",
     SELECTED: "Selected",
@@ -2216,8 +2225,9 @@ export function AdminDashboard() {
     REJECTED: "Rejected",
   };
 
-  const saveRoundStatus = async (app: ApplicationItem, round: 1 | 2 | 3, status: RoundOutcomeStatus) => {
+  const saveRoundStatus = async (app: ApplicationItem, round: number, status: RoundOutcomeStatus, note?: string) => {
     setSavingRoundStatus(round);
+    setActionBusyId(app.id);
     try {
       const res = await api<{
         changed: boolean;
@@ -2229,7 +2239,7 @@ export function AdminDashboard() {
         offerError?: string | null;
       }>(tp(tenantSlug, `/admin/applications/${encodeURIComponent(app.id)}/round-status`), {
         method: "PATCH",
-        json: { round, status },
+        json: { round, status, ...(note ? { note } : {}) },
       });
       const patchApp = (item: ApplicationItem): ApplicationItem => ({
         ...item,
@@ -2240,10 +2250,10 @@ export function AdminDashboard() {
       setApplications((prev) => prev.map((a) => (a.id === app.id ? patchApp(a) : a)));
       setActiveReviewApp((prev) => (prev && prev.id === app.id ? patchApp(prev) : prev));
       if (!res.changed) {
-        showFeedback(`${ROUND_NAME[round]} is already ${ROUND_STATUS_LABEL[status]}.`);
+        showFeedback(`${roundNameOf(app, round)} is already ${ROUND_STATUS_LABEL[status]}.`);
       } else {
         const mailNote = res.emailed ? " The candidate has been emailed." : "";
-        showFeedback(`${ROUND_NAME[round]} set to ${ROUND_STATUS_LABEL[status]}.${mailNote}`);
+        showFeedback(`${roundNameOf(app, round)} set to ${ROUND_STATUS_LABEL[status]}.${mailNote}`);
       }
       if (res.warning) showFeedback(res.warning, "error");
       if (res.offerError) showFeedback(`Offer letter could not be generated: ${res.offerError}`, "error");
@@ -2253,16 +2263,19 @@ export function AdminDashboard() {
       showFeedback(msg, "error");
     } finally {
       setSavingRoundStatus(null);
+      setActionBusyId(null);
     }
   };
 
-  const handleUpdateRoundStatus = (app: ApplicationItem, round: 1 | 2 | 3, status: RoundOutcomeStatus) => {
+  const handleUpdateRoundStatus = (app: ApplicationItem, round: number, status: RoundOutcomeStatus) => {
     const who = app.candidateName || app.email;
+    const ov = computeCandidateRoundStatuses(app as unknown as RoundSourceApp);
+    const isFinalRound = round === ov.rounds.length;
     const effect =
       status === "SELECTED"
-        ? round === 3
-          ? "The candidate is marked selected in the Final Round and moves on to the offer stage."
-          : `The candidate moves on to the ${ROUND_NAME[(round + 1) as 2 | 3]}.`
+        ? isFinalRound
+          ? `The candidate is marked selected in the ${roundNameOf(app, round)} and moves on to the offer stage.`
+          : `The candidate moves on to the ${roundNameOf(app, round + 1)}.`
         : status === "REJECTED"
           ? "The application will be closed and any upcoming rounds cancelled."
           : status === "ON_HOLD"
@@ -2270,11 +2283,66 @@ export function AdminDashboard() {
             : "The round goes back to pending review.";
     setConfirmDialog({
       open: true,
-      title: `Set ${ROUND_NAME[round]} to ${ROUND_STATUS_LABEL[status]}?`,
+      title: `Set ${roundNameOf(app, round)} to ${ROUND_STATUS_LABEL[status]}?`,
       message: `${who}: ${effect}${status === "PENDING" ? "" : " An email about this decision is sent to the candidate automatically."}`,
       actionType: status === "REJECTED" ? "delete" : "update",
       confirmLabel: `Yes, set ${ROUND_STATUS_LABEL[status]}`,
-      onConfirm: () => void saveRoundStatus(app, round, status),
+      reason: status === "REJECTED" || status === "ON_HOLD" ? { required: true, label: "Reason" } : undefined,
+      onConfirm: (reason) => void saveRoundStatus(app, round, status, reason),
+    });
+  };
+
+  /** Moves the application to a stage through the server (screening steps, hold, reject, joined). */
+  const applyStageAction = async (app: ApplicationItem, stage: string, note?: string) => {
+    setActionBusyId(app.id);
+    try {
+      const updated = await api<{ stage: string; holdReason?: string | null }>(
+        tp(tenantSlug, `/admin/applications/${encodeURIComponent(app.id)}/stage`),
+        { method: "POST", json: { stage, ...(note ? { note } : {}) } },
+      );
+      const patch = (item: ApplicationItem): ApplicationItem => ({
+        ...item,
+        stage: updated.stage ?? stage,
+        holdReason: updated.holdReason ?? undefined,
+      });
+      setApplications((prev) => prev.map((a) => (a.id === app.id ? patch(a) : a)));
+      setActiveReviewApp((prev) => (prev && prev.id === app.id ? patch(prev) : prev));
+      recordCandidateStatusEvent(app, updated.stage ?? stage);
+      showFeedback(`${app.candidateName || app.email}: done.`);
+      void reloadDatabaseData(true);
+    } catch (error) {
+      const msg = error instanceof ApiError && error.serverMessage ? error.serverMessage : adminErrorMessage(error, "Could not update the candidate.");
+      showFeedback(msg, "error");
+    } finally {
+      setActionBusyId(null);
+    }
+  };
+
+  const actionsFor = (app: ApplicationItem) =>
+    candidateActions(app.stage, computeCandidateRoundStatuses(app as unknown as RoundSourceApp), {
+      isAdmin: loggedInAdmin.role === "ADMIN",
+      who: app.candidateName || app.email,
+    });
+
+  /** Confirm (with a reason for hold / reject), then run the chosen action. */
+  const handleCandidateAction = (app: ApplicationItem, action: CandidateAction) => {
+    const effect = action.effect;
+    if (effect.type === "open") {
+      if (effect.target === "offers") switchTab("offers");
+      else setActiveReviewApp(app);
+      return;
+    }
+    setConfirmDialog({
+      open: true,
+      title: action.confirmTitle,
+      message: action.confirmMessage,
+      actionType: action.tone === "danger" ? "delete" : "update",
+      confirmLabel: action.label,
+      reason: action.needsReason ? { required: true, label: "Reason" } : undefined,
+      onConfirm: (reason) => {
+        if (effect.type === "stage") void applyStageAction(app, effect.stage, reason);
+        else void saveRoundStatus(app, effect.round, effect.status, reason);
+      },
     });
   };
 
@@ -4078,6 +4146,19 @@ export function AdminDashboard() {
                             );
                           })()}
 
+                          {/* Next step: the actions available for this candidate now */}
+                          <div className="rounded-2xl border border-line bg-white px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 shadow-xs">
+                            <div>
+                              <h3 className="text-sm font-bold text-ink">Next step</h3>
+                              <p className="text-[11px] text-ink-muted">Every change is confirmed first, logged, and emailed to the candidate where it affects them.</p>
+                            </div>
+                            <CandidateActionMenu
+                              result={actionsFor(activeReviewApp)}
+                              busy={actionBusyId === activeReviewApp.id}
+                              onPick={(action) => handleCandidateAction(activeReviewApp, action)}
+                            />
+                          </div>
+
                           {/* Candidate Round-wise Assessment Status */}
                           <CandidateRoundStatusesCard
                             overview={computeCandidateRoundStatuses(activeReviewApp as unknown as RoundSourceApp)}
@@ -4815,14 +4896,26 @@ export function AdminDashboard() {
 
                             <select
                               value={roundFilter}
-                              onChange={(e) => setRoundFilter(e.target.value as "ALL" | "1" | "2" | "3")}
+                              onChange={(e) => setRoundFilter(e.target.value)}
                               aria-label="Filter by current round"
                               className="h-9 rounded-xl border border-line bg-white px-3 text-xs font-medium text-ink shadow-xs focus:border-brand focus:outline-none"
                             >
                               <option value="ALL">All rounds</option>
-                              <option value="1">First Round (R1)</option>
-                              <option value="2">Second Round (R2)</option>
-                              <option value="3">Final Round (R3)</option>
+                              {Array.from(
+                                applications.reduce((m, a) => {
+                                  for (const r of computeCandidateRoundStatuses(a as unknown as RoundSourceApp).rounds) {
+                                    if (!m.has(r.round)) m.set(r.round, new Set<string>());
+                                    m.get(r.round)!.add(r.title);
+                                  }
+                                  return m;
+                                }, new Map<number, Set<string>>()),
+                              )
+                                .sort(([a], [b]) => a - b)
+                                .map(([n, names]) => (
+                                  <option key={n} value={String(n)}>
+                                    Round {n} · {[...names].slice(0, 2).join(" / ")}
+                                  </option>
+                                ))}
                             </select>
 
                             <select
@@ -4863,7 +4956,7 @@ export function AdminDashboard() {
                                     <th className="py-3.5 px-4">Job</th>
                                     <th className="py-3.5 px-4">AI Score</th>
                                     <th className="py-3.5 px-4">Stage</th>
-                                    <th className="py-3.5 px-4">Next Action</th>
+                                    <th className="py-3.5 px-4">Next step</th>
                                     <th className="py-3.5 px-4">Updated</th>
                                     <th className="py-3.5 pr-6 text-right">Actions</th>
                                   </tr>
@@ -4907,22 +5000,11 @@ export function AdminDashboard() {
                                       </td>
                                       <td className="py-3.5 px-4" onClick={(e) => e.stopPropagation()}>
                                         <div className="flex items-center gap-2">
-                                          <select
-                                            value={app.stage}
-                                            onChange={(e) => void handleStageAdvance(e.target.value, app)}
-                                            aria-label={`Change stage for ${app.candidateName || app.email}`}
-                                            className="rounded-lg border border-line bg-white px-2.5 py-1 text-xs font-medium text-ink shadow-xs focus:border-brand focus:outline-none cursor-pointer"
-                                          >
-                                            <option value="SUBMITTED">Submitted</option>
-                                            <option value="IN_REVIEW">In Review</option>
-                                            <option value="SHORTLISTED">Shortlisted</option>
-                                            <option value="ASSESSMENT">Assessment</option>
-                                            <option value="INTERVIEW">Interview</option>
-                                            <option value="OFFER">Offer</option>
-                                            <option value="HIRED">Hired</option>
-                                            <option value="ON_HOLD">On Hold</option>
-                                            <option value="REJECTED">Rejected</option>
-                                          </select>
+                                          <CandidateActionMenu
+                                            result={actionsFor(app)}
+                                            busy={actionBusyId === app.id}
+                                            onPick={(action) => handleCandidateAction(app, action)}
+                                          />
                                           {app.stage === "IN_REVIEW" && (
                                             <button
                                               type="button"
@@ -6249,6 +6331,23 @@ export function AdminDashboard() {
                       {confirmDialog.message}
                     </p>
                   </div>
+                  {confirmDialog.reason && (
+                    <div className="space-y-1.5">
+                      <label htmlFor="confirm-reason" className="text-[11px] font-semibold text-ink">
+                        {confirmDialog.reason.label}
+                        {confirmDialog.reason.required && <span className="text-rose-600"> *</span>}
+                      </label>
+                      <textarea
+                        id="confirm-reason"
+                        value={confirmReason}
+                        onChange={(e) => setConfirmReason(e.target.value)}
+                        rows={3}
+                        maxLength={500}
+                        placeholder="Saved on the candidate's record and shown to your team"
+                        className="w-full rounded-xl border border-line bg-white px-3 py-2 text-xs text-ink shadow-xs focus:border-brand focus:outline-none"
+                      />
+                    </div>
+                  )}
 
                   <div className="flex items-center justify-end gap-2.5 border-t border-line pt-3">
                     <Button variant="ghost" type="button" onClick={() => setConfirmDialog(null)}>
@@ -6256,12 +6355,14 @@ export function AdminDashboard() {
                     </Button>
                     <button
                       type="button"
+                      disabled={Boolean(confirmDialog.reason?.required) && confirmReason.trim().length < 3}
                       onClick={() => {
                         const act = confirmDialog.onConfirm;
+                        const reason = confirmReason.trim() || undefined;
                         setConfirmDialog(null);
-                        act();
+                        act(reason);
                       }}
-                      className={`rounded-xl px-4 py-2 text-xs font-bold transition-all shadow-sm cursor-pointer ${confirmDialog.actionType === "delete"
+                      className={`rounded-xl px-4 py-2 text-xs font-bold transition-all shadow-sm cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${confirmDialog.actionType === "delete"
                         ? "bg-rose-600 hover:bg-rose-700 text-white"
                         : "bg-brand hover:opacity-90 text-brand-fg"
                         }`}

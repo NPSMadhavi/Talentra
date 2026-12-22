@@ -17,7 +17,6 @@ import {
   dateToYmd,
   ensureOnboardingTasks,
   FINAL_ROUND_SELECTED,
-  FINAL_ROUND_SEQUENCE,
   finalRoundOf,
   formatYmd,
   generateOfferDraft,
@@ -29,6 +28,7 @@ import {
   ymdToDate,
 } from "../services/offerFlow.service.js";
 import { changeStage } from "../services/stage.service.js";
+import { finalPosition, isLegacyLiveTaskBooking, pipelinesFor } from "../services/pipeline.service.js";
 import { ah, conflict, HttpError, notFound } from "../utils/errors.js";
 import { tenantOf, userOf } from "../utils/request.js";
 
@@ -678,7 +678,7 @@ export const getOfferPipeline = ah(async (req, res) => {
   const now = new Date();
   const [apps, template, docConfigs] = await Promise.all([
     prisma.application.findMany({
-      where: { tenantId: tenant.id, interviewRounds: { some: { sequence: FINAL_ROUND_SEQUENCE } } },
+      where: { tenantId: tenant.id, interviewRounds: { some: { sequence: { gte: 2 } } } },
       include: {
         user: { select: { email: true, displayName: true } },
         candidate: { select: { firstName: true, lastName: true, phone: true, city: true } },
@@ -688,7 +688,7 @@ export const getOfferPipeline = ah(async (req, res) => {
         joiningDetails: true,
         negotiations: { orderBy: { createdAt: "asc" } },
         payroll: { select: { id: true, employeeId: true, status: true, joiningDate: true } },
-        interviewRounds: { where: { sequence: FINAL_ROUND_SEQUENCE } },
+        interviewRounds: { where: { sequence: { gte: 2 } }, orderBy: { createdAt: "desc" } },
       },
       orderBy: { updatedAt: "desc" },
     }),
@@ -696,9 +696,17 @@ export const getOfferPipeline = ah(async (req, res) => {
     ensureDocConfigs(tenant.id),
   ]);
   const today = todayIn(tenant.timezone);
+  const pipelines = await pipelinesFor(apps);
+  // Only candidates who reached the last round of their pipeline (the final interview).
+  const finalRoundOfApp = (app: (typeof apps)[number]) => {
+    const seq = finalPosition(pipelines.get(app.id)!);
+    const own = app.interviewRounds.filter((r) => r.sequence === seq && !isLegacyLiveTaskBooking(r));
+    return own.find((r) => r.status !== "CANCELLED") ?? own.find((r) => r.hrDecision === "REJECTED") ?? own[0] ?? null;
+  };
 
-  const items = apps.map((app) => {
-    const round = app.interviewRounds[0]!;
+  const items = apps.flatMap((app) => {
+    const round = finalRoundOfApp(app);
+    if (!round) return [];
     const offer = app.offer;
     const offerStatus = offer?.status === "SENT" && offer.respondBy < now ? "EXPIRED" : offer?.status;
     const held = round.status === "COMPLETED" || Boolean(round.scheduledStart && round.scheduledStart <= now);

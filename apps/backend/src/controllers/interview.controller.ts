@@ -8,6 +8,7 @@ import { sendTemplate } from "../services/email.service.js";
 import { interviewToken } from "../services/livekit.service.js";
 import { emailRecruiters, internalEvent, publishMilestone } from "../services/notification.service.js";
 import { bookRecruiterTime, candidateTimes, parseTimeId, usesRecruiterSlots } from "../services/slots.service.js";
+import { isLegacyLiveTaskBooking } from "../services/pipeline.service.js";
 import { ah, conflict, HttpError, notFound, parse } from "../utils/errors.js";
 import { buildIcs } from "../utils/ics.js";
 import { tenantOf, userOf } from "../utils/request.js";
@@ -43,8 +44,8 @@ async function ownedRound(req: Request, id: string, markOpened = true) {
 }
 
 /** Times on offer for a round the candidate can still book (recruiter-slot rounds only). */
-async function timesFor(round: { id: string; sequence: number; durationMinutes: number; applicationId: string; status: string }) {
-  if (!usesRecruiterSlots(round.sequence) || (round.status !== "AWAITING_BOOKING" && round.status !== "SCHEDULED")) return undefined;
+async function timesFor(round: { id: string; sequence: number; roomName: string; durationMinutes: number; applicationId: string; status: string }) {
+  if (!usesRecruiterSlots(round) || (round.status !== "AWAITING_BOOKING" && round.status !== "SCHEDULED")) return undefined;
   return candidateTimes(round);
 }
 
@@ -84,8 +85,8 @@ export const listInterviews = ah(async (req, res) => {
     where: {
       applicationId: req.params.appId,
       status: { not: "CANCELLED" },
-      // Round 2 is the AI live task (no booking); an old "book a time" round for it is hidden.
-      NOT: { sequence: 2, status: "AWAITING_BOOKING" },
+      // The AI live task needs no booking; an old "book a time" round for it is hidden.
+      NOT: { sequence: 2, status: "AWAITING_BOOKING", roomName: { startsWith: "bh-r2-" } },
       application: { userId: userOf(req).id, tenantId: tenantOf(req).id },
     },
     include: { panelists: true, slots: true },
@@ -110,7 +111,7 @@ export const bookSlot = ah(async (req, res) => {
     throw conflict("too_late_to_change");
   }
   let slot: { startsAt: Date; staffUserId?: string };
-  if (usesRecruiterSlots(round.sequence)) {
+  if (usesRecruiterSlots(round)) {
     // Recruiter-offered times: first come, first served; never two rounds at once for one candidate.
     const startsAt = parseTimeId(slotId);
     if (!startsAt) throw conflict("slot_unavailable");
@@ -140,8 +141,8 @@ export const bookSlot = ah(async (req, res) => {
 
   // Only the Round 1 slot is tied to an online assessment; later rounds are live interviews.
   if (round.sequence === 1) await ensureSlotAssessment(round, updated, slot.startsAt, slotEnd, tenant.id);
-  // Round 2 is the live task: it opens for the booked slot only.
-  if (round.sequence === 2) {
+  // A legacy live-task booking: the task opens for the booked slot only.
+  if (isLegacyLiveTaskBooking(round)) {
     await prisma.technicalProjectAssessment.updateMany({
       where: { applicationId: round.applicationId, status: "INVITED", submittedAt: null },
       data: { scheduledSlotStart: slot.startsAt, scheduledSlotEnd: slotEnd, dueAt: slotEnd },
@@ -181,7 +182,7 @@ export const bookSlot = ah(async (req, res) => {
       attachments: [{ filename: "interview.ics", content: icsFor(updated, tenant.name, tenant.slug), contentType: "text/calendar" }],
     },
     path:
-      round.sequence === 2
+      isLegacyLiveTaskBooking(round)
         ? `/${tenant.slug}/applications/${round.applicationId}/assessments/round-2?round=2`
         : `/${tenant.slug}/applications/${round.applicationId}/interviews/${round.id}`,
   });
