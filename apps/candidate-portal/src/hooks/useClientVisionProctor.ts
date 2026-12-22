@@ -254,8 +254,8 @@ export function useClientVisionProctor({
         const vh = video.videoHeight || 480;
         const nowWall = Date.now();
 
-        // Optional backend RF-DETR Object Detection boost every 700ms
-        if (yoloCtx && !yoloInFlight && nowWall - lastYoloCallMs >= 700) {
+        // Server RF-DETR only when the in-browser detector could not load (it is costly per candidate).
+        if (!objectDetector && yoloCtx && !yoloInFlight && nowWall - lastYoloCallMs >= 1500) {
           yoloInFlight = true;
           lastYoloCallMs = nowWall;
           try {

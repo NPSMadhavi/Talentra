@@ -39,6 +39,12 @@ export interface UseProctoringLabOptions {
   initialSessionId?: string | null;
   initialCalibrated?: boolean;
   manageStopOnUnmount?: boolean;
+  /**
+   * Stream camera frames to the server-side AI during the exam. Off by default: the in-browser
+   * engine (useClientVisionProctor) does face/gaze/phone/person detection, and server inference
+   * per candidate is expensive enough to stall the API.
+   */
+  streamFrames?: boolean;
   onViolation?: (
     eventType: string,
     description: string,
@@ -134,6 +140,7 @@ export function useProctoringLab({
   initialSessionId = null,
   initialCalibrated = false,
   manageStopOnUnmount = true,
+  streamFrames = false,
   onViolation,
 }: UseProctoringLabOptions) {
   const [sessionId, setSessionId] = useState<string | null>(initialSessionId);
@@ -474,6 +481,11 @@ export function useProctoringLab({
   const start = useCallback(
     async (stream: MediaStream | null) => {
       if (!stream) return;
+      if (!streamFrames) {
+        // Browser-only monitoring: no server session, frames or polling during the exam.
+        setTelemetry((t) => ({ ...t, online: true, active: true, lastError: null }));
+        return;
+      }
       const id = await ensureSession();
       if (!id) return;
 
@@ -633,7 +645,7 @@ export function useProctoringLab({
         }
       }, 1500);
     },
-    [calibrated, ensureSession],
+    [calibrated, ensureSession, streamFrames],
   );
 
   useEffect(() => () => {

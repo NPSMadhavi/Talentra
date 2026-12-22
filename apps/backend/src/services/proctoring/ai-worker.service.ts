@@ -157,6 +157,8 @@ interface ActiveSession {
   frameCount: number;
   lastFrameTimestamp: number;
   lastLiveFrameAt?: number;
+  /** When the session was created (used by the idle reaper). */
+  createdAtMs?: number;
   lastEvalTimestamp?: number;
   status: AiWorkerStatusLabel;
   consumerState: ConsumerState;
@@ -251,6 +253,57 @@ interface FrameQueueItem {
 }
 
 const activeAiSessions = new Map<string, ActiveSession>();
+
+/**
+ * Resource guards. Each AI session may fork a Node process that loads several ONNX models, so they
+ * must never accumulate: idle sessions are reaped, the number of worker processes is capped, and
+ * every worker is killed when the API process stops.
+ */
+const AI_SESSION_IDLE_MS = Number(process.env.PROCTOR_AI_IDLE_MS || 120_000);
+const MAX_AI_WORKER_PROCESSES = Math.max(0, Number(process.env.PROCTOR_MAX_AI_WORKERS || 2));
+
+function lastActivityOf(s: ActiveSession): number {
+  return s.lastLiveFrameAt ?? s.createdAtMs ?? 0;
+}
+
+function reapIdleAiSessions(): void {
+  const now = Date.now();
+  for (const [id, s] of activeAiSessions) {
+    if (now - lastActivityOf(s) > AI_SESSION_IDLE_MS) {
+      logger.info({ attemptId: id }, "Reaping idle AI proctoring session");
+      stopAiWorkerSession(id);
+    }
+  }
+}
+
+/** Make room for one more worker process by stopping the least recently active ones. */
+function enforceWorkerCap(): void {
+  const withChild = [...activeAiSessions.values()].filter((s) => s.childProcess && !s.childProcess.killed);
+  withChild.sort((a, b) => lastActivityOf(a) - lastActivityOf(b));
+  while (withChild.length >= MAX_AI_WORKER_PROCESSES && withChild.length > 0) {
+    const victim = withChild.shift()!;
+    logger.warn({ attemptId: victim.attemptId }, "AI worker cap reached; stopping least active session");
+    stopAiWorkerSession(victim.attemptId);
+  }
+}
+
+const reaperTimer = setInterval(reapIdleAiSessions, 30_000);
+reaperTimer.unref();
+
+function killAllAiWorkers(): void {
+  for (const s of activeAiSessions.values()) {
+    try {
+      if (s.timer) clearInterval(s.timer);
+      if (s.childProcess && !s.childProcess.killed) s.childProcess.kill("SIGTERM");
+    } catch {
+      // best effort
+    }
+  }
+}
+process.once("exit", killAllAiWorkers);
+// index.ts owns the shutdown sequence; this only makes sure no worker process is left behind.
+process.on("SIGTERM", killAllAiWorkers);
+process.on("SIGINT", killAllAiWorkers);
 const sessionFrameQueues = new Map<string, FrameQueueItem[]>();
 const isProcessingFrame = new Map<string, boolean>();
 const MAX_QUEUE_DEPTH = 5;
@@ -315,6 +368,7 @@ export async function startAiWorkerSession(
     livenessScore: 0.95,
     faceCount: 1,
     timer: null,
+    createdAtMs: Date.now(),
   };
 
   // TRUE PROCESS ISOLATION: Spawn dedicated OS child process when compiled worker script exists
@@ -330,6 +384,9 @@ export async function startAiWorkerSession(
     : null;
 
   if (effectiveProcessMode === "child_process" && scriptPath) {
+    enforceWorkerCap();
+  }
+  if (effectiveProcessMode === "child_process" && scriptPath && MAX_AI_WORKER_PROCESSES > 0) {
     const child = fork(scriptPath, [], {
       execArgv: scriptPath.endsWith(".ts") ? ["--import", "tsx"] : [],
       env: { ...process.env, ATTEMPT_ID: attemptId, TENANT_ID: tenantId },

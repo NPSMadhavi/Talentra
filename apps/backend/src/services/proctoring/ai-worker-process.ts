@@ -973,6 +973,12 @@ async function runFairScheduler() {
   }
 }
 
+// Never outlive the API process: when the parent exits or restarts, the IPC channel closes.
+process.on("disconnect", () => {
+  if (activeInterval) clearInterval(activeInterval);
+  process.exit(0);
+});
+
 // IPC Listener from parent Express API master process
 process.on("message", (msg: any) => {
   if (msg?.type === "INIT_SESSION") {
