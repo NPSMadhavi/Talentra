@@ -1,3 +1,21 @@
+/**
+ * Pure (framework-free) rules for the in-browser proctoring engine.
+ *
+ * Models (loaded by useClientVisionProctor):
+ *  - MediaPipe FaceLandmarker (478 landmarks incl. 10 iris points) → face count, head pose, iris gaze.
+ *  - MediaPipe ObjectDetector (EfficientDet-Lite2, COCO) → "cell phone" and "person" boxes.
+ *  - Optional backend RF-DETR detections fused in for phones.
+ *
+ * Core requirements this file encodes:
+ *  - Gaze: candidates naturally read across the whole screen. Only a gaze that leaves the
+ *    calibrated screen area (plus a tolerance margin) for a sustained period is a deviation.
+ *    Gaze direction = head angle + eye-in-head angle, so reading with small head/eye movements
+ *    stays inside the screen bounds.
+ *  - Head: only a large, sustained turn/tilt away from the calibrated neutral pose counts.
+ *  - Phone: quick (well under a second at the default tick) but only on consistent, phone-shaped
+ *    "cell phone" detections; nothing else is ever reported as a phone.
+ */
+
 export interface NormalizedBox {
   x: number;
   y: number;
@@ -7,34 +25,54 @@ export interface NormalizedBox {
   label?: string;
 }
 
+/**
+ * Calibrated gaze geometry, in "gaze degrees" (head angle + eye-in-head angle).
+ * The calibration dots sit at the screen centre and the four screen edges, so the
+ * measured values at those dots are the screen bounds.
+ */
 export interface GazeCalibrationProfile {
-  hOffset: number;
-  vOffset: number;
+  version: 2;
+  centerX: number;
+  centerY: number;
+  /** Gaze X at the screen's left / right edge dots and Y at the top / bottom edge dots. */
+  leftX: number;
+  rightX: number;
+  topY: number;
+  bottomY: number;
   neutralYaw: number;
   neutralPitch: number;
-  leftThresh: number;
-  rightThresh: number;
-  upThresh: number;
-  downThresh: number;
   calibratedAt?: string;
 }
 
+/** Uncalibrated fallback: the centre is learned from the first seconds of the exam. */
 export const DEFAULT_GAZE_CALIBRATION: GazeCalibrationProfile = {
-  hOffset: 0,
-  vOffset: 0,
+  version: 2,
+  centerX: 0,
+  centerY: 0,
+  leftX: -22,
+  rightX: 22,
+  topY: -15,
+  bottomY: 20,
   neutralYaw: 0,
   neutralPitch: 0,
-  leftThresh: 0.30,
-  rightThresh: 0.70,
-  upThresh: 0.24,
-  downThresh: 0.76,
 };
+
+export function isGazeCalibrationProfile(value: unknown): value is GazeCalibrationProfile {
+  const v = value as Partial<GazeCalibrationProfile> | null;
+  return Boolean(
+    v &&
+      v.version === 2 &&
+      [v.centerX, v.centerY, v.leftX, v.rightX, v.topY, v.bottomY].every((n) => typeof n === "number" && Number.isFinite(n)),
+  );
+}
 
 export interface ProctorViolationSignal {
   eventType: string;
   description: string;
   severity: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
 }
+
+export type GazeZone = "CENTER" | "LEFT" | "RIGHT" | "UP" | "DOWN";
 
 export interface ClientProctorState {
   absenceStartMs: number | null;
@@ -43,26 +81,26 @@ export interface ClientProctorState {
   multiPersonEpisodeActive: boolean;
   multiPersonClearSinceMs: number | null;
   lastMultiPersonAlertAt: number;
-  phoneEvidence: number;
+  /** Top phone score of the most recent ticks (newest last). */
+  phoneScores: number[];
   phoneEpisodeActive: boolean;
   phoneClearSinceMs: number | null;
   lastPhoneAlertAt: number;
   gazeDeviatedSinceMs: number | null;
+  gazeOnScreenSinceMs: number | null;
   lastGazeAlertAt: number;
   headDeviatedSinceMs: number | null;
+  headCenteredSinceMs: number | null;
   lastHeadAlertAt: number;
-  smoothYaw: number | null;
-  smoothPitch: number | null;
-  smoothH: number | null;
-  smoothV: number | null;
 }
 
 export interface ClientProctorTickInput {
   faces: NormalizedBox[];
   persons: NormalizedBox[];
   phoneHits: NormalizedBox[];
-  gazeZone?: "CENTER" | "LEFT" | "RIGHT" | "UP" | "DOWN" | "OFF_SCREEN";
-  headOrientation?: "CENTER" | "LEFT" | "RIGHT" | "UP" | "DOWN";
+  /** CENTER = looking at the screen; any other value = off-screen in that direction. */
+  gazeZone?: GazeZone | "OFF_SCREEN";
+  headOrientation?: GazeZone;
   headYawDeg?: number;
   headPitchDeg?: number;
   eyeClosed?: boolean;
@@ -77,35 +115,49 @@ export function createInitialClientProctorState(): ClientProctorState {
     multiPersonEpisodeActive: false,
     multiPersonClearSinceMs: null,
     lastMultiPersonAlertAt: -Infinity,
-    phoneEvidence: 0,
+    phoneScores: [],
     phoneEpisodeActive: false,
     phoneClearSinceMs: null,
     lastPhoneAlertAt: -Infinity,
     gazeDeviatedSinceMs: null,
+    gazeOnScreenSinceMs: null,
     lastGazeAlertAt: -Infinity,
     headDeviatedSinceMs: null,
+    headCenteredSinceMs: null,
     lastHeadAlertAt: -Infinity,
-    smoothYaw: null,
-    smoothPitch: null,
-    smoothH: null,
-    smoothV: null,
   };
 }
 
-const PHONE_LABEL_SET = new Set([
-  "cell phone",
-  "mobile phone",
-  "phone",
-  "smartphone",
-  "telephone",
-]);
+// ---------------------------------------------------------------------------------------------
+// Phones
+// ---------------------------------------------------------------------------------------------
+
+/** COCO only has "cell phone"; other detectors may say "mobile phone" / "smartphone". */
+const PHONE_LABEL_SET = new Set(["cell phone", "cellphone", "mobile phone", "phone", "smartphone", "mobile"]);
 
 export function isPhoneLabel(rawLabel: string): boolean {
-  const norm = String(rawLabel || "").trim().toLowerCase();
-  if (!norm) return false;
-  if (PHONE_LABEL_SET.has(norm)) return true;
-  return norm.includes("phone") && !norm.includes("headphone") && !norm.includes("earphone") && !norm.includes("microphone");
+  const norm = String(rawLabel || "").trim().toLowerCase().replace(/[_-]+/g, " ");
+  return PHONE_LABEL_SET.has(norm);
 }
+
+/** A box that could physically be a phone in a webcam frame (not a sliver, not the whole frame). */
+export function isPlausiblePhoneBox(b: NormalizedBox): boolean {
+  if (b.w <= 0 || b.h <= 0) return true; // detector gave no box: rely on the score alone
+  const area = b.w * b.h;
+  if (area < 0.0012 || area > 0.3) return false;
+  const aspect = Math.max(b.w, b.h) / Math.max(1e-6, Math.min(b.w, b.h));
+  return aspect <= 3.4;
+}
+
+export const PHONE_MIN_CONFIDENCE = 0.4;
+/** A single frame this confident is enough on its own. */
+export const PHONE_INSTANT_CONFIDENCE = 0.72;
+export const PHONE_ALERT_COOLDOWN_MS = 20_000;
+export const PHONE_CLEAR_RESET_MS = 5_000;
+
+// ---------------------------------------------------------------------------------------------
+// Boxes
+// ---------------------------------------------------------------------------------------------
 
 export function computeBoxIoU(a: NormalizedBox, b: NormalizedBox): number {
   const x1 = Math.max(a.x, b.x);
@@ -141,7 +193,7 @@ export function filterNonOverlappingBoxes(
 
 export function detectHeadTurnFromKeypoints(
   keypoints: Array<{ x: number; y: number }> | undefined,
-  asymThreshold = 0.40,
+  asymThreshold = 0.4,
 ): { turned: boolean; direction: "CENTER" | "LEFT" | "RIGHT" } {
   if (!keypoints || keypoints.length < 3) return { turned: false, direction: "CENTER" };
   const rightEye = keypoints[0];
@@ -156,6 +208,10 @@ export function detectHeadTurnFromKeypoints(
   return { turned: true, direction: asym > 0 ? "RIGHT" : "LEFT" };
 }
 
+// ---------------------------------------------------------------------------------------------
+// Face landmarks → head pose + gaze
+// ---------------------------------------------------------------------------------------------
+
 export interface LandmarkPoint {
   x: number;
   y: number;
@@ -166,25 +222,39 @@ function dist2(a: LandmarkPoint, b: LandmarkPoint): number {
   return Math.hypot(a.x - b.x, a.y - b.y);
 }
 
+/** Eye-in-head rotation per unit of iris offset (offset normalised by eye width). */
+const EYE_H_DEG_PER_UNIT = 140;
+const EYE_V_DEG_PER_UNIT = 100;
+/** Head yaw scale: nose/eye-corner asymmetry ratio → approximate degrees. */
+const YAW_DEG_PER_UNIT = 75;
+const PITCH_DEG_PER_UNIT = 115;
+
+export interface FaceGazeMetrics {
+  ear: number;
+  eyeClosed: boolean;
+  /** Raw head yaw/pitch in approximate degrees (positive yaw = nose towards image right, positive pitch = down). */
+  yaw: number;
+  pitch: number;
+  /** Iris position inside the eye, 0.5 = centred. */
+  hRatio: number;
+  vRatio: number;
+  /** Combined gaze direction (head + eyes) in approximate degrees. */
+  gazeX: number;
+  gazeY: number;
+  /** Classification against the given calibration (no smoothing / no timing). */
+  gazeZone: GazeZone;
+  headOrientation: GazeZone;
+  bbox: NormalizedBox;
+}
+
 /**
- * Computes Eye Aspect Ratio, 3D Head Pose (yaw/pitch), and calibrated Iris Gaze Zone
- * from MediaPipe FaceLandmarker's 478 normalized landmarks.
+ * Head pose, iris gaze and eye openness from MediaPipe FaceLandmarker's 478 normalised landmarks.
+ * Pass a calibration to also get an instantaneous on/off-screen classification.
  */
 export function extractGazeAndHeadFromLandmarks(
   landmarks: LandmarkPoint[],
   calibration: GazeCalibrationProfile = DEFAULT_GAZE_CALIBRATION,
-  headThresholdDeg = 28,
-): {
-  ear: number;
-  eyeClosed: boolean;
-  yaw: number;
-  pitch: number;
-  hRatio: number;
-  vRatio: number;
-  gazeZone: "CENTER" | "LEFT" | "RIGHT" | "UP" | "DOWN";
-  headOrientation: "CENTER" | "LEFT" | "RIGHT" | "UP" | "DOWN";
-  bbox: NormalizedBox;
-} | null {
+): FaceGazeMetrics | null {
   if (!landmarks || landmarks.length < 478) return null;
 
   const lOuter = landmarks[33]!;
@@ -203,27 +273,26 @@ export function extractGazeAndHeadFromLandmarks(
   const rH = dist2(rInner, rOuter);
   const rV = (dist2(landmarks[385]!, landmarks[380]!) + dist2(landmarks[387]!, landmarks[373]!)) / 2;
   const ear = ((lH > 0 ? lV / lH : 0.3) + (rH > 0 ? rV / rH : 0.3)) / 2;
-  const eyeClosed = ear < 0.16;
+  const eyeClosed = ear < 0.15;
 
-  // Head Yaw & Pitch (aligned signs with iris displacement)
+  // Head yaw: nose position between the outer eye corners.
   const distNoseLeft = Math.abs(nose.x - lOuter.x);
   const distNoseRight = Math.abs(rOuter.x - nose.x);
   const eyeSpan = distNoseLeft + distNoseRight;
   const yawRatio = eyeSpan > 0 ? (distNoseLeft - distNoseRight) / eyeSpan : 0;
-  const yaw = Math.max(-90, Math.min(90, yawRatio * 105.0)) - (calibration.neutralYaw ?? 0);
+  const yaw = Math.max(-80, Math.min(80, yawRatio * YAW_DEG_PER_UNIT));
 
+  // Head pitch: nose height between the eye line and the chin.
   const eyeYMid = (lOuter.y + rOuter.y) / 2;
   const distNoseEye = nose.y - eyeYMid;
   const distNoseChin = Math.max(1e-4, chin.y - nose.y);
   const totalVert = Math.max(1e-4, distNoseEye + distNoseChin);
-  const pitchBounded = distNoseEye / totalVert;
-  const pitch = Math.max(-55, Math.min(55, (pitchBounded - 0.37) * 115.0)) - (calibration.neutralPitch ?? 0);
+  const pitch = Math.max(-60, Math.min(60, (distNoseEye / totalVert - 0.37) * PITCH_DEG_PER_UNIT));
 
-  // Roll-compensated iris ratios
+  // Roll-compensated iris offsets, normalised by eye width.
   const rollRad = Math.atan2(rOuter.y - lOuter.y, rOuter.x - lOuter.x);
   const cosR = Math.cos(-rollRad);
   const sinR = Math.sin(-rollRad);
-
   const avgPt = (ids: number[]): LandmarkPoint => {
     let sx = 0;
     let sy = 0;
@@ -233,43 +302,21 @@ export function extractGazeAndHeadFromLandmarks(
     }
     return { x: sx / ids.length, y: sy / ids.length };
   };
+  const irisOffset = (iris: LandmarkPoint, a: LandmarkPoint, b: LandmarkPoint, width: number) => {
+    if (width <= 0) return { h: 0, v: 0 };
+    const mx = (a.x + b.x) / 2;
+    const my = (a.y + b.y) / 2;
+    const rx = (iris.x - mx) * cosR - (iris.y - my) * sinR;
+    const ry = (iris.x - mx) * sinR + (iris.y - my) * cosR;
+    return { h: rx / width, v: ry / width };
+  };
+  const lOff = irisOffset(avgPt([468, 469, 470, 471, 472]), lInner, lOuter, lH);
+  const rOff = irisOffset(avgPt([473, 474, 475, 476, 477]), rInner, rOuter, rH);
+  const eyeH = (lOff.h + rOff.h) / 2;
+  const eyeV = (lOff.v + rOff.v) / 2;
 
-  const lIris = avgPt([468, 469, 470, 471, 472]);
-  const rIris = avgPt([473, 474, 475, 476, 477]);
-
-  const lMidX = (lInner.x + lOuter.x) / 2;
-  const lMidY = (lInner.y + lOuter.y) / 2;
-  const lRotX = (lIris.x - lMidX) * cosR - (lIris.y - lMidY) * sinR;
-  const lRotY = (lIris.x - lMidX) * sinR + (lIris.y - lMidY) * cosR;
-  const hLeft = lH > 0 ? 0.5 + lRotX / lH : 0.5;
-  const vLeft = lH > 0 ? 0.5 + lRotY / (lH * 0.35) : 0.5;
-
-  const rMidX = (rInner.x + rOuter.x) / 2;
-  const rMidY = (rInner.y + rOuter.y) / 2;
-  const rRotX = (rIris.x - rMidX) * cosR - (rIris.y - rMidY) * sinR;
-  const rRotY = (rIris.x - rMidX) * sinR + (rIris.y - rMidY) * cosR;
-  const hRight = rH > 0 ? 0.5 + rRotX / rH : 0.5;
-  const vRight = rH > 0 ? 0.5 + rRotY / (rH * 0.35) : 0.5;
-
-  const irisH = (hLeft + hRight) / 2;
-  const irisV = (vLeft + vRight) / 2;
-
-  const hRatio = Math.max(0, Math.min(1, irisH + 0.14 * (yaw / 45) - (calibration.hOffset ?? 0)));
-  const vRatio = Math.max(0, Math.min(1, irisV + 0.14 * (pitch / 45) - (calibration.vOffset ?? 0)));
-
-  let headOrientation: "CENTER" | "LEFT" | "RIGHT" | "UP" | "DOWN" = "CENTER";
-  if (yaw > headThresholdDeg) headOrientation = "RIGHT";
-  else if (yaw < -headThresholdDeg) headOrientation = "LEFT";
-  else if (pitch > headThresholdDeg * 0.9) headOrientation = "DOWN";
-  else if (pitch < -headThresholdDeg * 0.9) headOrientation = "UP";
-
-  let gazeZone: "CENTER" | "LEFT" | "RIGHT" | "UP" | "DOWN" = "CENTER";
-  if (!eyeClosed) {
-    if (hRatio < calibration.leftThresh) gazeZone = "LEFT";
-    else if (hRatio > calibration.rightThresh) gazeZone = "RIGHT";
-    else if (vRatio < calibration.upThresh) gazeZone = "UP";
-    else if (vRatio > calibration.downThresh) gazeZone = "DOWN";
-  }
+  const gazeX = yaw + EYE_H_DEG_PER_UNIT * eyeH;
+  const gazeY = pitch + EYE_V_DEG_PER_UNIT * eyeV;
 
   const minX = Math.min(lCheek.x, rCheek.x, lOuter.x);
   const maxX = Math.max(lCheek.x, rCheek.x, rOuter.x);
@@ -281,10 +328,12 @@ export function extractGazeAndHeadFromLandmarks(
     eyeClosed,
     yaw: Number(yaw.toFixed(1)),
     pitch: Number(pitch.toFixed(1)),
-    hRatio: Number(hRatio.toFixed(3)),
-    vRatio: Number(vRatio.toFixed(3)),
-    gazeZone,
-    headOrientation,
+    hRatio: Number((0.5 + eyeH).toFixed(3)),
+    vRatio: Number((0.5 + eyeV).toFixed(3)),
+    gazeX: Number(gazeX.toFixed(1)),
+    gazeY: Number(gazeY.toFixed(1)),
+    gazeZone: eyeClosed ? "CENTER" : classifyGaze(gazeX, gazeY, calibration),
+    headOrientation: classifyHead(yaw, pitch, calibration),
     bbox: {
       x: minX,
       y: minY,
@@ -295,78 +344,229 @@ export function extractGazeAndHeadFromLandmarks(
   };
 }
 
+/** Tolerance outside the screen edge before a gaze counts as off-screen. */
+const GAZE_MARGIN_MIN_DEG = 7;
+const GAZE_MARGIN_FRACTION = 0.35;
+/** Looking at the lower part of the screen / keyboard edge is common: allow a wider band below. */
+const GAZE_DOWN_MARGIN_MIN_DEG = 10;
+const GAZE_DOWN_MARGIN_FRACTION = 0.5;
+
+/** Screen bounds (gaze degrees) including the tolerance margin. */
+export function gazeBounds(cal: GazeCalibrationProfile) {
+  const xLo = Math.min(cal.leftX, cal.rightX, cal.centerX);
+  const xHi = Math.max(cal.leftX, cal.rightX, cal.centerX);
+  const yLo = Math.min(cal.topY, cal.bottomY, cal.centerY);
+  const yHi = Math.max(cal.topY, cal.bottomY, cal.centerY);
+  const halfLeft = Math.max(6, cal.centerX - xLo);
+  const halfRight = Math.max(6, xHi - cal.centerX);
+  const halfUp = Math.max(5, cal.centerY - yLo);
+  const halfDown = Math.max(6, yHi - cal.centerY);
+  return {
+    minX: cal.centerX - halfLeft - Math.max(GAZE_MARGIN_MIN_DEG, halfLeft * GAZE_MARGIN_FRACTION),
+    maxX: cal.centerX + halfRight + Math.max(GAZE_MARGIN_MIN_DEG, halfRight * GAZE_MARGIN_FRACTION),
+    minY: cal.centerY - halfUp - Math.max(GAZE_MARGIN_MIN_DEG, halfUp * GAZE_MARGIN_FRACTION),
+    maxY: cal.centerY + halfDown + Math.max(GAZE_DOWN_MARGIN_MIN_DEG, halfDown * GAZE_DOWN_MARGIN_FRACTION),
+  };
+}
+
+/**
+ * On-screen → CENTER; otherwise the direction the gaze left the screen (from the candidate's
+ * point of view: positive X is the camera image's right, i.e. the candidate's left).
+ */
+export function classifyGaze(gazeX: number, gazeY: number, cal: GazeCalibrationProfile): GazeZone {
+  const b = gazeBounds(cal);
+  const overX = gazeX > b.maxX ? gazeX - b.maxX : gazeX < b.minX ? b.minX - gazeX : 0;
+  const overY = gazeY > b.maxY ? gazeY - b.maxY : gazeY < b.minY ? b.minY - gazeY : 0;
+  if (overX === 0 && overY === 0) return "CENTER";
+  if (overX >= overY) return gazeX > b.maxX ? "LEFT" : "RIGHT";
+  return gazeY > b.maxY ? "DOWN" : "UP";
+}
+
+/** Head turned/tilted well away from the calibrated neutral pose. */
+export const HEAD_YAW_LIMIT_DEG = 32;
+export const HEAD_PITCH_DOWN_LIMIT_DEG = 28;
+export const HEAD_PITCH_UP_LIMIT_DEG = 22;
+
+export function classifyHead(yaw: number, pitch: number, cal: GazeCalibrationProfile): GazeZone {
+  const y = yaw - (cal.neutralYaw ?? 0);
+  const p = pitch - (cal.neutralPitch ?? 0);
+  if (y > HEAD_YAW_LIMIT_DEG) return "LEFT";
+  if (y < -HEAD_YAW_LIMIT_DEG) return "RIGHT";
+  if (p > HEAD_PITCH_DOWN_LIMIT_DEG) return "DOWN";
+  if (p < -HEAD_PITCH_UP_LIMIT_DEG) return "UP";
+  return "CENTER";
+}
+
+/**
+ * Smooths per-frame face metrics and classifies them. Without a calibration profile it learns the
+ * candidate's neutral (screen-centre) pose from the first ~3 seconds of open-eyed frames.
+ */
+export class GazeTracker {
+  private cal: GazeCalibrationProfile;
+  private readonly calibrated: boolean;
+  private warmup: Array<{ gx: number; gy: number; yaw: number; pitch: number }> = [];
+  private sx: number | null = null;
+  private sy: number | null = null;
+  private syaw: number | null = null;
+  private spitch: number | null = null;
+
+  constructor(calibration: GazeCalibrationProfile | null, private readonly alpha = 0.35, private readonly warmupFrames = 8) {
+    this.calibrated = Boolean(calibration && isGazeCalibrationProfile(calibration));
+    this.cal = this.calibrated ? calibration! : { ...DEFAULT_GAZE_CALIBRATION };
+  }
+
+  get ready(): boolean {
+    return this.calibrated || this.warmup.length >= this.warmupFrames;
+  }
+
+  update(m: Pick<FaceGazeMetrics, "gazeX" | "gazeY" | "yaw" | "pitch" | "eyeClosed">): {
+    gazeZone: GazeZone;
+    headOrientation: GazeZone;
+    gazeX: number;
+    gazeY: number;
+    yaw: number;
+    pitch: number;
+  } {
+    const ema = (prev: number | null, v: number) => (prev === null ? v : prev + this.alpha * (v - prev));
+    // Head pose is valid with closed eyes; iris gaze is not (hold the last gaze value).
+    this.syaw = ema(this.syaw, m.yaw);
+    this.spitch = ema(this.spitch, m.pitch);
+    if (!m.eyeClosed) {
+      this.sx = ema(this.sx, m.gazeX);
+      this.sy = ema(this.sy, m.gazeY);
+    }
+
+    if (!this.calibrated && this.warmup.length < this.warmupFrames) {
+      if (!m.eyeClosed) this.warmup.push({ gx: m.gazeX, gy: m.gazeY, yaw: m.yaw, pitch: m.pitch });
+      if (this.warmup.length === this.warmupFrames) {
+        const med = (arr: number[]) => {
+          const s = [...arr].sort((a, b) => a - b);
+          return s[Math.floor(s.length / 2)]!;
+        };
+        const cx = med(this.warmup.map((w) => w.gx));
+        const cy = med(this.warmup.map((w) => w.gy));
+        const d = DEFAULT_GAZE_CALIBRATION;
+        this.cal = {
+          ...d,
+          centerX: cx,
+          centerY: cy,
+          leftX: cx + d.leftX,
+          rightX: cx + d.rightX,
+          topY: cy + d.topY,
+          bottomY: cy + d.bottomY,
+          neutralYaw: med(this.warmup.map((w) => w.yaw)),
+          neutralPitch: med(this.warmup.map((w) => w.pitch)),
+        };
+      }
+    }
+
+    const gx = this.sx ?? m.gazeX;
+    const gy = this.sy ?? m.gazeY;
+    const yaw = this.syaw ?? m.yaw;
+    const pitch = this.spitch ?? m.pitch;
+    if (!this.ready) return { gazeZone: "CENTER", headOrientation: "CENTER", gazeX: gx, gazeY: gy, yaw, pitch };
+    return {
+      gazeZone: classifyGaze(gx, gy, this.cal),
+      headOrientation: classifyHead(yaw, pitch, this.cal),
+      gazeX: Number(gx.toFixed(1)),
+      gazeY: Number(gy.toFixed(1)),
+      yaw: Number((yaw - this.cal.neutralYaw).toFixed(1)),
+      pitch: Number((pitch - this.cal.neutralPitch).toFixed(1)),
+    };
+  }
+}
+
 export interface LocalCalibrationSample {
   target: "CENTER" | "TOP" | "RIGHT" | "BOTTOM" | "LEFT";
-  hRatio: number;
-  vRatio: number;
+  gazeX: number;
+  gazeY: number;
   yaw: number;
   pitch: number;
 }
 
+/** Build the screen-bounds profile from the 5-dot look check (centre + four screen edges). */
 export function computeLocalCalibration(samples: LocalCalibrationSample[]): GazeCalibrationProfile {
-  const avg = (arr: number[]) => (arr.length ? arr.reduce((a, b) => a + b, 0) / arr.length : null);
+  const median = (arr: number[]) => {
+    const s = [...arr].sort((a, b) => a - b);
+    return s.length ? s[Math.floor(s.length / 2)]! : null;
+  };
   const byTarget = (t: LocalCalibrationSample["target"]) => {
     const g = samples.filter((s) => s.target === t);
     if (!g.length) return null;
     return {
-      h: avg(g.map((x) => x.hRatio)) ?? 0.5,
-      v: avg(g.map((x) => x.vRatio)) ?? 0.5,
-      yaw: avg(g.map((x) => x.yaw)) ?? 0,
-      pitch: avg(g.map((x) => x.pitch)) ?? 0,
+      x: median(g.map((v) => v.gazeX))!,
+      y: median(g.map((v) => v.gazeY))!,
+      yaw: median(g.map((v) => v.yaw))!,
+      pitch: median(g.map((v) => v.pitch))!,
     };
   };
 
   const center = byTarget("CENTER");
   if (!center) return { ...DEFAULT_GAZE_CALIBRATION, calibratedAt: new Date().toISOString() };
-
+  const d = DEFAULT_GAZE_CALIBRATION;
+  const clampSpan = (edge: number | undefined, c: number, fallback: number) => {
+    if (edge === undefined) return c + fallback;
+    const span = edge - c;
+    const sign = span === 0 ? Math.sign(fallback) : Math.sign(span);
+    // A sloppy look check must not shrink the screen to nothing or blow it up.
+    return c + sign * Math.min(45, Math.max(8, Math.abs(span)));
+  };
   const left = byTarget("LEFT");
   const right = byTarget("RIGHT");
   const top = byTarget("TOP");
   const bottom = byTarget("BOTTOM");
 
-  const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
-  const leftDelta = left ? Math.abs(center.h - left.h) : 0.14;
-  const rightDelta = right ? Math.abs(right.h - center.h) : 0.14;
-  const upDelta = top ? Math.abs(center.v - top.v) : 0.18;
-  const downDelta = bottom ? Math.abs(bottom.v - center.v) : 0.18;
-
   return {
-    hOffset: Number((center.h - 0.5).toFixed(3)),
-    vOffset: Number((center.v - 0.5).toFixed(3)),
+    version: 2,
+    centerX: Number(center.x.toFixed(1)),
+    centerY: Number(center.y.toFixed(1)),
+    leftX: Number(clampSpan(left?.x, center.x, d.leftX).toFixed(1)),
+    rightX: Number(clampSpan(right?.x, center.x, d.rightX).toFixed(1)),
+    topY: Number(clampSpan(top?.y, center.y, d.topY).toFixed(1)),
+    bottomY: Number(clampSpan(bottom?.y, center.y, d.bottomY).toFixed(1)),
     neutralYaw: Number(center.yaw.toFixed(1)),
     neutralPitch: Number(center.pitch.toFixed(1)),
-    leftThresh: Number(clamp(0.5 - Math.max(0.12, leftDelta * 1.10), 0.22, 0.36).toFixed(3)),
-    rightThresh: Number(clamp(0.5 + Math.max(0.12, rightDelta * 1.10), 0.64, 0.78).toFixed(3)),
-    upThresh: Number(clamp(0.5 - Math.max(0.14, upDelta * 1.10), 0.18, 0.34).toFixed(3)),
-    downThresh: Number(clamp(0.5 + Math.max(0.14, downDelta * 1.10), 0.66, 0.82).toFixed(3)),
     calibratedAt: new Date().toISOString(),
   };
 }
 
-export const MULTI_PERSON_MIN_SCORE = 5.0;
+// ---------------------------------------------------------------------------------------------
+// Per-tick evaluation
+// ---------------------------------------------------------------------------------------------
+
+export const MULTI_PERSON_MIN_SCORE = 4.0;
 export const MULTI_PERSON_ALERT_COOLDOWN_MS = 30_000;
 export const MULTI_PERSON_CLEAR_RESET_MS = 10_000;
-
-export const PHONE_MIN_SCORE = 1.4;
-export const PHONE_ALERT_COOLDOWN_MS = 25_000;
-export const PHONE_CLEAR_RESET_MS = 6_000;
 
 export const ABSENCE_DURATION_MS = 5_000;
 export const ABSENCE_REPEAT_MS = 10_000;
 
-export const GAZE_DURATION_MS = 2_000;
-export const GAZE_ALERT_COOLDOWN_MS = 8_000;
+/** Gaze must stay off the screen this long; brief glances never count. */
+export const GAZE_DURATION_MS = 3_000;
+export const GAZE_ALERT_COOLDOWN_MS = 10_000;
+/** Back on screen this long ends an off-screen episode (noise shorter than this is ignored). */
+export const GAZE_RETURN_RESET_MS = 700;
 
-export const HEAD_TURN_DURATION_MS = 2_000;
-export const HEAD_TURN_COOLDOWN_MS = 8_000;
+export const HEAD_TURN_DURATION_MS = 3_000;
+export const HEAD_TURN_COOLDOWN_MS = 10_000;
+export const HEAD_RETURN_RESET_MS = 700;
+
+const GAZE_WORDS: Record<GazeZone, string> = {
+  CENTER: "at the screen",
+  LEFT: "to the left of the screen",
+  RIGHT: "to the right of the screen",
+  UP: "above the screen",
+  DOWN: "below the screen",
+};
 
 /**
- * Unified pure frame-tick evaluator for the rewritten Client Vision AI Engine:
- * - Eye Gaze Deviation: 1s sustained outside calibrated screen bounds
- * - Head Movement: 1s sustained head turn/tilt
- * - Phone Detection: fast (~1.0s–1.8s) leaky confidence accumulator + 25s episode lockout
- * - Dual Person Detection: NMS-deduped faces/persons + 30s episode lockout (never 2 strikes in 10s)
- * - Face Absence: 5s sustained absence
+ * One frame of the client engine:
+ * - Gaze: off the calibrated screen area for >= 3s (short returns under 0.7s do not reset it).
+ * - Head: turned/tilted well past the neutral pose for >= 3s.
+ * - Phone: phone-shaped "cell phone" detections, confirmed by 2 of the last 3 frames (or one very
+ *   confident frame) + one alert per episode.
+ * - Multiple people: NMS-deduped faces/persons, one alert per episode.
+ * - Face absence: 5s sustained.
  */
 export function evaluateClientProctorTick(
   state: ClientProctorState,
@@ -383,19 +583,14 @@ export function evaluateClientProctorTick(
   const logs: Array<{ message: string; level: "info" | "warn" | "error" }> = [];
 
   const dedupedFaces = filterNonOverlappingBoxes(input.faces, 0.55, 0.012, 0.45);
-  const dedupedPersons = filterNonOverlappingBoxes(input.persons, 0.72, 0.05, 0.40);
+  const dedupedPersons = filterNonOverlappingBoxes(input.persons, 0.72, 0.05, 0.4);
 
   const faceCount = input.noFrameFallbackZero ? 0 : dedupedFaces.length;
   const personCount = input.noFrameFallbackZero ? 0 : dedupedPersons.length;
-  // Require strong evidence for >1 person (avoid counting 1 face + 1 background phantom person box)
   const effectivePeople =
-    faceCount > 1
-      ? faceCount
-      : personCount > 1
-        ? personCount
-        : Math.max(faceCount, personCount);
+    faceCount > 1 ? faceCount : personCount > 1 ? personCount : Math.max(faceCount, personCount);
 
-  // 1. Face Absence (5s sustained)
+  // 1. Face absence
   let noPersonAlert: string | null = null;
   if (effectivePeople === 0) {
     if (state.absenceStartMs === null) {
@@ -412,13 +607,11 @@ export function evaluateClientProctorTick(
       signals.push({ eventType: "face_absence", description: msg, severity: "CRITICAL" });
     }
   } else {
-    if (state.absenceStartMs !== null) {
-      logs.push({ message: "Candidate returned to camera frame.", level: "info" });
-    }
+    if (state.absenceStartMs !== null) logs.push({ message: "Candidate returned to camera frame.", level: "info" });
     state.absenceStartMs = null;
   }
 
-  // 2. Multiple Persons Detected (NMS deduped + episode lockout)
+  // 2. Multiple people
   if (effectivePeople > 1) {
     state.multiPersonClearSinceMs = null;
     state.multiPersonEvidence = Math.min(5, state.multiPersonEvidence + 1);
@@ -437,98 +630,94 @@ export function evaluateClientProctorTick(
   } else {
     state.multiPersonEvidence = Math.max(0, state.multiPersonEvidence - 0.5);
     if (state.multiPersonEpisodeActive) {
-      if (state.multiPersonClearSinceMs === null) {
-        state.multiPersonClearSinceMs = now;
-      } else if (now - state.multiPersonClearSinceMs >= MULTI_PERSON_CLEAR_RESET_MS) {
+      if (state.multiPersonClearSinceMs === null) state.multiPersonClearSinceMs = now;
+      else if (now - state.multiPersonClearSinceMs >= MULTI_PERSON_CLEAR_RESET_MS) {
         state.multiPersonEpisodeActive = false;
         state.multiPersonClearSinceMs = null;
       }
     }
   }
 
-  // 3. Phone Detection (fast ~1.0–1.5s leaky accumulator + 25s episode lockout)
-  const validPhoneHits = input.phoneHits
-    .filter((p) => p.confidence >= 0.28 && (p.w * p.h === 0 || p.w * p.h >= 0.0010))
+  // 3. Phone
+  const phones = input.phoneHits
+    .filter((p) => (p.label === undefined || isPhoneLabel(p.label)) && p.confidence >= PHONE_MIN_CONFIDENCE && isPlausiblePhoneBox(p))
     .sort((a, b) => b.confidence - a.confidence);
+  const topPhone = phones[0];
+  state.phoneScores.push(topPhone ? topPhone.confidence : 0);
+  if (state.phoneScores.length > 3) state.phoneScores.shift();
+  const recentHits = state.phoneScores.filter((s) => s >= PHONE_MIN_CONFIDENCE).length;
+  const confirmed = Boolean(topPhone) && (topPhone!.confidence >= PHONE_INSTANT_CONFIDENCE || recentHits >= 2);
 
-  if (validPhoneHits.length > 0) {
+  if (topPhone) {
     state.phoneClearSinceMs = null;
-    const top = validPhoneHits[0]!;
-    const increment = top.confidence >= 0.55 ? 1.1 : top.confidence >= 0.38 ? 0.9 : 0.65;
-    state.phoneEvidence = Math.min(4.0, state.phoneEvidence + increment);
-
-    if (
-      !state.phoneEpisodeActive &&
-      state.phoneEvidence >= PHONE_MIN_SCORE &&
-      now - state.lastPhoneAlertAt >= PHONE_ALERT_COOLDOWN_MS
-    ) {
+    if (confirmed && !state.phoneEpisodeActive && now - state.lastPhoneAlertAt >= PHONE_ALERT_COOLDOWN_MS) {
       state.lastPhoneAlertAt = now;
       state.phoneEpisodeActive = true;
-      state.phoneEvidence = 0;
-      const msg = `Mobile phone detected (${Math.round(top.confidence * 100)}% confidence).`;
+      const msg = `Mobile phone detected in camera view (${Math.round(topPhone.confidence * 100)}% confidence).`;
       logs.push({ message: `ALERT: ${msg}`, level: "error" });
       signals.push({ eventType: "phone_detected", description: msg, severity: "CRITICAL" });
     }
-  } else {
-    state.phoneEvidence = Math.max(0, state.phoneEvidence - 0.3);
-    if (state.phoneEpisodeActive) {
-      if (state.phoneClearSinceMs === null) {
-        state.phoneClearSinceMs = now;
-      } else if (now - state.phoneClearSinceMs >= PHONE_CLEAR_RESET_MS) {
-        state.phoneEpisodeActive = false;
-        state.phoneClearSinceMs = null;
-      }
+  } else if (state.phoneEpisodeActive) {
+    if (state.phoneClearSinceMs === null) state.phoneClearSinceMs = now;
+    else if (now - state.phoneClearSinceMs >= PHONE_CLEAR_RESET_MS) {
+      state.phoneEpisodeActive = false;
+      state.phoneClearSinceMs = null;
     }
   }
 
-  // 4. Eye Gaze Deviation (1s sustained)
-  const gazeAway =
-    effectivePeople >= 1 &&
+  // 4. Gaze off the screen
+  const gazeOff =
+    effectivePeople === 1 &&
     !input.eyeClosed &&
     input.gazeZone !== undefined &&
-    input.gazeZone !== "CENTER" &&
-    input.gazeZone !== "OFF_SCREEN";
-  if (gazeAway) {
-    if (state.gazeDeviatedSinceMs === null) {
-      state.gazeDeviatedSinceMs = now;
-    } else if (
-      now - state.gazeDeviatedSinceMs >= GAZE_DURATION_MS &&
-      now - state.lastGazeAlertAt >= GAZE_ALERT_COOLDOWN_MS
-    ) {
+    input.gazeZone !== "CENTER";
+  if (gazeOff) {
+    state.gazeOnScreenSinceMs = null;
+    if (state.gazeDeviatedSinceMs === null) state.gazeDeviatedSinceMs = now;
+    else if (now - state.gazeDeviatedSinceMs >= GAZE_DURATION_MS && now - state.lastGazeAlertAt >= GAZE_ALERT_COOLDOWN_MS) {
       state.lastGazeAlertAt = now;
-      const msg = `Eye gaze deviated (${input.gazeZone}) for >= 2s.`;
+      state.gazeDeviatedSinceMs = null;
+      const where = input.gazeZone === "OFF_SCREEN" ? "away from the screen" : GAZE_WORDS[input.gazeZone as GazeZone];
+      const msg = `Looking ${where} for over ${Math.round(GAZE_DURATION_MS / 1000)}s.`;
       logs.push({ message: `WARN: ${msg}`, level: "warn" });
       signals.push({ eventType: "gaze_deviation", description: msg, severity: "MEDIUM" });
     }
-  } else {
-    state.gazeDeviatedSinceMs = null;
+  } else if (state.gazeDeviatedSinceMs !== null) {
+    if (state.gazeOnScreenSinceMs === null) state.gazeOnScreenSinceMs = now;
+    if (now - state.gazeOnScreenSinceMs >= GAZE_RETURN_RESET_MS) {
+      state.gazeDeviatedSinceMs = null;
+      state.gazeOnScreenSinceMs = null;
+    }
   }
 
-  // 5. Head Movement Deviation (2s sustained)
-  const headAway =
-    effectivePeople >= 1 &&
-    input.headOrientation !== undefined &&
-    input.headOrientation !== "CENTER";
+  // 5. Head turned away
+  const headAway = effectivePeople === 1 && input.headOrientation !== undefined && input.headOrientation !== "CENTER";
   if (headAway) {
-    if (state.headDeviatedSinceMs === null) {
-      state.headDeviatedSinceMs = now;
-    } else if (
-      now - state.headDeviatedSinceMs >= HEAD_TURN_DURATION_MS &&
-      now - state.lastHeadAlertAt >= HEAD_TURN_COOLDOWN_MS
-    ) {
+    state.headCenteredSinceMs = null;
+    if (state.headDeviatedSinceMs === null) state.headDeviatedSinceMs = now;
+    else if (now - state.headDeviatedSinceMs >= HEAD_TURN_DURATION_MS && now - state.lastHeadAlertAt >= HEAD_TURN_COOLDOWN_MS) {
       state.lastHeadAlertAt = now;
+      state.headDeviatedSinceMs = null;
       const degTxt =
         typeof input.headYawDeg === "number" ? ` (yaw ${input.headYawDeg}°, pitch ${input.headPitchDeg ?? 0}°)` : "";
-      const msg = `Sustained head movement (${input.headOrientation})${degTxt} for >= 2s.`;
+      const msg = `Head turned ${String(input.headOrientation).toLowerCase()}, away from the screen${degTxt}, for over ${Math.round(HEAD_TURN_DURATION_MS / 1000)}s.`;
       logs.push({ message: `WARN: ${msg}`, level: "warn" });
       signals.push({ eventType: "head_pose_deviation", description: msg, severity: "MEDIUM" });
     }
-  } else {
-    state.headDeviatedSinceMs = null;
+  } else if (state.headDeviatedSinceMs !== null) {
+    if (state.headCenteredSinceMs === null) state.headCenteredSinceMs = now;
+    if (now - state.headCenteredSinceMs >= HEAD_RETURN_RESET_MS) {
+      state.headDeviatedSinceMs = null;
+      state.headCenteredSinceMs = null;
+    }
   }
 
   return { faceCount, personCount, noPersonAlert, signals, logs };
 }
+
+// ---------------------------------------------------------------------------------------------
+// Alert categories (shared by the runner's recorder)
+// ---------------------------------------------------------------------------------------------
 
 export type ViolationCategory =
   | "MULTI_PERSON"
@@ -537,8 +726,10 @@ export type ViolationCategory =
   | "ABSENCE"
   | "GAZE"
   | "HEAD"
+  | "FULLSCREEN"
   | "BROWSER_FOCUS"
   | "HARDWARE"
+  | "DEVICE"
   | "OTHER";
 
 export function classifyViolationCategory(eventType: string): ViolationCategory {
@@ -551,36 +742,34 @@ export function classifyViolationCategory(eventType: string): ViolationCategory 
   if (up.includes("ABSEN") || up.includes("FACE_UNAVAILABLE")) return "ABSENCE";
   if (up.includes("GAZE")) return "GAZE";
   if (up.includes("HEAD")) return "HEAD";
-  if (up.includes("TAB") || up.includes("FOCUS") || up.includes("WINDOW") || up.includes("FULLSCREEN") || up.includes("DEVTOOLS")) {
+  if (up.includes("FULLSCREEN")) return "FULLSCREEN";
+  if (up.includes("TAB") || up.includes("FOCUS") || up.includes("WINDOW") || up.includes("BLUR") || up.includes("DEVTOOLS")) {
     return "BROWSER_FOCUS";
   }
-  if (up.includes("DISPLAY") || up.includes("USB") || up.includes("PORT")) return "HARDWARE";
+  if (up.includes("DISPLAY") || up.includes("USB") || up.includes("PORT") || up.includes("STORAGE")) return "HARDWARE";
+  if (up.includes("CAMERA") || up.includes("MICROPHONE") || up.includes("SCREEN_CAPTURE")) return "DEVICE";
   return "OTHER";
 }
 
 export const CATEGORY_COOLDOWN_MS: Record<ViolationCategory, number> = {
   MULTI_PERSON: 25_000,
-  PHONE: 25_000,
+  PHONE: 20_000,
   OBJECT: 25_000,
   ABSENCE: 10_000,
-  GAZE: 8_000,
-  HEAD: 8_000,
+  GAZE: 10_000,
+  HEAD: 10_000,
+  FULLSCREEN: 3_000,
   BROWSER_FOCUS: 3_000,
   HARDWARE: 10_000,
+  DEVICE: 5_000,
   OTHER: 2_000,
 };
 
-export function shouldAcceptViolation(
-  lastAtByCategory: Record<string, number>,
-  eventType: string,
-  now: number,
-): boolean {
+export function shouldAcceptViolation(lastAtByCategory: Record<string, number>, eventType: string, now: number): boolean {
   const category = classifyViolationCategory(eventType);
   const cooldown = CATEGORY_COOLDOWN_MS[category] ?? 2_000;
   const lastAt = lastAtByCategory[category];
-  if (lastAt !== undefined && now - lastAt < cooldown) {
-    return false;
-  }
+  if (lastAt !== undefined && now - lastAt < cooldown) return false;
   lastAtByCategory[category] = now;
   return true;
 }

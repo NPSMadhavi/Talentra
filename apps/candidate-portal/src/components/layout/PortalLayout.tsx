@@ -37,7 +37,7 @@ export function PortalLayout() {
 
   return (
     <div className="v19-portal flex min-h-screen flex-col">
-      <header className="sticky top-0 z-20 border-b border-[#e3e8ef] bg-white/85 backdrop-blur-md">
+      <header data-portal-chrome className="sticky top-0 z-20 border-b border-[#e3e8ef] bg-white/85 backdrop-blur-md">
         <div className="mx-auto flex h-[68px] max-w-[1160px] items-center justify-between gap-4 px-6">
           <Link to={myAppTo} className="flex items-center gap-2.5 no-underline">
             <TalentraLogo height={28} />

@@ -7,6 +7,7 @@ import { Alert, File, Shield, Sparkle } from "@/components/ui/icons";
 import type { useProctoring } from "@/hooks/useProctoring";
 import { useProctoringLab } from "@/hooks/useProctoringLab";
 import { useClientVisionProctor } from "@/hooks/useClientVisionProctor";
+import { usePortMonitorGuard } from "@/hooks/usePortMonitor";
 import { shouldAcceptViolation } from "@/lib/proctoringRules";
 import { formatAlertTime, postProctoringAlert } from "@/lib/proctoringAlerts";
 import { GazeCalibrationModal } from "@/components/proctoring/ProctoringLabPanel";
@@ -159,16 +160,11 @@ export function Round2ProjectWorkspace({
   });
 
   const finishedRef = useRef(false);
-  const lastViolationTime = useRef(0);
+  const alertCountRef = useRef(0);
+  const postQueueRef = useRef<Promise<void>>(Promise.resolve());
   const lastCategoryAlertAtRef = useRef<Record<string, number>>({});
   const [violationReports, setViolationReports] = useState<ProctoringViolationReport[]>([]);
   const [isDisqualified, setIsDisqualified] = useState(false);
-  const [hardwareState, setHardwareState] = useState({
-    power: "AC Power Connected",
-    usbCount: 0,
-    displaysCount: 1,
-    isOnline: portMonitorOnline,
-  });
 
   // Autosave a local draft so a refresh does not lose work.
   useEffect(() => {
@@ -194,9 +190,7 @@ export function Round2ProjectWorkspace({
     ) => {
       if (finishedRef.current) return;
       const now = Date.now();
-      if (now - lastViolationTime.current < 1200) return;
       if (!shouldAcceptViolation(lastCategoryAlertAtRef.current, eventType, now)) return;
-      lastViolationTime.current = now;
 
       const normType = eventType.toUpperCase();
       if (normType.includes("GAZE")) {
@@ -222,20 +216,47 @@ export function Round2ProjectWorkspace({
         severity = "CRITICAL";
       }
 
-      void postProctoringAlert(tenant.slug, { applicationId: appId, eventType, description, severity, source }).then((data) => {
+      // Count and act immediately; the 5th alert stops the task without waiting for the network.
+      alertCountRef.current += 1;
+      const n = alertCountRef.current;
+      setViolationReports((prev) => [
+        ...prev,
+        {
+          id: `local-${n}-${now}`,
+          incidentNumber: n,
+          eventType,
+          description,
+          timestamp: formatAlertTime(new Date(now).toISOString()),
+          severity,
+          source,
+        },
+      ]);
+      if (n >= 5) {
+        finishedRef.current = true;
+        setIsDisqualified(true);
+      }
+
+      postQueueRef.current = postQueueRef.current.then(async () => {
+        const data = await postProctoringAlert(tenant.slug, { applicationId: appId, eventType, description, severity, source });
         if (!data) return;
-        setViolationReports(
-          data.alerts.map((a) => ({
-            id: `alert-${a.incidentNumber}`,
-            incidentNumber: a.incidentNumber,
-            eventType: a.eventType,
-            description: a.description,
-            timestamp: formatAlertTime(a.at),
-            severity: a.severity,
-            source: a.source,
-          })),
-        );
-        if (data.terminated) setIsDisqualified(true);
+        if (data.alertCount >= alertCountRef.current && data.alerts.length > 0) {
+          alertCountRef.current = data.alertCount;
+          setViolationReports(
+            data.alerts.map((a) => ({
+              id: `alert-${a.incidentNumber}`,
+              incidentNumber: a.incidentNumber,
+              eventType: a.eventType,
+              description: a.description,
+              timestamp: formatAlertTime(a.at),
+              severity: a.severity,
+              source: a.source,
+            })),
+          );
+        }
+        if (data.terminated) {
+          finishedRef.current = true;
+          setIsDisqualified(true);
+        }
       });
     },
     [appId, tenant.slug],
@@ -312,7 +333,7 @@ export function Round2ProjectWorkspace({
       }
     };
     const onFullscreen = () => {
-      if (!document.fullscreenElement) recordViolation("fullscreen_exit", "Exited full-screen mode during the live task.", "HIGH", "BROWSER_FOCUS");
+      if (!document.fullscreenElement) recordViolation("fullscreen_exit", "Left full-screen mode during the live task.", "CRITICAL", "BROWSER_FOCUS");
     };
     // The code editor handles its own clipboard events; anything reaching the document is outside it.
     const onClipboard = (e: ClipboardEvent) => {
@@ -335,42 +356,14 @@ export function Round2ProjectWorkspace({
     };
   }, [isDisqualified, recordViolation]);
 
-  // Port Monitor 4899 polling (localhost only, stops on failure)
+  // Hardware ports (local Port Monitor on 127.0.0.1:4899, or the browser's multi-screen signal).
+  usePortMonitorGuard({ enabled: !isDisqualified, onViolation: recordViolation });
+
+  // Exam mode: hide the portal header/footer while the live task runs.
   useEffect(() => {
-    const host = window.location.hostname;
-    if (host !== "localhost" && host !== "127.0.0.1") return;
-    let id: number | undefined;
-    const poll = async () => {
-      try {
-        const res = await fetch("http://127.0.0.1:4899/status");
-        const data = await res.json();
-        if (data?.status === "ONLINE") {
-          setHardwareState({
-            power: data.power?.label || "AC Power Connected",
-            usbCount: data.usb?.count || 0,
-            displaysCount: data.displays?.count || 1,
-            isOnline: true,
-          });
-          if (data.displays?.count > 1) {
-            recordViolation("MULTI_DISPLAY", `External display detected (${data.displays.count} monitors).`, "HIGH", "DISPLAY_GUARD");
-          }
-          if (data.usb?.hasDataPort || (Array.isArray(data.usb?.devices) && data.usb.devices.some((d: any) => d.dataCapable !== false))) {
-            recordViolation("EXTERNAL_DATA_PORT", "External data-transfer port/device detected by Port Monitor.", "CRITICAL", "PORT_MONITOR");
-          }
-        }
-      } catch {
-        if (id !== undefined) {
-          window.clearInterval(id);
-          id = undefined;
-        }
-      }
-    };
-    void poll();
-    id = window.setInterval(() => void poll(), 3000);
-    return () => {
-      if (id !== undefined) window.clearInterval(id);
-    };
-  }, [recordViolation]);
+    document.body.classList.add("exam-mode");
+    return () => document.body.classList.remove("exam-mode");
+  }, []);
 
   const handleSubmitProject = async () => {
     if (finishedRef.current) return;

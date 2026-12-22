@@ -6,159 +6,191 @@ import {
   detectHeadTurnFromKeypoints,
   evaluateClientProctorTick,
   extractGazeAndHeadFromLandmarks,
+  GazeTracker,
   shouldAcceptViolation,
   type LandmarkPoint,
+  type LocalCalibrationSample,
+  type NormalizedBox,
 } from "./proctoringRules.js";
 
-function makeClient478(opts?: {
-  irisShiftX?: number;
-  irisShiftY?: number;
-  noseShiftX?: number;
-  noseShiftY?: number;
-}): LandmarkPoint[] {
+/** Synthetic 478-point face. Eye width is 0.12; shifts are in normalised image units. */
+function makeClient478(opts?: { irisShiftX?: number; irisShiftY?: number; noseShiftX?: number; noseShiftY?: number }): LandmarkPoint[] {
   const pts: LandmarkPoint[] = Array.from({ length: 478 }, () => ({ x: 0.5, y: 0.5, z: 0 }));
   const dx = opts?.noseShiftX ?? 0;
   const dy = opts?.noseShiftY ?? 0;
-
-  pts[10] = { x: 0.5, y: 0.16 }; // forehead
-  pts[152] = { x: 0.5, y: 0.88 }; // chin
-  pts[234] = { x: 0.22, y: 0.55 }; // leftCheek
-  pts[454] = { x: 0.78, y: 0.55 }; // rightCheek
-  pts[1] = { x: 0.5 + dx, y: 0.55 + dy }; // nose
-
-  // Left eye (width = 0.12, mid = (0.35, 0.40))
-  pts[33] = { x: 0.29, y: 0.40 };
-  pts[133] = { x: 0.41, y: 0.40 };
+  pts[10] = { x: 0.5, y: 0.16 };
+  pts[152] = { x: 0.5, y: 0.88 };
+  pts[234] = { x: 0.22, y: 0.55 };
+  pts[454] = { x: 0.78, y: 0.55 };
+  pts[1] = { x: 0.5 + dx, y: 0.55 + dy };
+  pts[33] = { x: 0.29, y: 0.4 };
+  pts[133] = { x: 0.41, y: 0.4 };
   pts[160] = { x: 0.33, y: 0.38 };
   pts[144] = { x: 0.33, y: 0.42 };
   pts[158] = { x: 0.37, y: 0.38 };
   pts[153] = { x: 0.37, y: 0.42 };
-  for (const id of [468, 469, 470, 471, 472]) {
-    pts[id] = { x: 0.35 + (opts?.irisShiftX ?? 0), y: 0.40 + (opts?.irisShiftY ?? 0) };
-  }
-
-  // Right eye (width = 0.12, mid = (0.65, 0.40))
-  pts[362] = { x: 0.59, y: 0.40 };
-  pts[263] = { x: 0.71, y: 0.40 };
+  for (const id of [468, 469, 470, 471, 472]) pts[id] = { x: 0.35 + (opts?.irisShiftX ?? 0), y: 0.4 + (opts?.irisShiftY ?? 0) };
+  pts[362] = { x: 0.59, y: 0.4 };
+  pts[263] = { x: 0.71, y: 0.4 };
   pts[385] = { x: 0.63, y: 0.38 };
   pts[380] = { x: 0.63, y: 0.42 };
   pts[387] = { x: 0.67, y: 0.38 };
   pts[373] = { x: 0.67, y: 0.42 };
-  for (const id of [473, 474, 475, 476, 477]) {
-    pts[id] = { x: 0.65 + (opts?.irisShiftX ?? 0), y: 0.40 + (opts?.irisShiftY ?? 0) };
-  }
-
+  for (const id of [473, 474, 475, 476, 477]) pts[id] = { x: 0.65 + (opts?.irisShiftX ?? 0), y: 0.4 + (opts?.irisShiftY ?? 0) };
   return pts;
 }
 
-test("local 478-pt FaceLandmarker calibration and 1s gaze + head movement detection work end-to-end", () => {
-  const cal = computeLocalCalibration([
-    { target: "CENTER", hRatio: 0.50, vRatio: 0.50, yaw: 0, pitch: 0 },
-    { target: "LEFT", hRatio: 0.32, vRatio: 0.50, yaw: -10, pitch: 0 },
-    { target: "RIGHT", hRatio: 0.68, vRatio: 0.50, yaw: 10, pitch: 0 },
-    { target: "TOP", hRatio: 0.50, vRatio: 0.28, yaw: 0, pitch: -8 },
-    { target: "BOTTOM", hRatio: 0.50, vRatio: 0.72, yaw: 0, pitch: 8 },
-  ]);
+/** Screen-edge poses for a typical laptop: mostly eyes, a little head. */
+const EDGE = {
+  CENTER: {},
+  LEFT: { irisShiftX: 0.012, noseShiftX: 0.012 },
+  RIGHT: { irisShiftX: -0.012, noseShiftX: -0.012 },
+  TOP: { irisShiftY: -0.012, noseShiftY: -0.01 },
+  BOTTOM: { irisShiftY: 0.012, noseShiftY: 0.012 },
+} as const;
 
-  const centered = extractGazeAndHeadFromLandmarks(makeClient478(), cal);
-  assert.ok(centered);
-  assert.equal(centered.gazeZone, "CENTER");
-  assert.equal(centered.headOrientation, "CENTER");
-  assert.equal(centered.eyeClosed, false);
-
-  const lookedRight = extractGazeAndHeadFromLandmarks(makeClient478({ irisShiftX: 0.035, noseShiftX: 0.08 }), cal);
-  assert.ok(lookedRight);
-  assert.equal(lookedRight.gazeZone, "RIGHT");
-  assert.equal(lookedRight.headOrientation, "RIGHT");
-
-  const state = createInitialClientProctorState();
-  let t = 50_000;
-  // Brief 500ms glance -> NO alert
-  const r1 = evaluateClientProctorTick(
-    state,
-    { faces: [lookedRight.bbox], persons: [], phoneHits: [], gazeZone: "RIGHT", headOrientation: "RIGHT" },
-    t,
-  );
-  assert.equal(r1.signals.length, 0);
-
-  // Sustained >= 1000ms -> BOTH gaze_deviation and head_pose_deviation fire cleanly
-  t += 1100;
-  const r2 = evaluateClientProctorTick(
-    state,
-    { faces: [lookedRight.bbox], persons: [], phoneHits: [], gazeZone: "RIGHT", headOrientation: "RIGHT" },
-    t,
-  );
-  assert.ok(r2.signals.some((s) => s.eventType === "gaze_deviation"));
-  assert.ok(r2.signals.some((s) => s.eventType === "head_pose_deviation"));
-});
-
-test("phone detection triggers fast (~1.0s–1.8s) even with single-frame flicker, ignoring non-phone objects", () => {
-  const state = createInitialClientProctorState();
-  let t = 10_000;
-
-  for (let i = 0; i < 10; i++) {
-    t += 500;
-    const res = evaluateClientProctorTick(
-      state,
-      {
-        faces: [{ x: 0.35, y: 0.2, w: 0.25, h: 0.3, confidence: 0.92 }],
-        persons: [{ x: 0.2, y: 0.1, w: 0.55, h: 0.85, confidence: 0.94 }],
-        phoneHits: i === 3 ? [{ x: 0.1, y: 0.5, w: 0.1, h: 0.2, confidence: 0.45 }] : [],
-      },
-      t,
-    );
-    assert.equal(res.signals.length, 0);
-  }
-
-  const scores = [0.55, 0.58, 0, 0.52, 0.64];
-  let detectedAtMs: number | null = null;
-  const holdStart = t + 500;
-  for (const sc of scores) {
-    t += 500;
-    const res = evaluateClientProctorTick(
-      state,
-      {
-        faces: [{ x: 0.35, y: 0.2, w: 0.25, h: 0.3, confidence: 0.92 }],
-        persons: [{ x: 0.2, y: 0.1, w: 0.55, h: 0.85, confidence: 0.94 }],
-        phoneHits: sc > 0 ? [{ x: 0.55, y: 0.45, w: 0.14, h: 0.22, confidence: sc }] : [],
-      },
-      t,
-    );
-    if (res.signals.some((s) => s.eventType === "phone_detected")) {
-      detectedAtMs = t - holdStart + 500;
+function calibrate() {
+  const samples: LocalCalibrationSample[] = [];
+  for (const target of ["CENTER", "TOP", "RIGHT", "BOTTOM", "LEFT"] as const) {
+    for (let k = 0; k < 4; k++) {
+      const m = extractGazeAndHeadFromLandmarks(makeClient478(EDGE[target]))!;
+      samples.push({ target, gazeX: m.gazeX, gazeY: m.gazeY, yaw: m.yaw, pitch: m.pitch });
     }
   }
-  assert.ok(detectedAtMs !== null && detectedAtMs <= 2000, `Phone should detect in <=2s, got ${detectedAtMs}ms`);
+  return computeLocalCalibration(samples);
+}
 
-  let extraAlerts = 0;
-  for (let i = 0; i < 25; i++) {
-    t += 500;
+const FACE: NormalizedBox = { x: 0.3, y: 0.2, w: 0.4, h: 0.6, confidence: 0.95 };
+
+/** Run a sequence of face poses through tracker + rules at the engine's tick and collect signals. */
+function run(poses: Array<Parameters<typeof makeClient478>[0]>, tickMs = 350) {
+  const cal = calibrate();
+  const tracker = new GazeTracker(cal);
+  const state = createInitialClientProctorState();
+  const signals: string[] = [];
+  let t = 1_000_000;
+  for (const pose of poses) {
+    t += tickMs;
+    const m = extractGazeAndHeadFromLandmarks(makeClient478(pose), cal)!;
+    const tr = tracker.update(m);
     const res = evaluateClientProctorTick(
       state,
       {
-        faces: [{ x: 0.35, y: 0.2, w: 0.25, h: 0.3, confidence: 0.92 }],
-        persons: [{ x: 0.2, y: 0.1, w: 0.55, h: 0.85, confidence: 0.94 }],
-        phoneHits: [{ x: 0.55, y: 0.45, w: 0.14, h: 0.22, confidence: 0.88 }],
+        faces: [FACE],
+        persons: [],
+        phoneHits: [],
+        gazeZone: tr.gazeZone,
+        headOrientation: tr.headOrientation,
+        headYawDeg: tr.yaw,
+        headPitchDeg: tr.pitch,
+        eyeClosed: m.eyeClosed,
       },
       t,
     );
-    extraAlerts += res.signals.filter((s) => s.eventType === "phone_detected").length;
+    signals.push(...res.signals.map((s) => s.eventType));
   }
-  assert.equal(extraAlerts, 0, "Same continuous phone episode must not double-trigger");
+  return signals;
+}
+
+test("calibration maps the look-check dots to screen bounds; the screen edges stay on-screen", () => {
+  const cal = calibrate();
+  for (const target of Object.keys(EDGE) as Array<keyof typeof EDGE>) {
+    const m = extractGazeAndHeadFromLandmarks(makeClient478(EDGE[target]), cal)!;
+    assert.equal(m.gazeZone, "CENTER", `${target} edge must count as on-screen`);
+    assert.equal(m.headOrientation, "CENTER");
+  }
+  const offRight = extractGazeAndHeadFromLandmarks(makeClient478({ irisShiftX: -0.022, noseShiftX: -0.05 }), cal)!;
+  assert.equal(offRight.gazeZone, "RIGHT");
 });
 
-test("dual-person NMS eliminates single-person overlap ghosts and emits at most 1 strike per continuous episode", () => {
+test("reading the questions for a minute (eyes + small head moves across the whole screen) raises nothing", () => {
+  const poses: Array<Parameters<typeof makeClient478>[0]> = [];
+  let seed = 7;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647) * 2 - 1;
+  for (let i = 0; i < 180; i++) {
+    // Line-by-line reading: sweep left→right, drift down, with jitter; occasionally glance to the edges.
+    const line = (i % 30) / 30;
+    poses.push({
+      irisShiftX: 0.012 - 0.024 * line + rnd() * 0.002,
+      irisShiftY: -0.01 + ((i % 90) / 90) * 0.02 + rnd() * 0.002,
+      noseShiftX: rnd() * 0.01,
+      noseShiftY: rnd() * 0.008,
+    });
+  }
+  assert.deepEqual(run(poses), []);
+});
+
+test("brief glances away (under 3s) are ignored; a sustained off-screen gaze is flagged once", () => {
+  const away = { irisShiftX: -0.024, noseShiftX: -0.05 };
+  const glance = [...Array(5).fill({}), ...Array(6).fill(away), ...Array(10).fill({})]; // ~2.1s away
+  assert.deepEqual(run(glance), []);
+
+  const sustained = [...Array(5).fill({}), ...Array(12).fill(away), ...Array(5).fill({})]; // ~4.2s away
+  assert.deepEqual(run(sustained), ["gaze_deviation"]);
+});
+
+test("a short return to the screen does not restart an off-screen episode", () => {
+  const away = { irisShiftX: -0.024, noseShiftX: -0.05 };
+  const flicker = [...Array(5).fill(away), {}, ...Array(5).fill(away)]; // one on-screen frame in the middle
+  assert.ok(run(flicker).includes("gaze_deviation"));
+});
+
+test("head: a small turn while reading is fine; a large sustained turn is flagged", () => {
+  assert.deepEqual(run(Array(20).fill({ noseShiftX: 0.035 })), []); // ~12° turn
+  const big = run(Array(14).fill({ noseShiftX: 0.14, irisShiftX: -0.01 })); // ~50° turn, eyes still roughly back
+  assert.ok(big.includes("head_pose_deviation"));
+});
+
+test("phone: confirmed within 2 frames, instant when very confident, never for other objects or single glitches", () => {
+  const face: NormalizedBox = { x: 0.35, y: 0.2, w: 0.25, h: 0.3, confidence: 0.92 };
+  const phone = (c: number, label = "cell phone"): NormalizedBox => ({ x: 0.55, y: 0.45, w: 0.1, h: 0.18, confidence: c, label });
+  const tick = (state: ReturnType<typeof createInitialClientProctorState>, t: number, hits: NormalizedBox[]) =>
+    evaluateClientProctorTick(state, { faces: [face], persons: [], phoneHits: hits }, t).signals.filter((s) => s.eventType === "phone_detected").length;
+
+  // Single-frame glitches and non-phone labels never alert.
+  let s = createInitialClientProctorState();
+  let t = 10_000;
+  let n = 0;
+  for (let i = 0; i < 30; i++) {
+    t += 350;
+    n += tick(s, t, i % 6 === 0 ? [phone(0.55)] : i % 6 === 3 ? [phone(0.9, "remote"), phone(0.9, "mouse")] : []);
+  }
+  assert.equal(n, 0);
+
+  // Implausible shapes (a whole-frame box, a thin sliver) are not phones.
+  s = createInitialClientProctorState();
+  n = 0;
+  for (let i = 0; i < 6; i++) {
+    t += 350;
+    n += tick(s, t, [{ x: 0, y: 0, w: 0.9, h: 0.9, confidence: 0.8, label: "cell phone" }, { x: 0.1, y: 0.1, w: 0.01, h: 0.3, confidence: 0.8, label: "cell phone" }]);
+  }
+  assert.equal(n, 0);
+
+  // Two consecutive moderate frames → alert on the 2nd frame (≈0.35s).
+  s = createInitialClientProctorState();
+  assert.equal(tick(s, (t += 350), [phone(0.5)]), 0);
+  assert.equal(tick(s, (t += 350), [phone(0.52)]), 1);
+  // Same continuous episode → no second alert.
+  let extra = 0;
+  for (let i = 0; i < 40; i++) extra += tick(s, (t += 350), [phone(0.85)]);
+  assert.equal(extra, 0);
+
+  // One very confident frame → immediate.
+  s = createInitialClientProctorState();
+  assert.equal(tick(s, (t += 350), [phone(0.8)]), 1);
+});
+
+test("dual-person NMS eliminates single-person ghosts and emits one strike per episode", () => {
   const state = createInitialClientProctorState();
   let t = 20_000;
-
   for (let i = 0; i < 20; i++) {
     t += 500;
     const res = evaluateClientProctorTick(
       state,
       {
-        faces: [{ x: 0.36, y: 0.20, w: 0.22, h: 0.28, confidence: 0.91 }],
+        faces: [{ x: 0.36, y: 0.2, w: 0.22, h: 0.28, confidence: 0.91 }],
         persons: [
-          { x: 0.20, y: 0.12, w: 0.52, h: 0.85, confidence: 0.93 },
+          { x: 0.2, y: 0.12, w: 0.52, h: 0.85, confidence: 0.93 },
           { x: 0.24, y: 0.16, w: 0.48, h: 0.78, confidence: 0.78 },
         ],
         phoneHits: [],
@@ -168,7 +200,6 @@ test("dual-person NMS eliminates single-person overlap ghosts and emits at most 
     assert.equal(res.personCount, 1);
     assert.equal(res.signals.length, 0);
   }
-
   let multiAlerts = 0;
   for (let i = 0; i < 36; i++) {
     t += 500;
@@ -176,81 +207,25 @@ test("dual-person NMS eliminates single-person overlap ghosts and emits at most 
       state,
       {
         faces: [
-          { x: 0.18, y: 0.20, w: 0.18, h: 0.25, confidence: 0.93 },
+          { x: 0.18, y: 0.2, w: 0.18, h: 0.25, confidence: 0.93 },
           { x: 0.65, y: 0.22, w: 0.18, h: 0.25, confidence: 0.88 },
         ],
-        persons: [
-          { x: 0.10, y: 0.15, w: 0.35, h: 0.80, confidence: 0.94 },
-          { x: 0.58, y: 0.18, w: 0.34, h: 0.78, confidence: 0.89 },
-        ],
+        persons: [],
         phoneHits: [],
       },
       t,
     );
     multiAlerts += res.signals.filter((s) => s.eventType === "secondary_person_detected").length;
   }
-  assert.equal(multiAlerts, 1, `Continuous 2nd person must trigger 1 alert, got ${multiAlerts}`);
-
-  // Keypoint helper sanity
-  assert.equal(
-    detectHeadTurnFromKeypoints([
-      { x: 0.40, y: 0.40 },
-      { x: 0.54, y: 0.40 },
-      { x: 0.54, y: 0.50 },
-    ]).turned,
-    true,
-  );
-  const cats: Record<string, number> = {};
-  assert.equal(shouldAcceptViolation(cats, "secondary_person_detected", 100_000), true);
-  assert.equal(shouldAcceptViolation(cats, "SECONDARY_PERSON_DETECTED", 109_000), false);
+  assert.equal(multiAlerts, 1);
+  assert.equal(detectHeadTurnFromKeypoints([{ x: 0.4, y: 0.4 }, { x: 0.54, y: 0.4 }, { x: 0.54, y: 0.5 }]).turned, true);
 });
 
-test("stress simulation: 500-tick mixed exam session produces exact episode counts with zero false positives", () => {
-  const state = createInitialClientProctorState();
-  const categoryGate: Record<string, number> = {};
-  let acceptedPhones = 0;
-  let acceptedMulti = 0;
-  let falseAlerts = 0;
-
-  let t = 1_000_000;
-  for (let tick = 0; tick < 500; tick++) {
-    t += 500;
-
-    const holdingPhone = (tick >= 60 && tick <= 85) || (tick >= 200 && tick <= 215);
-    const singleFrameGlitch = tick === 15 || tick === 350;
-    const secondPersonPresent = tick >= 300 && tick <= 330;
-    const noisyChair = tick >= 120 && tick <= 150;
-
-    const faces = [
-      { x: 0.35, y: 0.2, w: 0.22, h: 0.28, confidence: 0.92 },
-      ...(secondPersonPresent ? [{ x: 0.68, y: 0.22, w: 0.18, h: 0.24, confidence: 0.87 }] : []),
-    ];
-    const persons = [
-      { x: 0.2, y: 0.1, w: 0.5, h: 0.85, confidence: 0.94 },
-      ...(secondPersonPresent ? [{ x: 0.62, y: 0.15, w: 0.32, h: 0.8, confidence: 0.85 }] : []),
-      ...(noisyChair ? [{ x: 0.05, y: 0.3, w: 0.2, h: 0.5, confidence: 0.50 }] : []),
-    ];
-    const phoneHits = holdingPhone
-      ? [{ x: 0.55, y: 0.5, w: 0.12, h: 0.2, confidence: tick % 4 === 0 ? 0.45 : 0.72 }]
-      : singleFrameGlitch
-        ? [{ x: 0.1, y: 0.6, w: 0.1, h: 0.18, confidence: 0.48 }]
-        : [];
-
-    const res = evaluateClientProctorTick(
-      state,
-      { faces, persons, phoneHits, gazeZone: "CENTER", headOrientation: "CENTER" },
-      t,
-    );
-
-    for (const sig of res.signals) {
-      if (!shouldAcceptViolation(categoryGate, sig.eventType, t)) continue;
-      if (sig.eventType === "phone_detected") acceptedPhones++;
-      else if (sig.eventType === "secondary_person_detected") acceptedMulti++;
-      else falseAlerts++;
-    }
-  }
-
-  assert.equal(acceptedPhones, 2, `Expected 2 phone episodes across 500 ticks, got ${acceptedPhones}`);
-  assert.equal(acceptedMulti, 1, `Expected 1 multi-person episode across 500 ticks, got ${acceptedMulti}`);
-  assert.equal(falseAlerts, 0, `Expected 0 false alerts, got ${falseAlerts}`);
+test("category gate: fullscreen exits are not swallowed by a recent tab/blur alert", () => {
+  const cats: Record<string, number> = {};
+  assert.equal(shouldAcceptViolation(cats, "window_blur", 100_000), true);
+  assert.equal(shouldAcceptViolation(cats, "fullscreen_exit", 100_200), true);
+  assert.equal(shouldAcceptViolation(cats, "tab_hidden", 101_000), false);
+  assert.equal(shouldAcceptViolation(cats, "secondary_person_detected", 100_000), true);
+  assert.equal(shouldAcceptViolation(cats, "SECONDARY_PERSON_DETECTED", 109_000), false);
 });

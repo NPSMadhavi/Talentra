@@ -117,8 +117,8 @@ export function GazeCalibrationModal({
         backgroundSize: "48px 48px, 48px 48px, 100% 100%",
       }}
     >
-      {/* Top Pill (v19 .lcbar) */}
-      <div className="absolute top-4 left-1/2 z-20 -translate-x-1/2 flex items-center gap-3.5 rounded-full border border-[#e3e8ef] bg-white pl-4 pr-1.5 py-1.5 shadow-[0_6px_20px_rgba(15,27,61,0.08)] whitespace-nowrap">
+      {/* Top Pill (v19 .lcbar) — sits below the top dot and its label so it never covers them */}
+      <div className={`absolute ${started ? "top-[112px]" : "top-4"} left-1/2 z-20 -translate-x-1/2 flex items-center gap-3.5 rounded-full border border-[#e3e8ef] bg-white pl-4 pr-1.5 py-1.5 shadow-[0_6px_20px_rgba(15,27,61,0.08)] whitespace-nowrap`}>
         <b className="text-[14px] font-bold text-[#0f1b3d]">Look check</b>
         <div className="flex items-center gap-1.5">
           {Array.from({ length: total }).map((_, idx) => (
@@ -206,7 +206,7 @@ export function GazeCalibrationModal({
       ) : (
         <>
           {error && (
-            <div className="absolute top-16 left-1/2 z-20 -translate-x-1/2 rounded-xl border border-[#c2362f] bg-[#fdeeed] px-4 py-2 text-xs font-medium text-[#0f1b3d]">
+            <div className="absolute top-[164px] left-1/2 z-20 -translate-x-1/2 rounded-xl border border-[#c2362f] bg-[#fdeeed] px-4 py-2 text-xs font-medium text-[#0f1b3d]">
               {error}
             </div>
           )}
@@ -297,25 +297,25 @@ export function GazeCalibrationModal({
                 >
                   <span className="h-5 w-5 rounded-full bg-[#1a77a7] shadow-[0_0_0_7px_rgba(27,154,184,0.18)]" />
                 </span>
-                <span className="absolute top-full mt-2 left-1/2 -translate-x-1/2 rounded-full border border-[#d3e8f2] bg-white px-3 py-0.5 text-[12.5px] font-semibold text-[#146592] shadow-xs whitespace-nowrap">
+                <span className={`absolute ${pt.key === "BOTTOM" ? "bottom-full mb-2" : "top-full mt-2"} left-1/2 -translate-x-1/2 rounded-full border border-[#d3e8f2] bg-white px-3 py-0.5 text-[12.5px] font-semibold text-[#146592] shadow-xs whitespace-nowrap`}>
                   {isTraveling ? "Follow the dot" : sampling ? `Keep looking… ${remainingSec}s` : "Click"}
                 </span>
               </button>
             );
           })}
 
-          {/* Bottom-center Live Camera Preview (.lccam) */}
-          <div className="absolute bottom-14 left-1/2 z-20 -translate-x-1/2 flex flex-col items-center gap-1.5">
+          {/* Live camera preview + hint, lifted above the bottom dot so the dot stays fully visible */}
+          <div className="absolute bottom-[132px] left-1/2 z-20 -translate-x-1/2 flex flex-col items-center gap-2">
             <div className="overflow-hidden rounded-[10px] border-2 border-white bg-[#0f1b3d] shadow-[0_6px_18px_rgba(15,27,61,0.2)] w-[132px] aspect-[4/3] relative">
               <video ref={videoRef} autoPlay muted playsInline className="h-full w-full object-cover scale-x-[-1]" />
               <span className="absolute left-1.5 top-1.5 rounded-full bg-[#0f1b3d]/80 px-2 py-0.5 text-[10px] font-semibold text-white">
                 Live
               </span>
             </div>
+            <p className="rounded-full bg-white/90 px-3 py-1 text-center text-[13px] text-[#5d6985] whitespace-nowrap">
+              Keep your head still. Click each dot when ready.
+            </p>
           </div>
-          <p className="absolute inset-x-0 bottom-5 text-center text-[14px] text-[#5d6985]">
-            Keep your head still. Click each dot when ready.
-          </p>
         </>
       )}
     </div>,

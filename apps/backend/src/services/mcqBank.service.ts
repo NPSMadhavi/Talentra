@@ -2,6 +2,7 @@ import { prisma, type Job } from "@verity/db";
 import { aiEnabled, env } from "../config/env.js";
 import { logger } from "../utils/logger.js";
 import { callAiJson } from "./ai.service.js";
+import { balanceAnswerPositions, McqDeduper, normalizeMcq } from "./mcqQuality.service.js";
 
 export interface McqBankItem {
   id: string;
@@ -146,7 +147,7 @@ type BankJob = Pick<Job, "id" | "title" | "department" | "summary" | "experience
 
 const plainText = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
 
-async function fetchCompactMcqBatch(
+export async function fetchCompactMcqBatch(
   job: BankJob,
   pillar: string,
   count: number,
@@ -155,46 +156,96 @@ async function fetchCompactMcqBatch(
 ): Promise<McqBankItem[]> {
   if (!aiEnabled || !env.AI_BASE_URL) return [];
 
-  const avoidText = avoidSnippets.length > 0 ? `\nAvoid topics: ${avoidSnippets.slice(0, 10).join("; ")}` : "";
+  const avoidText =
+    avoidSnippets.length > 0
+      ? `\nThese questions already exist — do NOT repeat or rephrase them:\n- ${avoidSnippets.slice(0, 40).join("\n- ")}`
+      : "";
   const keywords = (job.keywords || []).slice(0, 25).join(", ");
-  const prompt = `Generate ${count} distinct, practical MCQs for the role "${job.title}"${job.department ? ` (${job.department})` : ""}, focused on: ${pillar}.
-Every question must test knowledge a working ${job.title} needs, in that profession's own subject matter.${keywords ? `\nRole keywords (cover these): ${keywords}` : ""}${job.experienceText ? `\nExperience level: ${job.experienceText}` : ""}
+  const prompt = `Write ${count} multiple-choice questions for the role "${job.title}"${job.department ? ` (${job.department})` : ""}, focused on: ${pillar}.
+Every question must test knowledge a working ${job.title} needs, in that profession's own subject matter.${keywords ? `\nRole keywords (spread questions across these): ${keywords}` : ""}${job.experienceText ? `\nExperience level: ${job.experienceText}` : ""}
 JD: ${plainText(job.summary || "").slice(0, 1400)}${avoidText}
-Do not ask about software, programming or IT unless the role or keywords are about them.
+
+Rules:
+- Each question tests a DIFFERENT concept; no two questions may ask the same thing in other words.
+- Exactly 4 options, all plausible, similar in length and style. Exactly ONE is correct and factually certain.
+- NEVER use "All of the above", "None of the above", "Both A and B", "A and C" or similar combined options.
+- The correct option must not be the longest or most detailed one by habit.
+- "ans" must be the EXACT text of the correct option, copied character for character.
+- Do not ask about software, programming or IT unless the role or keywords are about them.
 Output ONLY compact JSON:
-{"items":[{"q":"question","o":["A","B","C","D"],"a":0,"c":"${pillar.split(" ")[0]}"}]}`;
+{"items":[{"q":"question","o":["option","option","option","option"],"ans":"exact text of the correct option","c":"${pillar.split(" ")[0]}"}]}`;
 
   try {
-    const res = await callAiJson<{ items?: any[]; questions?: any[] }>({
+    const res = await callAiJson<{ items?: unknown[]; questions?: unknown[] }>({
       message: prompt,
-      systemPrompt: "You write accurate assessment questions for the given profession. Output ONLY valid compact JSON with keys items:[{q,o,a,c}]. No markdown.",
-      temperature: 0.35,
+      systemPrompt:
+        "You are a senior examiner writing accurate, unambiguous assessment questions for the given profession. Output ONLY valid compact JSON with keys items:[{q,o,ans,c}]. No markdown.",
+      temperature: 0.5,
       timeoutMs: 90_000,
     });
     const list = Array.isArray(res?.items) ? res.items : Array.isArray(res?.questions) ? res.questions : [];
     const out: McqBankItem[] = [];
-    for (let i = 0; i < list.length; i++) {
-      const r = list[i];
-      const qText = String(r?.q || r?.prompt || "").trim();
-      const rawOpts = Array.isArray(r?.o) ? r.o : Array.isArray(r?.options) ? r.options : [];
-      const opts = rawOpts.map(String).filter(Boolean).slice(0, 4);
-      if (!qText || opts.length < 2) continue;
-      while (opts.length < 4) opts.push(`Option ${opts.length + 1}`);
-      const ansIdx = typeof r?.a === "number" ? r.a : typeof r?.correctOptionIndex === "number" ? r.correctOptionIndex : 0;
+    list.forEach((raw, i) => {
+      const q = normalizeMcq(raw);
+      if (!q) return;
       out.push({
         id: `mcq-${job.id.slice(-5)}-b${batchIndex}-${i}-${Date.now()}`,
-        prompt: qText,
-        options: opts,
-        correctOptionIndex: ansIdx >= 0 && ansIdx < opts.length ? ansIdx : 0,
-        category: String(r?.c || r?.category || pillar.split("&")[0] || "Technical").trim(),
+        prompt: q.prompt,
+        options: q.options,
+        correctOptionIndex: q.correctOptionIndex,
+        category: String(q.category || pillar.split("&")[0] || "Technical").trim(),
         points: 10,
         selected: false,
       });
-    }
-    return out;
+    });
+    const dropped = list.length - out.length;
+    if (dropped > 0) logger.info({ batchIndex, dropped }, "MCQ batch: invalid questions dropped");
+    return verifyMcqAnswers(job, out);
   } catch (err) {
     logger.warn({ err, batchIndex, pillar }, "Parallel MCQ batch failed");
     return [];
+  }
+}
+
+/**
+ * Independent answer check: the model answers each question without seeing the key (options in a
+ * fresh order). Questions where it disagrees with the key are ambiguous or wrong and are dropped.
+ * If the check itself fails, the batch is kept as-is rather than lost.
+ */
+async function verifyMcqAnswers(job: BankJob, items: McqBankItem[]): Promise<McqBankItem[]> {
+  if (items.length === 0) return items;
+  const shuffled = items.map((q) => {
+    const order = [0, 1, 2, 3].sort(() => Math.random() - 0.5);
+    return { q, order };
+  });
+  const listing = shuffled
+    .map(({ q, order }, i) => `${i + 1}. ${q.prompt}\n${order.map((o, k) => `   ${"ABCD"[k]}) ${q.options[o]}`).join("\n")}`)
+    .join("\n");
+  try {
+    const res = await callAiJson<{ answers?: Array<{ n?: number; a?: string }> }>({
+      message: `You are an expert ${job.title}. Answer each question with the single best option letter. If a question has no single clearly correct option, answer "X".\n\n${listing}\n\nOutput ONLY JSON: {"answers":[{"n":1,"a":"B"}]}`,
+      systemPrompt: "Answer multiple-choice questions accurately. Output ONLY valid compact JSON. No markdown.",
+      temperature: 0,
+      timeoutMs: 90_000,
+    });
+    const answers = Array.isArray(res?.answers) ? res.answers : [];
+    if (answers.length === 0) return items;
+    const byNumber = new Map(answers.map((a) => [Number(a?.n), String(a?.a ?? "").trim().toUpperCase()]));
+    const kept = shuffled
+      .filter(({ q, order }, i) => {
+        const letter = byNumber.get(i + 1);
+        if (!letter) return true; // unanswered by the checker: keep
+        const k = "ABCD".indexOf(letter[0] ?? "");
+        return k >= 0 && order[k] === q.correctOptionIndex;
+      })
+      .map(({ q }) => q);
+    if (kept.length < items.length) {
+      logger.info({ jobId: job.id, checked: items.length, dropped: items.length - kept.length }, "MCQ answer check dropped disputed questions");
+    }
+    return kept;
+  } catch (err) {
+    logger.warn({ err }, "MCQ answer check failed; keeping batch");
+    return items;
   }
 }
 
@@ -237,16 +288,13 @@ async function _generateMcqBank100Internal(
 ): Promise<JobMcqBankConfig> {
   const jobRow = await prisma.job.findUniqueOrThrow({ where: { id: jobId }, include: { requirements: true } });
   const job: BankJob = { ...jobRow, keywords: jobRow.requirements.flatMap((r) => r.keywords) };
-  const seen = new Set<string>();
+  const deduper = new McqDeduper();
   const collected: McqBankItem[] = [];
 
   const addUnique = (items: McqBankItem[]) => {
     for (const item of items) {
       if (collected.length >= 100) break;
-      const norm = item.prompt.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 90);
-      if (!norm || seen.has(norm)) continue;
-      seen.add(norm);
-      collected.push(item);
+      if (deduper.add(item)) collected.push(item);
     }
   };
 
@@ -263,7 +311,7 @@ async function _generateMcqBank100Internal(
   for (let pass = 0; pass < 5 && collected.length < 100 && aiEnabled && env.AI_BASE_URL; pass++) {
     const deficit = 100 - collected.length;
     const topUpBatches = Math.min(3, Math.ceil(deficit / 20));
-    const avoid = collected.slice(-15).map((q) => q.prompt.slice(0, 50));
+    const avoid = [...collected].sort(() => Math.random() - 0.5).slice(0, 40).map((q) => q.prompt.slice(0, 90));
     const phase2 = await Promise.all(
       Array.from({ length: topUpBatches }, (_, i) =>
         fetchCompactMcqBatch(
@@ -279,7 +327,8 @@ async function _generateMcqBank100Internal(
   }
 
   // Pre-check top `curatedTargetCount` (70) while entering Selection Mode (`confirmed: false`)
-  const finalQuestions = collected.slice(0, 100).map((q, idx) => ({
+  // Correct answers evenly spread over A–D (the model tends to favour one position).
+  const finalQuestions = balanceAnswerPositions(collected.slice(0, 100)).map((q, idx) => ({
     ...q,
     selected: idx < curatedTargetCount,
   }));

@@ -13,9 +13,122 @@ from ..monitors.usb import USBMonitorService, usb_device_label
 from ..proctoring.telemetry import ProctoringTelemetryEngine
 from ..utils import info, warn
 
+class StatusSnapshot:
+    """Refreshes the hardware snapshot in the background (default every second)."""
+
+    def __init__(self, engine: ProctoringTelemetryEngine, usb_monitor: Optional[USBMonitorService], interval: float = 1.0) -> None:
+        self.engine = engine
+        self.usb_monitor = usb_monitor
+        self.interval = interval
+        self._payload: Optional[dict[str, Any]] = None
+        self._lock = threading.Lock()
+        self._stop = threading.Event()
+        self._thread: Optional[threading.Thread] = None
+
+    def get(self) -> Optional[dict[str, Any]]:
+        with self._lock:
+            return self._payload
+
+    def _refresh(self) -> None:
+        try:
+            payload = build_status_payload(self.engine, self.usb_monitor)
+            with self._lock:
+                self._payload = payload
+        except Exception as exc:  # keep serving the last good snapshot
+            warn(f"Status refresh failed: {exc}")
+
+    def _run(self) -> None:
+        # WMI needs COM initialised on this thread (Windows only).
+        try:
+            import pythoncom  # type: ignore
+            pythoncom.CoInitialize()
+        except Exception:
+            pass
+        while not self._stop.is_set():
+            self._refresh()
+            self._stop.wait(self.interval)
+
+    def start(self) -> None:
+        self._refresh()
+        self._thread = threading.Thread(target=self._run, daemon=True)
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._stop.set()
+
+
+def build_status_payload(engine: ProctoringTelemetryEngine, usb_monitor: Optional[USBMonitorService]) -> dict[str, Any]:
+    """Collect the full hardware snapshot (slow on Windows: several WMI queries)."""
+    usb_devices = usb_monitor.get_state() if usb_monitor else {}
+    formatted_usb = [
+        {"id": k, "label": usb_device_label(v)}
+        for k, v in (usb_devices or {}).items()
+    ]
+    displays = get_display_state() or {}
+    formatted_displays = [{"instance": k, "type": v} for k, v in displays.items()]
+    ethernet = get_ethernet_state() or {}
+    formatted_ethernet = [{"interface": k, "connected": v[0], "name": v[1]} for k, v in ethernet.items()]
+    removable = get_removable_media_state() or {}
+    high_speed_bus = get_high_speed_bus_state() or {}
+    power_details = get_power_details()
+
+    # Also check if any USB device label indicates a USB-C / Type-C / PD / Dock cable
+    usbc_usb_match = any(
+        any(tok in d["label"].lower() for tok in ("type-c", "usb-c", "usbc", "ucsi", "power delivery", "billboard"))
+        for d in formatted_usb
+    )
+    power_data_capable = bool(power_details.get("dataCapable")) or (bool(power_details.get("connected")) and usbc_usb_match)
+
+    external_data_ports: list[dict[str, str]] = []
+    for d in formatted_usb:
+        external_data_ports.append({"category": "USB", "label": d["label"]})
+    for disp in formatted_displays:
+        external_data_ports.append({"category": "DISPLAY", "label": f"External Display ({disp['type']})"})
+    for eth in formatted_ethernet:
+        if eth.get("connected"):
+            external_data_ports.append({"category": "ETHERNET", "label": f"Ethernet Adapter ({eth['name']})"})
+    for k, v in (removable.items() if isinstance(removable, dict) else []):
+        external_data_ports.append({"category": "STORAGE", "label": f"Removable Storage ({k}: {v})"})
+    for k, v in (high_speed_bus.items() if isinstance(high_speed_bus, dict) else []):
+        external_data_ports.append({"category": "HIGH_SPEED_BUS", "label": f"High-Speed Bus ({k}: {v})"})
+    if power_data_capable:
+        external_data_ports.append({
+            "category": "POWER_USBC",
+            "label": "USB Type-C Power Cable (Data-Capable Port — Use non-data barrel charger or battery)",
+        })
+
+    payload = {
+        "status": "ONLINE",
+        "proctoringMode": "HIGH_ASSURANCE",
+        "power": {
+            "connected": power_details.get("connected"),
+            "powerType": "USB_C_PD" if power_data_capable else power_details.get("powerType", "AC_BARREL"),
+            "dataCapable": power_data_capable,
+            "label": "USB Type-C Power Cable (Alert: Data Transfer Possible)" if power_data_capable else power_details.get("label", "AC Power"),
+        },
+        "usb": {
+            "count": len(formatted_usb),
+            "devices": formatted_usb,
+        },
+        "displays": {
+            "count": len(formatted_displays),
+            "externalDisplays": formatted_displays,
+            "multiDisplayDetected": len(formatted_displays) > 0,
+        },
+        "ethernet": formatted_ethernet,
+        "removableStorage": removable,
+        "highSpeedBus": high_speed_bus,
+        "portsClear": len(external_data_ports) == 0,
+        "externalDataPorts": external_data_ports,
+        "violations": engine.get_summary(),
+    }
+    return payload
+
+
 class ProctoringRequestHandler(BaseHTTPRequestHandler):
     engine: ProctoringTelemetryEngine
     usb_monitor: Optional[USBMonitorService]
+    snapshot: Optional[StatusSnapshot] = None
 
     def _send_cors_headers(self) -> None:
         self.send_header("Access-Control-Allow-Origin", "*")
@@ -54,70 +167,10 @@ class ProctoringRequestHandler(BaseHTTPRequestHandler):
             self.end_headers()
 
     def _handle_status(self) -> None:
-        usb_devices = self.usb_monitor.get_state() if self.usb_monitor else {}
-        formatted_usb = [
-            {"id": k, "label": usb_device_label(v)}
-            for k, v in (usb_devices or {}).items()
-        ]
-        displays = get_display_state() or {}
-        formatted_displays = [{"instance": k, "type": v} for k, v in displays.items()]
-        ethernet = get_ethernet_state() or {}
-        formatted_ethernet = [{"interface": k, "connected": v[0], "name": v[1]} for k, v in ethernet.items()]
-        removable = get_removable_media_state() or {}
-        high_speed_bus = get_high_speed_bus_state() or {}
-        power_details = get_power_details()
-
-        # Also check if any USB device label indicates a USB-C / Type-C / PD / Dock cable
-        usbc_usb_match = any(
-            any(tok in d["label"].lower() for tok in ("type-c", "usb-c", "usbc", "ucsi", "power delivery", "billboard"))
-            for d in formatted_usb
-        )
-        power_data_capable = bool(power_details.get("dataCapable")) or (bool(power_details.get("connected")) and usbc_usb_match)
-
-        external_data_ports: list[dict[str, str]] = []
-        for d in formatted_usb:
-            external_data_ports.append({"category": "USB", "label": d["label"]})
-        for disp in formatted_displays:
-            external_data_ports.append({"category": "DISPLAY", "label": f"External Display ({disp['type']})"})
-        for eth in formatted_ethernet:
-            if eth.get("connected"):
-                external_data_ports.append({"category": "ETHERNET", "label": f"Ethernet Adapter ({eth['name']})"})
-        for k, v in (removable.items() if isinstance(removable, dict) else []):
-            external_data_ports.append({"category": "STORAGE", "label": f"Removable Storage ({k}: {v})"})
-        for k, v in (high_speed_bus.items() if isinstance(high_speed_bus, dict) else []):
-            external_data_ports.append({"category": "HIGH_SPEED_BUS", "label": f"High-Speed Bus ({k}: {v})"})
-        if power_data_capable:
-            external_data_ports.append({
-                "category": "POWER_USBC",
-                "label": "USB Type-C Power Cable (Data-Capable Port — Use non-data barrel charger or battery)",
-            })
-
-        payload = {
-            "status": "ONLINE",
-            "proctoringMode": "HIGH_ASSURANCE",
-            "power": {
-                "connected": power_details.get("connected"),
-                "powerType": "USB_C_PD" if power_data_capable else power_details.get("powerType", "AC_BARREL"),
-                "dataCapable": power_data_capable,
-                "label": "USB Type-C Power Cable (Alert: Data Transfer Possible)" if power_data_capable else power_details.get("label", "AC Power"),
-            },
-            "usb": {
-                "count": len(formatted_usb),
-                "devices": formatted_usb,
-            },
-            "displays": {
-                "count": len(formatted_displays),
-                "externalDisplays": formatted_displays,
-                "multiDisplayDetected": len(formatted_displays) > 0,
-            },
-            "ethernet": formatted_ethernet,
-            "removableStorage": removable,
-            "highSpeedBus": high_speed_bus,
-            "portsClear": len(external_data_ports) == 0,
-            "externalDataPorts": external_data_ports,
-            "violations": self.engine.get_summary(),
-        }
-
+        # Served from the background snapshot so the browser never waits on WMI.
+        payload = self.snapshot.get() if self.snapshot else None
+        if payload is None:
+            payload = build_status_payload(self.engine, self.usb_monitor)
         data = json.dumps(payload).encode("utf-8")
         self.send_response(200)
         self._send_cors_headers()
@@ -187,12 +240,16 @@ class ProctoringApiServer:
         self.host = host
         self.port = port
         self.server: Optional[ThreadingHTTPServer] = None
+        self.snapshot: Optional[StatusSnapshot] = None
         self.thread: Optional[threading.Thread] = None
 
     def start(self) -> bool:
         handler = ProctoringRequestHandler
         handler.engine = self.engine
         handler.usb_monitor = self.usb_monitor
+        self.snapshot = StatusSnapshot(self.engine, self.usb_monitor)
+        self.snapshot.start()
+        handler.snapshot = self.snapshot
 
         try:
             self.server = ThreadingHTTPServer((self.host, self.port), handler)
@@ -205,6 +262,8 @@ class ProctoringApiServer:
             return False
 
     def stop(self) -> None:
+        if self.snapshot:
+            self.snapshot.stop()
         if self.server:
             self.server.shutdown()
             self.server.server_close()

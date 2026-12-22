@@ -1,3 +1,4 @@
+import { McqDeduper, normalizeMcq } from "./mcqQuality.service.js";
 import { resumeSummarySchema, type ResumeSummary } from "@verity/shared";
 import { aiEnabled, env } from "../config/env.js";
 import { logger } from "../utils/logger.js";
@@ -466,8 +467,10 @@ Requirements:
 1. The Target Role, its required skills and the Job Description decide the subject matter. Use the candidate's skills only to calibrate depth.
 2. Write in that profession's own subject matter (e.g. a Chemical Engineer gets process, thermodynamics, safety and plant questions). Never ask about software, programming or IT unless the role is about them.
 3. Calibrate difficulty to the stated experience level.
-4. Generate practical, real-world questions with 4 distinct options and one clear correct answer.
-4. Output ONLY valid JSON matching this exact structure:
+4. Generate practical, real-world questions with 4 distinct, plausible options and exactly one clearly correct answer. Every question tests a different concept.
+5. Never use "All of the above", "None of the above", "Both A and B" or any combined option.
+6. Add "answer": the EXACT text of the correct option, copied character for character.
+7. Output ONLY valid JSON matching this exact structure:
 {
   "title": "Title of the Assessment",
   "topics": ["Topic 1", "Topic 2", "Topic 3"],
@@ -476,6 +479,7 @@ Requirements:
     {
       "prompt": "Clear, practical technical question text?",
       "options": ["Option A", "Option B", "Option C", "Option D"],
+      "answer": "Option A",
       "correctOptionIndex": 0,
       "points": 20,
       "category": "Core Competency",
@@ -541,13 +545,19 @@ export async function generateCandidateAssessmentQuestions(input: {
       });
 
       if (parsed && Array.isArray(parsed.questions) && parsed.questions.length > 0) {
-        const sanitizedQuestions: GeneratedMcqQuestion[] = parsed.questions
-          .filter((q) => q && q.prompt && Array.isArray(q.options) && q.options.length >= 2)
-          .map((q, idx) =>
+        // Strict validation (exact-text answer, 4 distinct options, no "all of the above"), no repeats.
+        const deduper = new McqDeduper();
+        const valid = parsed.questions
+          .map((q) => ({ raw: q, clean: normalizeMcq(q) }))
+          .filter((x): x is { raw: (typeof parsed.questions)[number]; clean: NonNullable<ReturnType<typeof normalizeMcq>> } =>
+            Boolean(x.clean) && deduper.add(x.clean!),
+          );
+        const sanitizedQuestions: GeneratedMcqQuestion[] = valid
+          .map(({ raw: q, clean }, idx) =>
             shuffleQuestionOptions({
-              prompt: String(q.prompt).trim(),
-              options: q.options.map(String).slice(0, 4),
-              correctOptionIndex: typeof q.correctOptionIndex === "number" ? Math.max(0, Math.min(3, q.correctOptionIndex)) : 0,
+              prompt: clean.prompt,
+              options: clean.options,
+              correctOptionIndex: clean.correctOptionIndex,
               points: Number(q.points) || Math.round(100 / count) || 20,
               category: String(q.category || jobSkills[idx % Math.max(1, jobSkills.length)] || role).trim(),
               difficulty: (["EASY", "MEDIUM", "HARD"].includes(String(q.difficulty).toUpperCase())

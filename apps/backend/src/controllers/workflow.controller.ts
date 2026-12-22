@@ -1,3 +1,4 @@
+import { answersToCanonical } from "../services/optionShuffle.service.js";
 import { decideFinalRound, heldFinalRound } from "../services/roundStatus.service.js";
 import { prisma, type Prisma } from "@verity/db";
 import { resumeSummarySchema } from "@verity/shared";
@@ -297,9 +298,9 @@ export const getRound1State = ah(async (req, res) => {
 export const submitRound1 = ah(async (req, res) => {
   const tenant = tenantOf(req);
   const { appId } = req.params;
-  const { answers = {}, attemptId: submittedAttemptId } = req.body || {};
+  const { answers: displayAnswers = {}, attemptId: submittedAttemptId } = req.body || {};
 
-  if (!answers || typeof answers !== "object" || Array.isArray(answers)) {
+  if (!displayAnswers || typeof displayAnswers !== "object" || Array.isArray(displayAnswers)) {
     throw new HttpError(400, "invalid_answers", "Assessment answers payload must be an object.");
   }
   if (typeof submittedAttemptId !== "string" || !submittedAttemptId) {
@@ -331,6 +332,8 @@ export const submitRound1 = ah(async (req, res) => {
 
   // Grade responses accurately & build per-question review breakdown
   const dbQuestions = invite.template.questions;
+  // The candidate saw this attempt's shuffled option order: grade against the canonical order.
+  const answers = answersToCanonical(invite.attempt.id, dbQuestions, displayAnswers) as Record<string, any>;
   let totalPoints = 0;
   let earnedPoints = 0;
   let answeredCount = 0;

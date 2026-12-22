@@ -5,6 +5,8 @@ import {
   detectHeadTurnFromKeypoints,
   evaluateClientProctorTick,
   extractGazeAndHeadFromLandmarks,
+  GazeTracker,
+  isGazeCalibrationProfile,
   isPhoneLabel,
   type GazeCalibrationProfile,
   type NormalizedBox,
@@ -35,22 +37,28 @@ const FACE_LANDMARKER_MODEL =
   "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task";
 const FACE_DETECTOR_MODEL =
   "https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite";
+/** EfficientDet-Lite2 (448px input) finds small phones far better than Lite0; Lite0 is the fallback. */
 const OBJECT_DETECTOR_MODEL =
+  "https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite2/float16/1/efficientdet_lite2.tflite";
+const OBJECT_DETECTOR_FALLBACK_MODEL =
   "https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite0/float16/1/efficientdet_lite0.tflite";
+/** Frame analysis interval. */
+const TICK_MS = 350;
+/** Remote RF-DETR phone hits must be at least this confident to be fused in. */
+const REMOTE_PHONE_MIN_CONFIDENCE = 0.5;
 
 const CALIBRATION_STORAGE_KEY = "bh_gaze_calibration_active";
 
-export function loadActiveGazeCalibration(): GazeCalibrationProfile {
+/** The look-check profile saved before the exam, or null (the engine then self-calibrates). */
+export function loadActiveGazeCalibration(): GazeCalibrationProfile | null {
   try {
     const raw = localStorage.getItem(CALIBRATION_STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (parsed && typeof parsed.leftThresh === "number" && typeof parsed.rightThresh === "number") {
-        return parsed as GazeCalibrationProfile;
-      }
+      if (isGazeCalibrationProfile(parsed)) return parsed;
     }
   } catch {}
-  return DEFAULT_GAZE_CALIBRATION;
+  return null;
 }
 
 export function saveActiveGazeCalibration(profile: GazeCalibrationProfile): void {
@@ -142,7 +150,9 @@ export function useClientVisionProctor({
     };
 
     const state = createInitialClientProctorState();
-    const calibration = loadActiveGazeCalibration();
+    const savedCalibration = loadActiveGazeCalibration();
+    const calibration = savedCalibration ?? DEFAULT_GAZE_CALIBRATION;
+    const gazeTracker = new GazeTracker(savedCalibration);
     let lastTimestamp = -1;
     let tickCount = 0;
 
@@ -159,6 +169,19 @@ export function useClientVisionProctor({
         const vision = await FilesetResolver.forVisionTasks(MEDIAPIPE_WASM_ROOT);
         if (cancelled) return;
 
+        const makeObjectDetector = async (modelAssetPath: string) => {
+          const opts = (delegate: "GPU" | "CPU") => ({
+            baseOptions: { modelAssetPath, delegate },
+            runningMode: "VIDEO",
+            // Only the classes the rules use: nothing else can ever be reported as a phone.
+            categoryAllowlist: ["cell phone", "person"],
+            scoreThreshold: 0.3,
+            maxResults: 6,
+          });
+          return ObjectDetector.createFromOptions(vision, opts("GPU")).catch(() =>
+            ObjectDetector.createFromOptions(vision, opts("CPU")),
+          );
+        };
         const [flRes, odRes] = await Promise.allSettled([
           FaceLandmarker.createFromOptions(vision, {
             baseOptions: { modelAssetPath: FACE_LANDMARKER_MODEL },
@@ -168,12 +191,7 @@ export function useClientVisionProctor({
             minFacePresenceConfidence: 0.58,
             minTrackingConfidence: 0.58,
           }),
-          ObjectDetector.createFromOptions(vision, {
-            baseOptions: { modelAssetPath: OBJECT_DETECTOR_MODEL },
-            runningMode: "VIDEO",
-            scoreThreshold: 0.26,
-            maxResults: 10,
-          }),
+          makeObjectDetector(OBJECT_DETECTOR_MODEL).catch(() => makeObjectDetector(OBJECT_DETECTOR_FALLBACK_MODEL)),
         ]);
 
         if (cancelled) {
@@ -218,16 +236,26 @@ export function useClientVisionProctor({
       if (cancelled) return;
       setStatus((s) => ({ ...s, ready: true, engineStatus: engineMode, logs: [...logs] }));
 
+      let busy = false;
       timer = window.setInterval(async () => {
-        if (cancelled) return;
+        if (cancelled || busy) return;
+        busy = true;
+        try {
+          await runTick();
+        } finally {
+          busy = false;
+        }
+      }, TICK_MS);
+
+      async function runTick() {
         if (video.readyState < 2 || video.videoWidth === 0 || video.videoHeight === 0) return;
         tickCount++;
         const vw = video.videoWidth || 640;
         const vh = video.videoHeight || 480;
         const nowWall = Date.now();
 
-        // Optional backend RF-DETR Object Detection boost every 550ms
-        if (yoloCtx && !yoloInFlight && nowWall - lastYoloCallMs >= 550) {
+        // Optional backend RF-DETR Object Detection boost every 700ms
+        if (yoloCtx && !yoloInFlight && nowWall - lastYoloCallMs >= 700) {
           yoloInFlight = true;
           lastYoloCallMs = nowWall;
           try {
@@ -296,10 +324,12 @@ export function useClientVisionProctor({
                   faces.push(metrics.bbox);
                 }
                 if (idx === 0) {
-                  gazeZone = metrics.gazeZone;
-                  headOrientation = metrics.headOrientation;
-                  headYawDeg = metrics.yaw;
-                  headPitchDeg = metrics.pitch;
+                  // Smoothed, calibrated on/off-screen decision (not raw per-frame iris jitter).
+                  const tracked = gazeTracker.update(metrics);
+                  gazeZone = tracked.gazeZone;
+                  headOrientation = tracked.headOrientation;
+                  headYawDeg = tracked.yaw;
+                  headPitchDeg = tracked.pitch;
                   eyeClosed = metrics.eyeClosed;
                 }
               }
@@ -387,7 +417,7 @@ export function useClientVisionProctor({
           } catch {}
         }
 
-        if (yoloActive && nowWall - lastYoloSuccessMs <= 2200) {
+        if (yoloActive && nowWall - lastYoloSuccessMs <= 1500) {
           for (const d of latestYoloDetections) {
             const label = String(d.label || "").toLowerCase();
             const score = Number(d.confidence || 0);
@@ -397,7 +427,7 @@ export function useClientVisionProctor({
               : { x: 0, y: 0, w: 0, h: 0, confidence: score, label };
             labels.push(`${label} (${Math.round(score * 100)}%)`);
             if (label === "person") persons.push(box);
-            else if (isPhoneLabel(label)) phoneHits.push(box);
+            else if (isPhoneLabel(label) && score >= REMOTE_PHONE_MIN_CONFIDENCE) phoneHits.push(box);
           }
         }
 
@@ -440,7 +470,7 @@ export function useClientVisionProctor({
           noPersonAlert: evalRes.noPersonAlert,
           logs: [...logs],
         });
-      }, 500);
+      }
     }
 
     void init();

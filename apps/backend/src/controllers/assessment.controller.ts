@@ -6,6 +6,7 @@ import { storeBuffer } from "../services/file.service.js";
 import { internalEvent, publishMilestone } from "../services/notification.service.js";
 import { ah, conflict, HttpError, notFound, parse } from "../utils/errors.js";
 import { ensureRound1QuestionsGenerated, onRound1SubmittedAuto } from "../services/automation.service.js";
+import { answersToCanonical, answersToDisplay, questionsForAttempt } from "../services/optionShuffle.service.js";
 import { tenantOf, userOf } from "../utils/request.js";
 import { addMs, minutes } from "../utils/time.js";
 
@@ -64,16 +65,26 @@ const inviteDto = (inv: Awaited<ReturnType<typeof ownedInvite>>): AssessmentInvi
     : null,
 });
 
-/** Questions without correct answers or points. */
-const attemptDto = (attempt: Awaited<ReturnType<typeof ownedAttempt>>): AttemptDto => ({
-  id: attempt.id,
-  deadlineAt: attempt.deadlineAt.toISOString(),
-  serverNow: new Date().toISOString(),
-  questions: [...attempt.invite.template.questions]
-    .sort((a, b) => a.order - b.order)
-    .map((q) => ({ id: q.id, order: q.order, type: q.type, prompt: q.prompt, options: q.options })),
-  answers: (attempt.answers as AttemptDto["answers"]) ?? {},
-});
+/**
+ * Questions without correct answers or points, in this attempt's own question and option order
+ * (every candidate gets a different order; answers go back to the browser in that order too).
+ */
+const attemptDto = (attempt: Awaited<ReturnType<typeof ownedAttempt>>): AttemptDto => {
+  const questions = attempt.invite.template.questions;
+  return {
+    id: attempt.id,
+    deadlineAt: attempt.deadlineAt.toISOString(),
+    serverNow: new Date().toISOString(),
+    questions: questionsForAttempt(attempt.id, questions).map((q, idx) => ({
+      id: q.id,
+      order: idx + 1,
+      type: q.type,
+      prompt: q.prompt,
+      options: q.options,
+    })),
+    answers: answersToDisplay(attempt.id, questions, (attempt.answers as Record<string, unknown>) ?? {}) as AttemptDto["answers"],
+  };
+};
 
 /** Recording chunks from MediaRecorder (camera or screen), uploaded in order. */
 
@@ -148,7 +159,9 @@ export const saveAnswers = ah(async (req, res) => {
     if (Array.isArray(v) && v.some((i) => i >= q.options.length)) throw new HttpError(422, "answer_out_of_range");
     if (q.type === "SINGLE_CHOICE" && Array.isArray(v) && v.length > 1) throw new HttpError(422, "single_choice_only");
   }
-  const merged = { ...((attempt.answers as Record<string, unknown>) ?? {}), ...answers };
+  // The browser sends indices in this attempt's shuffled option order; store the canonical ones.
+  const canonical = answersToCanonical(attempt.id, questions, answers);
+  const merged = { ...((attempt.answers as Record<string, unknown>) ?? {}), ...canonical };
   await prisma.assessmentAttempt.update({ where: { id: attempt.id }, data: { answers: merged as Prisma.InputJsonValue } });
   res.status(204).end();
 });

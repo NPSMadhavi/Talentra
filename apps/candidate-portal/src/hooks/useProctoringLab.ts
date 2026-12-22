@@ -353,13 +353,15 @@ export function useProctoringLab({
               if (pts) {
                 const metrics = extractGazeAndHeadFromLandmarks(pts);
                 if (metrics) {
-                  localCalSamplesRef.current.push({
-                    target,
-                    hRatio: metrics.hRatio,
-                    vRatio: metrics.vRatio,
-                    yaw: metrics.yaw,
-                    pitch: metrics.pitch,
-                  });
+                  if (!metrics.eyeClosed) {
+                    localCalSamplesRef.current.push({
+                      target,
+                      gazeX: metrics.gazeX,
+                      gazeY: metrics.gazeY,
+                      yaw: metrics.yaw,
+                      pitch: metrics.pitch,
+                    });
+                  }
                   acceptedCount++;
                 }
               }

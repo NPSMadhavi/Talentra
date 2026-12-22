@@ -6,11 +6,13 @@ import { Alert, Check, ChevronLeft, Shield } from "@/components/ui/icons";
 import type { useProctoring } from "@/hooks/useProctoring";
 import { useProctoringLab } from "@/hooks/useProctoringLab";
 import { useClientVisionProctor } from "@/hooks/useClientVisionProctor";
+import { usePortMonitorGuard } from "@/hooks/usePortMonitor";
 import { shouldAcceptViolation } from "@/lib/proctoringRules";
 import { GazeCalibrationModal } from "@/components/proctoring/ProctoringLabPanel";
 import type { AttemptDto } from "@verity/shared";
 import { clsx } from "clsx";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 
@@ -121,19 +123,10 @@ export function AssessmentRunner({
   // Proctoring Telemetry State
   const [violationReports, setViolationReports] = useState<ProctoringViolationReport[]>([]);
   const [isDisqualified, setIsDisqualified] = useState(false);
-  const [hardwareState, setHardwareState] = useState<{
-    power: string;
-    usbCount: number;
-    displaysCount: number;
-    isOnline: boolean;
-  }>({
-    power: "AC Power Connected",
-    usbCount: 0,
-    displaysCount: 1,
-    isOnline: portMonitorOnline,
-  });
-
-  const lastViolationTime = useRef<number>(0);
+  /** Major alerts counted so far (optimistic: updated before the server answers). */
+  const alertCountRef = useRef(0);
+  /** Server posts run one at a time so the server's count and order match the screen. */
+  const postQueueRef = useRef<Promise<void>>(Promise.resolve());
   const lastCategoryAlertAtRef = useRef<Record<string, number>>({});
   const gazeWarnCountRef = useRef<number>(0);
   const headWarnCountRef = useRef<number>(0);
@@ -151,9 +144,15 @@ export function AssessmentRunner({
     toastTimerRef.current = window.setTimeout(() => setActiveWarningToast(null), 6000);
   }, []);
 
-  // Core Violation Recorder & 5-Major-Alert Termination Rule
+  /** Stop the assessment right now (camera/screen released, runner locked); the server confirms. */
+  const lockForAlerts = useCallback(() => {
+    finished.current = true;
+    setIsDisqualified(true);
+  }, []);
+
+  // Core violation recorder & 5-major-alert stop rule.
   const recordViolation = useCallback(
-    async (
+    (
       eventType: string,
       description: string,
       severity: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL" = "HIGH",
@@ -161,96 +160,84 @@ export function AssessmentRunner({
     ) => {
       if (finished.current) return;
 
-      // Enforce per-category episode cooldowns across both client Vision AI & backend Proctoring Lab
+      // One alert per episode per category (e.g. a held phone is one alert, not one per frame).
       const now = Date.now();
-      if (now - lastViolationTime.current < 1200) return;
       if (!shouldAcceptViolation(lastCategoryAlertAtRef.current, eventType, now)) return;
-      lastViolationTime.current = now;
 
       const normType = eventType.toUpperCase();
-      // Rule 7: Bundle 5 eye gaze warnings into 1 main alert (and reset counter)
-      if (normType.includes("GAZE")) {
-        gazeWarnCountRef.current += 1;
-        if (gazeWarnCountRef.current < 5) {
-          const msg = `Eye Gaze Warning ${gazeWarnCountRef.current}/5: Keep your eyes on the exam screen.`;
+      // Gaze / head: 4 on-screen warnings first; the 5th within the exam becomes one major alert.
+      if (normType.includes("GAZE") || normType.includes("HEAD")) {
+        const ref = normType.includes("GAZE") ? gazeWarnCountRef : headWarnCountRef;
+        const label = normType.includes("GAZE") ? "Eye gaze" : "Head movement";
+        ref.current += 1;
+        if (ref.current < 5) {
+          const msg = `${label} warning ${ref.current}/5: keep your eyes on the exam screen.`;
           setSoftWarningBanner(msg);
-          showWarningToast("Gaze Warning", msg, "MEDIUM");
-          window.setTimeout(() => setSoftWarningBanner(null), 4000);
+          showWarningToast(`${label} warning`, `${description} ${msg}`, "MEDIUM");
+          window.setTimeout(() => setSoftWarningBanner(null), 5000);
           return;
         }
-        gazeWarnCountRef.current = 0;
-        description = `Repeated Eye Gaze Deviation (5 warnings bundled): ${description}`;
+        ref.current = 0;
+        description = `Repeated ${label.toLowerCase()} away from the screen (5 warnings): ${description}`;
         severity = "CRITICAL";
       }
 
-      // Rule 8: Bundle 5 head movement warnings into 1 main alert (and reset counter)
-      if (normType.includes("HEAD")) {
-        headWarnCountRef.current += 1;
-        if (headWarnCountRef.current < 5) {
-          const msg = `Head Movement Warning ${headWarnCountRef.current}/5: Keep your head centered.`;
-          setSoftWarningBanner(msg);
-          showWarningToast("Head Movement Warning", msg, "MEDIUM");
-          window.setTimeout(() => setSoftWarningBanner(null), 4000);
-          return;
-        }
-        headWarnCountRef.current = 0;
-        description = `Repeated Head Movement (5 warnings bundled): ${description}`;
-        severity = "CRITICAL";
-      }
+      // Count it and act immediately — never wait for the network to stop the exam.
+      alertCountRef.current += 1;
+      const n = alertCountRef.current;
+      const at = new Date();
+      setViolationReports((prev) => [
+        ...prev,
+        {
+          id: `local-${n}-${at.getTime()}`,
+          incidentNumber: n,
+          eventType,
+          description,
+          timestamp: at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }),
+          severity,
+          source,
+        },
+      ]);
+      showWarningToast(
+        `Proctoring alert ${Math.min(n, MAX_ALERTS)}/${MAX_ALERTS} · ${eventType.replaceAll("_", " ")}`,
+        description,
+        n >= MAX_ALERTS ? "CRITICAL" : severity,
+      );
+      if (n >= MAX_ALERTS) lockForAlerts();
 
-      // Persist on the server; it owns the count and the stop rule.
-      try {
-        const res = await fetch(`/api/t/${tenant.slug}/proctoring/telemetry`, {
-          method: "POST",
-          credentials: "include",
-          headers: { "Content-Type": "application/json", "x-verity-csrf": "1" },
-          body: JSON.stringify({ applicationId, attemptId: attempt.id, eventType, description, severity, source }),
-        });
-        const data = (await res.json().catch(() => null)) as ServerAlertResult | null;
-        if (res.ok && data?.ok) {
-          setViolationReports(
-            data.alerts.map((a) => ({
-              id: `alert-${a.incidentNumber}`,
-              incidentNumber: a.incidentNumber,
-              eventType: a.eventType,
-              description: a.description,
-              timestamp: new Date(a.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }),
-              severity: a.severity,
-              source: a.source,
-            })),
-          );
-          if (data.recorded !== false) {
-            showWarningToast(
-              `Proctoring Alert ${data.alertCount}/${data.maxAllowed} (${eventType.replaceAll("_", " ")})`,
-              description,
-              data.terminated ? "CRITICAL" : severity,
+      // Persist on the server (it records the hold, emails HR and is the source of truth on reload).
+      postQueueRef.current = postQueueRef.current.then(async () => {
+        try {
+          const res = await fetch(`/api/t/${tenant.slug}/proctoring/telemetry`, {
+            method: "POST",
+            credentials: "include",
+            keepalive: true,
+            headers: { "Content-Type": "application/json", "x-verity-csrf": "1" },
+            body: JSON.stringify({ applicationId, attemptId: attempt.id, eventType, description, severity, source }),
+          });
+          const data = (await res.json().catch(() => null)) as ServerAlertResult | null;
+          if (!res.ok || !data?.ok) return;
+          if (data.alertCount >= alertCountRef.current && data.alerts.length > 0) {
+            alertCountRef.current = data.alertCount;
+            setViolationReports(
+              data.alerts.map((a) => ({
+                id: `alert-${a.incidentNumber}`,
+                incidentNumber: a.incidentNumber,
+                eventType: a.eventType,
+                description: a.description,
+                timestamp: new Date(a.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }),
+                severity: a.severity,
+                source: a.source,
+              })),
             );
           }
-          if (data.terminated) setIsDisqualified(true);
-          return;
+          if (data.terminated) lockForAlerts();
+        } catch {
+          // offline: the local count above still enforces the stop rule
         }
-      } catch {
-        // fall through to local display; the next successful call resyncs the server count
-      }
-      setViolationReports((prev) => {
-        if (prev.length >= MAX_ALERTS) return prev;
-        const n = prev.length + 1;
-        showWarningToast(`Proctoring Alert ${n}/${MAX_ALERTS} (${eventType.replaceAll("_", " ")})`, description, severity);
-        return [
-          ...prev,
-          {
-            id: `local-${n}-${Date.now()}`,
-            incidentNumber: n,
-            eventType,
-            description,
-            timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }),
-            severity,
-            source,
-          },
-        ];
       });
     },
-    [applicationId, attempt.id, showWarningToast, tenant.slug]
+    [applicationId, attempt.id, lockForAlerts, showWarningToast, tenant.slug]
   );
 
   const proctoringLab = useProctoringLab({
@@ -348,102 +335,26 @@ export function AssessmentRunner({
     return () => offs.forEach((off) => off());
   }, [isDisqualified, proctor.camera, proctor.screen, recordViolation]);
 
-  // Poll Python Port Monitor on Port 4899
-  const lastHwAlertAtRef = useRef<number>(0);
+  // Hardware ports (local Port Monitor on 127.0.0.1:4899, or the browser's multi-screen signal).
+  usePortMonitorGuard({
+    enabled: !isDisqualified,
+    onViolation: (eventType, description, severity, source) => recordViolation(eventType, description, severity, source),
+  });
+
+  // Exam mode: hide the portal header/footer while the assessment runs.
   useEffect(() => {
-    let active = true;
-    let interval: ReturnType<typeof setInterval> | undefined;
-    const checkPortMonitor = async () => {
-      try {
-        const res = await fetch("http://127.0.0.1:4899/status", { signal: AbortSignal.timeout(1500) });
-        if (res.ok && active) {
-          const data = await res.json();
-          setHardwareState({
-            power: data.power?.label || "AC Power Connected",
-            usbCount: data.usb?.count || 0,
-            displaysCount: data.displays?.count || 1,
-            isOnline: true,
-          });
+    document.body.classList.add("exam-mode");
+    return () => document.body.classList.remove("exam-mode");
+  }, []);
 
-          const externalPorts: Array<{ category: string; label: string }> = Array.isArray(data.externalDataPorts)
-            ? data.externalDataPorts
-            : [];
-          const hasDataPort =
-            data.portsClear === false ||
-            externalPorts.length > 0 ||
-            (data.usb?.count || 0) > 0 ||
-            Boolean(data.power?.dataCapable) ||
-            Boolean(data.displays?.multiDisplayDetected);
-
-          if (hasDataPort && Date.now() - lastHwAlertAtRef.current > 15000) {
-            lastHwAlertAtRef.current = Date.now();
-            const firstLabel =
-              externalPorts[0]?.label ||
-              (data.power?.dataCapable
-                ? "USB Type-C data-capable power cable detected"
-                : data.displays?.multiDisplayDetected
-                  ? "Secondary display / HDMI connection detected by OS port monitor"
-                  : `External USB / data port detected (${data.usb?.count || 1} device)`);
-            const eventType = data.power?.dataCapable
-              ? "usbc_data_power_cable_detected"
-              : data.displays?.multiDisplayDetected
-                ? "multi_display_detected"
-                : "external_data_port_detected";
-            void recordViolation(
-              eventType,
-              `Hardware Port Alert: ${firstLabel}. Remove all external data-transfer ports immediately.`,
-              "CRITICAL",
-              "PORT_MONITOR"
-            );
-          }
-          return;
-        }
-      } catch {
-        // Stop polling localhost:4899 once connection is refused to avoid console spam
-        if (interval !== undefined) {
-          clearInterval(interval);
-          interval = undefined;
-        }
-        // Fall through to browser-native display/USB port check
-      }
-
-      if (!active) return;
-      const extendedDisplay = Boolean((window.screen as any)?.isExtended);
-      let browserUsbCount = 0;
-      try {
-        const usbDevices = (navigator as any).usb?.getDevices ? await (navigator as any).usb.getDevices() : [];
-        const hidDevices = (navigator as any).hid?.getDevices ? await (navigator as any).hid.getDevices() : [];
-        const serialPorts = (navigator as any).serial?.getPorts ? await (navigator as any).serial.getPorts() : [];
-        browserUsbCount = (usbDevices?.length || 0) + (hidDevices?.length || 0) + (serialPorts?.length || 0);
-      } catch {}
-
-      setHardwareState((prev) => ({
-        ...prev,
-        isOnline: false,
-        displaysCount: extendedDisplay ? 2 : 1,
-        usbCount: browserUsbCount,
-      }));
-
-      if ((extendedDisplay || browserUsbCount > 0) && Date.now() - lastHwAlertAtRef.current > 15000) {
-        lastHwAlertAtRef.current = Date.now();
-        void recordViolation(
-          extendedDisplay ? "multi_display_detected" : "external_data_port_detected",
-          extendedDisplay
-            ? "Hardware Port Alert: Extended / secondary display detected. Disconnect external monitors immediately."
-            : `Hardware Port Alert: ${browserUsbCount} external USB/Serial device(s) detected.`,
-          "CRITICAL",
-          extendedDisplay ? "DISPLAY_GUARD" : "PORT_MONITOR",
-        );
-      }
-    };
-
-    checkPortMonitor();
-    interval = setInterval(checkPortMonitor, 3000);
-    return () => {
-      active = false;
-      if (interval !== undefined) clearInterval(interval);
-    };
-  }, [recordViolation]);
+  // Full screen is required for the whole assessment (where the browser supports it).
+  const fullscreenSupported = typeof document !== "undefined" && Boolean(document.fullscreenEnabled);
+  const [isFullscreen, setIsFullscreen] = useState(() => Boolean(document.fullscreenElement));
+  useEffect(() => {
+    const sync = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener("fullscreenchange", sync);
+    return () => document.removeEventListener("fullscreenchange", sync);
+  }, []);
 
   // Window Focus & Browser Tab Tracking
   useEffect(() => {
@@ -471,7 +382,7 @@ export function AssessmentRunner({
 
     const handleFullscreen = () => {
       if (!document.fullscreenElement && !finished.current && !isDisqualified) {
-        void recordViolation("fullscreen_exit", "Candidate exited full-screen mode during the assessment.", "HIGH", "BROWSER_FOCUS");
+        recordViolation("fullscreen_exit", "Left full-screen mode during the assessment.", "CRITICAL", "BROWSER_FOCUS");
       }
     };
     const handleClipboard = (e: ClipboardEvent) => {
@@ -686,18 +597,6 @@ export function AssessmentRunner({
 
   return (
     <div className="flex flex-col gap-5">
-      {clientVision.noPersonAlert && (
-        <div className="rounded-xl border border-rose-300 bg-rose-50 px-4 py-2.5 text-xs font-bold text-rose-800 flex items-center gap-2 shadow-xs">
-          <Alert size={15} className="text-rose-600 shrink-0" />
-          <span>{clientVision.noPersonAlert}</span>
-        </div>
-      )}
-      {softWarningBanner && (
-        <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs font-bold text-amber-900 flex items-center gap-2 shadow-xs">
-          <Alert size={15} className="text-amber-600 shrink-0" />
-          <span>{softWarningBanner}</span>
-        </div>
-      )}
       {/* Sticky Proctoring & Timer Header Bar */}
       <div className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-ink px-5 py-3 text-white shadow-md">
         <div className="flex items-center gap-3">
@@ -739,15 +638,27 @@ export function AssessmentRunner({
         </div>
       </div>
 
-      {!document.fullscreenElement && (
-        <Button
-          variant="ghost"
-          className="self-start text-xs"
-          onClick={() => void document.documentElement.requestFullscreen().catch(() => undefined)}
-        >
-          {t("assessment.returnFullscreen")}
-        </Button>
-      )}
+      {fullscreenSupported && !isFullscreen && !submitting &&
+        createPortal(
+          <div className="fixed inset-0 z-[9997] flex items-center justify-center bg-[#0f1b3d]/85 p-6 backdrop-blur-sm">
+            <div className="w-full max-w-md rounded-2xl bg-white p-6 text-center shadow-2xl space-y-3">
+              <span className="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-rose-100 text-rose-700">
+                <Alert size={20} />
+              </span>
+              <h2 className="text-lg font-bold text-ink">Full screen is required</h2>
+              <p className="text-sm text-ink-muted">
+                Leaving full screen is recorded as a proctoring alert. Return to full screen to continue your assessment.
+              </p>
+              <Button
+                className="w-full"
+                onClick={() => void document.documentElement.requestFullscreen().catch(() => undefined)}
+              >
+                {t("assessment.returnFullscreen")}
+              </Button>
+            </div>
+          </div>,
+          document.body,
+        )}
 
       {proctor.screenWarning && <Notice tone="warn">{t("assessment.shareWholeScreen")}</Notice>}
 
@@ -1134,29 +1045,69 @@ export function AssessmentRunner({
         onCancel={proctoringLab.cancelCalibration}
       />
 
-      {activeWarningToast && (
-        <div
-          role="alert"
-          className="fixed bottom-5 right-5 z-[9998] w-full max-w-sm rounded-2xl border border-rose-300 bg-white p-4 shadow-2xl animate-in fade-in slide-in-from-bottom-4"
-        >
-          <div className="flex items-start gap-3">
-            <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-rose-100 text-rose-700">
-              <Alert size={15} />
-            </span>
-            <div className="min-w-0 flex-1">
-              <p className="text-xs font-bold uppercase tracking-wide text-rose-800">{activeWarningToast.title}</p>
-              <p className="mt-0.5 text-xs text-ink-2 leading-relaxed">{activeWarningToast.message}</p>
-            </div>
-            <button
-              type="button"
-              onClick={() => setActiveWarningToast(null)}
-              className="text-xs font-semibold text-ink-muted hover:text-ink"
-            >
-              ✕
-            </button>
-          </div>
-        </div>
-      )}
+      {(activeWarningToast || softWarningBanner || clientVision.noPersonAlert) &&
+        createPortal(
+          <div
+            role="alert"
+            aria-live="assertive"
+            className="fixed bottom-4 left-4 z-[9998] flex w-[min(380px,calc(100vw-2rem))] flex-col gap-2"
+          >
+            {clientVision.noPersonAlert && (
+              <div className="flex items-center gap-2 rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2.5 text-xs font-bold text-rose-800 shadow-lg">
+                <Alert size={15} className="shrink-0 text-rose-600" />
+                <span>{clientVision.noPersonAlert}</span>
+              </div>
+            )}
+            {softWarningBanner && !activeWarningToast && (
+              <div className="flex items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs font-bold text-amber-900 shadow-lg">
+                <Alert size={15} className="shrink-0 text-amber-600" />
+                <span>{softWarningBanner}</span>
+              </div>
+            )}
+            {activeWarningToast && (
+              <div
+                className={clsx(
+                  "rounded-2xl border bg-white p-4 shadow-2xl animate-in fade-in slide-in-from-bottom-4",
+                  activeWarningToast.severity === "MEDIUM" ? "border-amber-300" : "border-rose-300",
+                )}
+              >
+                <div className="flex items-start gap-3">
+                  <span
+                    className={clsx(
+                      "mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full",
+                      activeWarningToast.severity === "MEDIUM" ? "bg-amber-100 text-amber-700" : "bg-rose-100 text-rose-700",
+                    )}
+                  >
+                    <Alert size={15} />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p
+                      className={clsx(
+                        "text-xs font-bold uppercase tracking-wide",
+                        activeWarningToast.severity === "MEDIUM" ? "text-amber-800" : "text-rose-800",
+                      )}
+                    >
+                      {activeWarningToast.title}
+                    </p>
+                    <p className="mt-0.5 text-xs leading-relaxed text-ink-2">{activeWarningToast.message}</p>
+                    <p className="mt-1.5 text-[11px] font-semibold text-ink-muted">
+                      Alerts: {Math.min(violationReports.length, MAX_ALERTS)}/{MAX_ALERTS} — the assessment stops at {MAX_ALERTS}.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setActiveWarningToast(null)}
+                    className="text-xs font-semibold text-ink-muted hover:text-ink"
+                    aria-label="Dismiss"
+                  >
+                    ✕
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }

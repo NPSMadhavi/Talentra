@@ -690,3 +690,8 @@
     animation: none !important;
   }
 }
+
+/* Exam mode: the running assessment owns the whole screen (no portal header/footer). */
+body.exam-mode [data-portal-chrome] {
+  display: none !important;
+}

@@ -16,6 +16,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useParams } from "react-router-dom";
 import { AssessmentRunner, type Round1SubmissionResult } from "./AssessmentRunner";
+import { usePortMonitorStatus } from "@/hooks/usePortMonitor";
 import { Round2ProjectWorkspace, type Round2ProjectDto, type Round2ResultDto } from "./Round2ProjectWorkspace";
 import { Round2ResultPanel } from "./Round2ResultPanel";
 
@@ -80,23 +81,14 @@ export function AssessmentPage() {
   const [agreed, setAgreed] = useState(false);
   const [done, setDone] = useState(false);
   const [systemVerified, setSystemVerified] = useState(false);
-  const [portMonitorStatus, setPortMonitorStatus] = useState<{
-    connected: boolean;
-    devicesCount: number;
-    displaysCount: number;
-    power: string;
-    powerDataCapable: boolean;
-    portsClear: boolean;
-    externalDataPorts: Array<{ category: string; label: string }>;
-  }>({
-    connected: false,
-    devicesCount: 0,
-    displaysCount: 0,
-    power: "Unknown",
-    powerDataCapable: false,
-    portsClear: true,
-    externalDataPorts: [],
-  });
+  // Local port monitor (if installed) or the browser's multi-screen check. Only an external display or a
+  // removable drive blocks the start; a laptop's own USB devices never do.
+  const portSnapshot = usePortMonitorStatus();
+  const portMonitorStatus = {
+    connected: portSnapshot.connected,
+    portsClear: portSnapshot.blocking.length === 0,
+    externalDataPorts: portSnapshot.blocking,
+  };
   const [assessmentMode, setAssessmentMode] = useState<"STANDARD" | "HIGHER_ASSURANCE">("HIGHER_ASSURANCE");
   const video = useRef<HTMLVideoElement>(null);
   const [online, setOnline] = useState(navigator.onLine);
@@ -165,69 +157,6 @@ export function AssessmentPage() {
     }
   }, [appId, isRound2, tenant.slug, round2Poll]);
 
-  useEffect(() => {
-    let active = true;
-    let timer: number | undefined;
-    const pollPorts = async () => {
-      try {
-        const res = await fetch("http://127.0.0.1:4899/status", { signal: AbortSignal.timeout(1500) });
-        if (!res.ok) throw new Error("port_monitor_offline");
-        const data = await res.json();
-        if (!active || data?.status !== "ONLINE") return;
-        const externalPorts: Array<{ category: string; label: string }> = Array.isArray(data.externalDataPorts)
-          ? data.externalDataPorts
-          : [
-            ...((data.usb?.devices || []).map((d: any) => ({ category: "USB", label: d.label || "USB Device" }))),
-            ...((data.displays?.externalDisplays || []).map((d: any) => ({ category: "DISPLAY", label: `External Display (${d.type || "Monitor"})` }))),
-            ...(data.power?.dataCapable ? [{ category: "POWER_USBC", label: "USB Type-C Power Cable (Data-Capable)" }] : []),
-          ];
-        const portsClear = typeof data.portsClear === "boolean" ? data.portsClear : externalPorts.length === 0;
-        setPortMonitorStatus({
-          connected: true,
-          devicesCount: data.usb?.count || 0,
-          displaysCount: data.displays?.count || 0,
-          power: data.power?.label || "AC Power",
-          powerDataCapable: Boolean(data.power?.dataCapable),
-          portsClear,
-          externalDataPorts: externalPorts,
-        });
-      } catch {
-        if (!active) return;
-        // Stop polling localhost:4899 once connection is refused to avoid console spam
-        if (timer !== undefined) {
-          window.clearInterval(timer);
-          timer = undefined;
-        }
-        // Browser-native fallback when Python Port Monitor (127.0.0.1:4899) is not running locally
-        const extendedDisplay = Boolean((window.screen as any)?.isExtended);
-        let browserUsbCount = 0;
-        try {
-          const usbDevices = (navigator as any).usb?.getDevices ? await (navigator as any).usb.getDevices() : [];
-          const hidDevices = (navigator as any).hid?.getDevices ? await (navigator as any).hid.getDevices() : [];
-          const serialPorts = (navigator as any).serial?.getPorts ? await (navigator as any).serial.getPorts() : [];
-          browserUsbCount = (usbDevices?.length || 0) + (hidDevices?.length || 0) + (serialPorts?.length || 0);
-        } catch { }
-        const fallbackPorts: Array<{ category: string; label: string }> = [];
-        if (extendedDisplay) fallbackPorts.push({ category: "DISPLAY", label: "Extended / Secondary Display Detected" });
-        if (browserUsbCount > 0) fallbackPorts.push({ category: "USB", label: `${browserUsbCount} External USB/Serial Device(s)` });
-        setPortMonitorStatus({
-          connected: false,
-          devicesCount: browserUsbCount,
-          displaysCount: extendedDisplay ? 2 : 1,
-          power: "Browser Check",
-          powerDataCapable: false,
-          portsClear: fallbackPorts.length === 0,
-          externalDataPorts: fallbackPorts,
-        });
-      }
-    };
-    void pollPorts();
-    timer = window.setInterval(() => void pollPorts(), 3000);
-    return () => {
-      active = false;
-      if (timer !== undefined) window.clearInterval(timer);
-    };
-  }, []);
 
   const cameraOn = proctor.checks.camera === "ok" && Boolean(proctor.camera);
   const faceOk = precheckLab.baselineOk || cameraOn;
