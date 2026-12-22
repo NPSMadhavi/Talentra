@@ -21,7 +21,7 @@ export const getProfile = ah(async (req, res) => {
       select: { resumeFileId: true },
     }),
   ]);
-  // The résumé uploaded on the profile wins; otherwise the one sent with the latest application.
+  // The resume uploaded on the profile wins; otherwise the one sent with the latest application.
   // Only files this user owns are ever returned.
   const fileId = profile?.resumeFileId ?? latestAppWithResume?.resumeFileId ?? null;
   const latestFile = fileId
@@ -66,7 +66,7 @@ export const saveProfile = ah(async (req, res) => {
   res.json({ profile: toDto(profile), email: user.email, displayName: fullName });
 });
 
-/** POST /profile/resume — upload (or replace) the résumé kept on the profile. */
+/** POST /profile/resume — upload (or replace) the resume kept on the profile. */
 export const uploadProfileResume = ah(async (req, res) => {
   const user = userOf(req);
   const tenant = tenantOf(req);
@@ -89,7 +89,7 @@ export const uploadProfileResume = ah(async (req, res) => {
   });
 });
 
-/** DELETE /profile/resume — stop keeping a résumé on the profile (applications keep theirs). */
+/** DELETE /profile/resume — stop keeping a resume on the profile (applications keep theirs). */
 export const removeProfileResume = ah(async (req, res) => {
   const user = userOf(req);
   const tenant = tenantOf(req);

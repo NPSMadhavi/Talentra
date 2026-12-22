@@ -183,7 +183,7 @@ export async function autoPopulateEmployeePayroll(
   }
 
   const structuredResume = (app.resumeSummary as any)?.structuredResume || null;
-  // The name on the candidate's profile (and signed offer) is authoritative; the résumé is a fallback.
+  // The name on the candidate's profile (and signed offer) is authoritative; the resume is a fallback.
   const baseFullName =
     [app.candidate?.firstName, app.candidate?.lastName].filter(Boolean).join(" ") ||
     app.user.displayName ||

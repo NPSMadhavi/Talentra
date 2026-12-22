@@ -31,6 +31,7 @@ adminRoutes.delete("/candidates/:id", recruiterOnly, c.deleteCandidate);
 adminRoutes.get("/interviews", c.listInterviews);
 adminRoutes.get("/applications/:id", c.getApplication);
 adminRoutes.delete("/applications/:id", recruiterOnly, c.deleteApplication);
+adminRoutes.delete("/applications/:id/candidate", recruiterOnly, c.deleteCandidateOfApplication);
 adminRoutes.get("/applications/:id/candidate", c.getApplicationCandidate);
 adminRoutes.put("/applications/:id/candidate", recruiterOnly, c.updateApplicationCandidate);
 adminRoutes.post("/applications/:id/stage", recruiterOnly, c.changeApplicationStage);

@@ -159,7 +159,7 @@ export async function snapshotPipeline(applicationId: string): Promise<JobRoundD
   return rounds;
 }
 
-/** Applications that have entered the rounds (anything beyond résumé screening). */
+/** Applications that have entered the rounds (anything beyond resume screening). */
 const startedWhere = (jobId: string): Prisma.ApplicationWhereInput => ({
   jobId,
   pipeline: { equals: Prisma.DbNull },

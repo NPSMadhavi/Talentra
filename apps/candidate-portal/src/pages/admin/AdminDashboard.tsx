@@ -621,7 +621,7 @@ interface StaffItem {
 }
 
 // Authentic candidate uploaded resume helper - points exclusively to real uploaded resume file
-/** The résumé the server holds for this application (never browser storage or another user's profile). */
+/** The resume the server holds for this application (never browser storage or another user's profile). */
 function getCandidateUploadedResume(app: ApplicationItem | null) {
   const filename = app?.resumeName || (app?.candidateName ? `${app.candidateName.replace(/\s+/g, "_")}_Resume.pdf` : "Resume.pdf");
   return { url: app?.resumeUrl || "", filename };
@@ -657,6 +657,20 @@ function downloadCandidateResume(url: string, filename: string) {
       a.click();
       document.body.removeChild(a);
     });
+}
+
+/** A person who registered a profile but has not applied to any job yet. */
+function isProfileOnlyApp(app: { id?: string } | null | undefined): boolean {
+  return String(app?.id ?? "").startsWith("cand_only_");
+}
+
+function RegisteredOnlyBadge() {
+  return (
+    <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-700 whitespace-nowrap">
+      <span className="h-1.5 w-1.5 rounded-full bg-slate-400" />
+      Registered · not applied
+    </span>
+  );
 }
 
 function formatAppliedTime(value?: string): string {
@@ -2727,7 +2741,7 @@ export function AdminDashboard() {
     setConfirmDialog({
       open: true,
       title: "Confirm Delete Candidate",
-      message: `Are you sure you want to permanently delete candidate "${app.candidateName || app.email}"? This application will be completely removed.`,
+      message: `Permanently delete "${app.candidateName || app.email}"? Everything about this candidate is erased: all their applications, assessments and proctoring recordings, interviews, offers and documents, resume and files, emails and notifications, and their sign-in account. This cannot be undone.`,
       actionType: "delete",
       confirmLabel: "Yes, Delete Candidate",
       onConfirm: async () => {
@@ -2736,7 +2750,7 @@ export function AdminDashboard() {
             const candidateId = app.id.slice("cand_only_".length);
             await api<void>(tp(tenantSlug, `/admin/candidates/${encodeURIComponent(candidateId)}`), { method: "DELETE" });
           } else {
-            await api<void>(tp(tenantSlug, `/admin/applications/${encodeURIComponent(app.id)}`), { method: "DELETE" });
+            await api<void>(tp(tenantSlug, `/admin/applications/${encodeURIComponent(app.id)}/candidate`), { method: "DELETE" });
           }
         } catch (error) {
           showFeedback(adminErrorMessage(error, "Unable to delete this candidate. Please retry."), "error");
@@ -2825,7 +2839,11 @@ export function AdminDashboard() {
           keysToRemove.forEach((k) => localStorage.removeItem(k));
         } catch { }
 
-        const remainingApps = applications.filter((candidate) => candidate.id !== app.id);
+        // Every row of this person goes (all their applications were deleted with them).
+        const gone = (app.email || "").toLowerCase();
+        const remainingApps = applications.filter(
+          (candidate) => candidate.id !== app.id && !(gone && (candidate.email || "").toLowerCase() === gone),
+        );
         setApplications(remainingApps);
         void pushSharedAdminState(tenantSlug, { bh_admin_applications: remainingApps });
         window.dispatchEvent(new Event("storage"));
@@ -2833,7 +2851,8 @@ export function AdminDashboard() {
         if (activeReviewApp?.id === app.id) {
           setActiveReviewApp(null);
         }
-        showFeedback(`Candidate "${app.candidateName || app.email}" deleted successfully.`);
+        void reloadDatabaseData(true);
+        showFeedback(`Candidate "${app.candidateName || app.email}" and all their data were permanently deleted.`);
       },
     });
   };
@@ -3835,12 +3854,12 @@ export function AdminDashboard() {
                                           <ScoreBadge score={app.score} threshold={threshold} />
                                         </td>
                                         <td className="py-3.5 px-4">
-                                          <CandidateStageCell
+                                          {isProfileOnlyApp(app) ? <RegisteredOnlyBadge /> : <CandidateStageCell
                                             stage={app.stage}
                                             overview={computeCandidateRoundStatuses(app as unknown as RoundSourceApp)}
                                             rejectionReason={app.rejectionReason}
                                             holdReason={app.holdReason}
-                                          />
+                                          />}
                                         </td>
                                         <td className="py-3.5 pl-4 pr-6 text-ink-muted whitespace-nowrap">
                                           {formatAppliedTime(app.submittedAt)}
@@ -4015,10 +4034,10 @@ export function AdminDashboard() {
                                 </div>
                               </div>
                               <div className="flex items-center gap-2">
-                                <CandidateStageCell
+                                {isProfileOnlyApp(activeReviewApp) ? <RegisteredOnlyBadge /> : <CandidateStageCell
                                   stage={activeReviewApp.stage}
                                   overview={computeCandidateRoundStatuses(activeReviewApp as unknown as RoundSourceApp)}
-                                />
+                                />}
                                 <Button size="sm" variant="ghost" onClick={() => handleOpenEditCandidate(activeReviewApp)}>
                                   <Pencil size={13} /> Edit candidate
                                 </Button>
@@ -4027,12 +4046,14 @@ export function AdminDashboard() {
 
                             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-line-soft px-5 py-3 text-xs">
                               <span className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
-                                Applied Role
+                                {isProfileOnlyApp(activeReviewApp) ? "Status" : "Applied Role"}
                               </span>
-                              <span className="font-bold text-ink">{activeReviewApp.jobTitle}</span>
+                              <span className="font-bold text-ink">
+                                {isProfileOnlyApp(activeReviewApp) ? "Registered \u2014 hasn\u2019t applied to a job yet" : activeReviewApp.jobTitle}
+                              </span>
                               {activeReviewApp.city && <span className="text-ink-muted">{activeReviewApp.city}</span>}
                               <span className="text-ink-muted">
-                                Applied {formatAppliedTime(activeReviewApp.submittedAt)}
+                                {isProfileOnlyApp(activeReviewApp) ? "Registered" : "Applied"} {formatAppliedTime(activeReviewApp.submittedAt)}
                                 {activeReviewApp.submittedAt && !Number.isNaN(new Date(activeReviewApp.submittedAt).getTime())
                                   ? ` · ${new Intl.DateTimeFormat("en-IN", {
                                     weekday: "short",
@@ -4047,6 +4068,16 @@ export function AdminDashboard() {
                             </div>
                           </div>
 
+                          {isProfileOnlyApp(activeReviewApp) ? (
+                            <div className="rounded-2xl border border-dashed border-line bg-white px-5 py-4 shadow-xs">
+                              <h3 className="text-sm font-bold text-ink">No application yet</h3>
+                              <p className="mt-1 text-xs text-ink-muted">
+                                This person created an account but hasn&rsquo;t applied to any job. Rounds, scores and actions
+                                will appear here once they apply.
+                              </p>
+                            </div>
+                          ) : (
+                          <>
                           {/* Candidate Pipeline Card */}
                           {(() => {
                             const pipelineSteps = [
@@ -4167,6 +4198,8 @@ export function AdminDashboard() {
                               void handleUpdateRoundStatus(activeReviewApp, round, status)
                             }
                           />
+                          </>
+                          )}
 
                           {/* Candidate Submitted Resume */}
                           <div className="rounded-2xl border border-line bg-white px-5 py-3.5 flex items-center justify-between gap-4 shadow-xs">
@@ -4176,12 +4209,12 @@ export function AdminDashboard() {
                               </span>
                               <div className="min-w-0">
                                 <span className="font-semibold text-ink block text-sm truncate">
-                                  {activeReviewApp.resumeUrl ? activeReviewApp.resumeName || "Résumé" : "Résumé not uploaded"}
+                                  {activeReviewApp.resumeUrl ? activeReviewApp.resumeName || "Resume" : "Resume not uploaded"}
                                 </span>
                                 <span className="text-xs text-ink-muted block truncate">
                                   {activeReviewApp.resumeUrl
                                     ? `${activeReviewApp.experience ? `${activeReviewApp.experience} · ` : ""}Uploaded by the candidate`
-                                    : "This candidate hasn\u2019t uploaded a résumé yet."}
+                                    : "This candidate hasn\u2019t uploaded a resume yet."}
                                 </span>
                               </div>
                             </div>
@@ -4197,6 +4230,7 @@ export function AdminDashboard() {
                             </button>}
                           </div>
 
+                          {!isProfileOnlyApp(activeReviewApp) && (<>
                           {/* SCREENING TEST RESPONSES & APPROVAL */}
                           <div className="rounded-xl border border-line bg-white">
                             <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
@@ -4432,6 +4466,7 @@ export function AdminDashboard() {
                               </div>
                             )}
                           </div>
+                          </>)}
 
                           {/* ROUND 1: COMPLETE FIRST ROUND MARKS & ASSESSMENT REPORT (only shown once Round 1 is assigned/active) */}
                           {(hasRound1Activity || isDisqualified) && (
@@ -4991,12 +5026,12 @@ export function AdminDashboard() {
                                         <ScoreBadge score={app.score} threshold={threshold} />
                                       </td>
                                       <td className="py-3.5 px-4">
-                                        <CandidateStageCell
+                                        {isProfileOnlyApp(app) ? <RegisteredOnlyBadge /> : <CandidateStageCell
                                           stage={app.stage}
                                           overview={computeCandidateRoundStatuses(app as unknown as RoundSourceApp)}
                                           rejectionReason={app.rejectionReason}
                                           holdReason={app.holdReason}
-                                        />
+                                        />}
                                       </td>
                                       <td className="py-3.5 px-4" onClick={(e) => e.stopPropagation()}>
                                         <div className="flex items-center gap-2">
@@ -5666,7 +5701,7 @@ export function AdminDashboard() {
             <AdminSubPage
               open={Boolean(viewingResumeApp)}
               onClose={() => setViewingResumeApp(null)}
-              title={viewingResumeApp?.resumeUrl ? viewingResumeApp.resumeName || "Résumé" : "Résumé not uploaded"}
+              title={viewingResumeApp?.resumeUrl ? viewingResumeApp.resumeName || "Resume" : "Resume not uploaded"}
               subtitle={viewingResumeApp?.candidateName || viewingResumeApp?.email || "Candidate"}
               maxWidth="w-full"
             >
@@ -5685,7 +5720,7 @@ export function AdminDashboard() {
                       />
                     ) : (
                       <div className="rounded-xl border border-dashed border-line-2 bg-canvas/40 p-10 text-center text-xs text-ink-muted">
-                        Not uploaded. This candidate hasn&rsquo;t uploaded a résumé yet.
+                        Not uploaded. This candidate hasn&rsquo;t uploaded a resume yet.
                       </div>
                     )}
 

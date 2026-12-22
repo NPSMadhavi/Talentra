@@ -91,7 +91,7 @@ export const startApplication = ah(async (req, res) => {
     update: {},
     select: { id: true, resumeFileId: true },
   });
-  // Start with the résumé kept on the profile (if it is the candidate's own file).
+  // Start with the resume kept on the profile (if it is the candidate's own file).
   const profileResume = candidate.resumeFileId
     ? await prisma.fileObject.findFirst({ where: { id: candidate.resumeFileId, ownerUserId: user.id, tenantId: tenant.id }, select: { id: true } })
     : null;

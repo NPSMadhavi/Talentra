@@ -77,7 +77,7 @@ export function candidateActions(
     `Shortlist · send ${first?.title ?? "First Round"}`,
     "SHORTLISTED",
     "primary",
-    `Résumé screening cleared. The ${first?.title ?? "First Round"} (${first?.subtitle ?? "AI assessment"}) link is emailed to the candidate.`,
+    `Resume screening cleared. The ${first?.title ?? "First Round"} (${first?.subtitle ?? "AI assessment"}) link is emailed to the candidate.`,
   );
   const list = (...a: (CandidateAction | null)[]) => a.filter(Boolean) as CandidateAction[];
 
@@ -87,7 +87,7 @@ export function candidateActions(
     case "SUBMITTED":
       return {
         actions: list(
-          stageAct("screen", "Start résumé screening", "IN_REVIEW", "primary", "The application moves into résumé screening."),
+          stageAct("screen", "Start resume screening", "IN_REVIEW", "primary", "The application moves into resume screening."),
           shortlist,
           holdStage,
           rejectStage,
@@ -129,7 +129,7 @@ export function candidateActions(
         actions: list(
           anyRoundStarted && cur?.started
             ? roundAct("reopen", `Reopen in ${cur.title}`, "PENDING", "neutral", `The application is reopened in the ${cur.title}, pending your decision.`)
-            : stageAct("reopen", "Reopen for screening", "IN_REVIEW", "neutral", "The application is reopened in résumé screening."),
+            : stageAct("reopen", "Reopen for screening", "IN_REVIEW", "neutral", "The application is reopened in resume screening."),
         ),
         waitingNote: null,
       };
@@ -150,14 +150,14 @@ export function candidateActions(
       actions: list(
         anyRoundStarted
           ? stageAct("resume", "Resume", cur?.roundKind === "LIVE_INTERVIEW" ? "INTERVIEW" : "ASSESSMENT", "primary", "The application continues where it was paused.")
-          : stageAct("resume", "Resume screening", "IN_REVIEW", "primary", "The application goes back to résumé screening."),
+          : stageAct("resume", "Resume screening", "IN_REVIEW", "primary", "The application goes back to resume screening."),
         rejectStage,
       ),
       waitingNote: null,
     };
   }
 
-  // Résumé screening (a below-the-bar Round 1 also lands in IN_REVIEW with the round started).
+  // Resume screening (a below-the-bar Round 1 also lands in IN_REVIEW with the round started).
   if (stage === "IN_REVIEW" && !anyRoundStarted) {
     return { actions: list(shortlist, holdStage, rejectStage), waitingNote: null };
   }

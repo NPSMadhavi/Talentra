@@ -219,7 +219,7 @@ export const useProfile = (slug: string) =>
     enabled: Boolean(slug),
   });
 
-/** Upload (or replace) the résumé kept on the profile. */
+/** Upload (or replace) the resume kept on the profile. */
 export function useUploadProfileResume(slug: string) {
   const qc = useQueryClient();
   return useMutation({

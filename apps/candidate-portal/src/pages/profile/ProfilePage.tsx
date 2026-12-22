@@ -157,7 +157,7 @@ export function ProfilePage() {
     !p?.dateOfBirth && "date of birth",
     !p?.gender && "gender",
     !(p?.education && p.education.length > 0) && "education",
-    !latestResume && "résumé",
+    !latestResume && "resume",
   ].filter(Boolean) as string[];
   const welcome = new URLSearchParams(loc.search).get("welcome") === "1";
 
@@ -205,7 +205,7 @@ export function ProfilePage() {
     }
     try {
       await uploadResume.mutateAsync(file);
-      toast("Résumé uploaded");
+      toast("Resume uploaded");
     } catch {
       setResumeError("Upload failed. Please try again.");
     }
@@ -367,7 +367,7 @@ export function ProfilePage() {
             </section>
           </form>
 
-          {/* 4. Résumé */}
+          {/* 4. Resume */}
           <section className="card flex flex-col gap-5 md:p-8">
             <input
               ref={fileRef}
@@ -379,12 +379,12 @@ export function ProfilePage() {
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5">
                 <File size={22} className="text-forest" />
-                <h2 className="text-[19px] font-semibold text-ink">Résumé</h2>
+                <h2 className="text-[19px] font-semibold text-ink">Resume</h2>
               </div>
               {latestResume ? <Pill tone="teal" dot>Uploaded</Pill> : <Pill tone="gray">Not uploaded</Pill>}
             </div>
             <p className="-mt-2 text-xs text-ink-muted">
-              Upload your résumé once. It’s attached to new applications automatically. PDF, Word or RTF, up to 5 MB.
+              Upload your resume once. It’s attached to new applications automatically. PDF, Word or RTF, up to 5 MB.
             </p>
 
             {latestResume ? (
@@ -425,7 +425,7 @@ export function ProfilePage() {
                 className="flex cursor-pointer flex-col items-center gap-2 rounded-xl border border-dashed border-line-2 bg-canvas/30 p-6 text-center hover:border-brand hover:bg-brand/5"
               >
                 <File size={24} className="text-brand" />
-                <span className="text-sm font-semibold text-ink">{uploadResume.isPending ? "Uploading…" : "Upload your résumé"}</span>
+                <span className="text-sm font-semibold text-ink">{uploadResume.isPending ? "Uploading…" : "Upload your resume"}</span>
                 <span className="text-xs text-ink-muted">PDF, Word or RTF, up to 5 MB</span>
               </button>
             )}
@@ -446,7 +446,7 @@ export function ProfilePage() {
       </div>
 
       {latestResume && (
-        <Modal open={viewResumeOpen} onClose={() => setViewResumeOpen(false)} title={latestResume.filename} subtitle="Your résumé" maxWidth="max-w-4xl">
+        <Modal open={viewResumeOpen} onClose={() => setViewResumeOpen(false)} title={latestResume.filename} subtitle="Your resume" maxWidth="max-w-4xl">
           <div className="space-y-4">
             <ResumeDocViewer url={latestResume.url} filename={latestResume.filename} className="h-[72vh] min-h-[550px] w-full" />
             <div className="flex items-center justify-between border-t border-line pt-3">
