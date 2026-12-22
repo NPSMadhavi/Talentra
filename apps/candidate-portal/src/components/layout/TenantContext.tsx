@@ -2,7 +2,8 @@ import type { TenantPublic } from "@verity/shared";
 import { createContext, useContext, useEffect, useMemo } from "react";
 import { Outlet, useParams } from "react-router-dom";
 import { useTenant } from "@/api/hooks";
-import { ErrorState, PageLoader } from "@/components/ui/feedback";
+import { PageLoader } from "@/components/ui/feedback";
+import { NotFoundPage } from "@/pages/RootPages";
 import { applyBrand } from "@/lib/brand";
 
 export const DEFAULT_TENANT: TenantPublic = {
@@ -57,11 +58,7 @@ export function TenantLayout() {
         </TenantCtx.Provider>
       );
     }
-    return (
-      <main className="page py-16">
-        <ErrorState error={q.error} />
-      </main>
-    );
+    return <NotFoundPage />;
   }
   if (!tenant) return <PageLoader />;
   return (

@@ -151,10 +151,10 @@ export async function sendTemplate(opts: SendOptions): Promise<{ sent: boolean; 
         <table role="presentation" width="580" cellpadding="0" cellspacing="0" bgcolor="#FFFFFF" style="max-width:580px;width:100%;background-color:#FFFFFF;border-radius:18px;border:1px solid #DCE7F2;box-shadow:0 14px 36px rgba(13,35,102,0.08);overflow:hidden">
           <!-- Brand Header -->
           <tr>
-            <td style="padding:22px 32px 18px;border-bottom:1px solid #EEF2F6">
+            <td align="center" style="padding:22px 32px 18px;border-bottom:1px solid #EEF2F6">
               ${logo
-                ? `<img src="cid:${LOGO_CID}" alt="Talentra AI" height="40" style="display:block;height:40px;width:auto;border:0;outline:none">`
-                : `              <table role="presentation" cellpadding="0" cellspacing="0">
+                ? `<img src="cid:${LOGO_CID}" alt="Talentra AI" height="40" style="display:block;margin:0 auto;height:40px;width:auto;border:0;outline:none">`
+                : `              <table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 auto">
                 <tr>
                   <td style="vertical-align:middle;padding-right:10px">
                     <table role="presentation" cellpadding="0" cellspacing="0" style="width:28px;height:24px">
@@ -214,9 +214,26 @@ export async function sendTemplate(opts: SendOptions): Promise<{ sent: boolean; 
           ${
             highlight
               ? `<tr>
-            <td align="center" style="padding:20px 40px 0">
-              <div style="display:inline-block;min-width:200px;font-size:30px;font-weight:800;letter-spacing:8px;background:#F1F6FA;border:1px solid #DBE6F0;border-radius:12px;padding:14px 24px;text-align:center;color:#0D2366">
-                ${escapeHtml(highlight)}
+            <td align="center" style="padding:24px 36px 0">
+              <div style="display:inline-block;background:#F2F8FC;border:1.5px solid #45B6E5;border-radius:14px;padding:18px 24px 16px;text-align:center">
+                ${
+                  /^\d{6}$/.test(highlight.trim())
+                    ? `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 auto">
+                        <tr>
+                          ${highlight
+                            .trim()
+                            .split("")
+                            .map(
+                              (d, idx) =>
+                                `<td style="padding:0 ${idx === 2 ? "10px 0 4px" : "4px"}"><div style="width:40px;height:44px;line-height:44px;background:#FFFFFF;border:1px solid #DCE7F2;border-radius:8px;font-size:22px;font-weight:800;color:#0D2366;text-align:center;box-shadow:0 1px 2px rgba(13,35,102,0.06)">${escapeHtml(d)}</div></td>`,
+                            )
+                            .join("")}
+                        </tr>
+                      </table>
+                      <div style="margin-top:12px;font-size:13px;font-weight:700;color:#0D2366">Verification Code</div>
+                      <div style="margin-top:2px;font-size:12px;color:#64748B">Valid for 10 minutes</div>`
+                    : `<div style="min-width:200px;font-size:30px;font-weight:800;letter-spacing:8px;color:#0D2366">${escapeHtml(highlight)}</div>`
+                }
               </div>
             </td>
           </tr>`
@@ -238,9 +255,14 @@ export async function sendTemplate(opts: SendOptions): Promise<{ sent: boolean; 
           <!-- Footer -->
           <tr>
             <td style="padding:24px 32px 0">
-              <div style="border-top:1px solid #EEF2F6;padding:18px 8px 24px;text-align:center;font-size:12px;color:#64748B;line-height:1.5">
-                <span style="display:inline-block;width:16px;height:16px;line-height:16px;border-radius:9999px;background-color:#18C5D6;color:#FFFFFF;font-size:10px;font-weight:800;text-align:center;margin-right:6px;vertical-align:middle">i</span>
-                <span style="vertical-align:middle">${escapeHtml(footerText)}</span>
+              <div style="border-top:1px solid #EEF2F6;padding:18px 8px 24px;text-align:center;font-size:12px;color:#64748B;line-height:1.6">
+                <div>
+                  <span style="display:inline-block;width:16px;height:16px;line-height:16px;border-radius:9999px;background-color:#18C5D6;color:#FFFFFF;font-size:10px;font-weight:800;text-align:center;margin-right:6px;vertical-align:middle">i</span>
+                  <span style="vertical-align:middle">${escapeHtml(footerText)}</span>
+                </div>
+                <div style="margin-top:8px">
+                  Need help? <a href="mailto:support@talentra.sg" style="color:#008FC4;text-decoration:none;font-weight:600">Contact support</a> &bull; Talentra AI &copy; ${new Date().getFullYear()}
+                </div>
               </div>
             </td>
           </tr>

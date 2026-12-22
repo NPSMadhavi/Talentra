@@ -1552,7 +1552,18 @@ export function LandingPage() {
           </div>
 
           <div className="flex flex-col items-center justify-between gap-3 border-t border-[#E3E7EF] py-6 text-[14px] text-[#5B6478] sm:flex-row">
-            <p>© 2026 RSV Infotech Pte Ltd. All rights reserved.</p>
+            <p>
+              © 2026{" "}
+              <a
+                href="https://myrsv.com/"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-inherit no-underline hover:text-[#1477A8] hover:underline"
+              >
+                RSV Infotech Pte Ltd
+              </a>
+              . All rights reserved.
+            </p>
             <div className="flex flex-wrap items-center gap-6">
               <span>Singapore • Since 2008</span>
               <Link to="/privacy-policy" className="text-[#5B6478] no-underline transition-colors hover:text-[#1477A8]">
