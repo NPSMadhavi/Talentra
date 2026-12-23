@@ -302,7 +302,12 @@ export function SuperAdminPage() {
   // Reset Primary Admin Password modal
   const [resetTarget, setResetTarget] = useState<CompanyRow | null>(null);
   const [newAdminPassword, setNewAdminPassword] = useState("");
+  const [showResetPw, setShowResetPw] = useState(false);
   const [resetBusy, setResetBusy] = useState(false);
+  const [statusConfirmTarget, setStatusConfirmTarget] = useState<{
+    company: CompanyRow;
+    nextStatus: "SUSPENDED" | "ACTIVE";
+  } | null>(null);
 
   // Edit Company modal
   const [editCompany, setEditCompany] = useState<CompanyRow | null>(null);
@@ -321,6 +326,7 @@ export function SuperAdminPage() {
   // Delete Company modal
   const [deleteCompanyTarget, setDeleteCompanyTarget] = useState<CompanyRow | null>(null);
   const [dropCompanyDb, setDropCompanyDb] = useState(false);
+  const [deleteConfirmText, setDeleteConfirmText] = useState("");
   const [deleteCompanyBusy, setDeleteCompanyBusy] = useState(false);
 
   // Edit Super Admin modal
@@ -794,19 +800,18 @@ export function SuperAdminPage() {
   });
 
   const navItems: Array<{ id: NavTab; label: string; icon: React.ReactNode; badge?: number }> = [
-    { id: "overview", label: "Overview", icon: <LayoutDashboard className="w-[17px] h-[17px]" /> },
-    { id: "companies", label: "Companies", icon: <Building2 className="w-[17px] h-[17px]" />, badge: companies.length },
+    { id: "overview", label: "Overview", icon: <LayoutDashboard className="w-[16px] h-[16px]" /> },
+    { id: "companies", label: "Companies", icon: <Building2 className="w-[16px] h-[16px]" />, badge: companies.length },
     {
       id: "super-admins",
-      label: "Super Admins",
-      icon: <ShieldCheck className="w-[17px] h-[17px]" />,
+      label: "Administrators",
+      icon: <ShieldCheck className="w-[16px] h-[16px]" />,
       badge: superAdmins.length,
     },
-    { id: "audit-logs", label: "Audit Logs", icon: <FileText className="w-[17px] h-[17px]" />, badge: auditLogs.length },
   ];
 
   const pageTitle: Record<NavTab, string> = {
-    overview: "Control Plane Overview",
+    overview: "Overview",
     companies: "Company Tenants & Databases",
     "super-admins": "Super Administrators",
     "audit-logs": "Control Plane Audit Logs",
@@ -815,159 +820,206 @@ export function SuperAdminPage() {
   return (
     <div className="flex h-screen overflow-hidden bg-[#F4F7FA] text-slate-900">
       {/* Left Sidebar Rail */}
-      <aside
-        className={`flex h-screen shrink-0 border-r border-slate-200 bg-white flex-col justify-between px-3 py-4 shadow-sm transition-[width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] overflow-y-auto overflow-x-hidden ${sidebarOpen ? "w-60 xl:w-64" : "w-[72px]"
-          }`}
-      >
-        <div className="space-y-6">
-          {/* Brand Header */}
-          <div className="flex items-center justify-between pl-1.5 pt-1">
-            {sidebarOpen ? (
-              <div className="min-w-0 space-y-1">
-                <TalentraLogo height={28} />
-                <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                  Super Admin Control Plane
+      <div className="relative shrink-0 flex">
+        <aside
+          className={`flex h-screen shrink-0 border-r border-slate-200 bg-white flex-col justify-between px-3.5 py-5 shadow-sm transition-[width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] overflow-y-auto overflow-x-hidden ${sidebarOpen ? "w-64 xl:w-[272px]" : "w-[76px]"
+            }`}
+        >
+          <div className="space-y-5">
+            {/* Brand Header */}
+            <div className="flex items-center justify-between pl-1.5 pb-4 border-b border-slate-100">
+              {sidebarOpen ? (
+                <div className="flex items-center gap-3 min-w-0">
+                  <svg className="h-9 w-9 shrink-0" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+                    <path d="M4 22C10.5 10.5 17 6 28 6H60C53.5 17.5 47 22 36 22H4Z" fill="#00A4C8" />
+                    <path d="M20 34C22.5 26 27.5 23.5 34.5 23.5H42L32 49C29.5 56 24.5 58 17.5 58H10L20 34Z" fill="#0D1F4F" />
+                  </svg>
+                  <div className="min-w-0 leading-tight">
+                    <div className="text-[19px] font-bold tracking-[-0.02em] text-[#0B1B48]">
+                      Talentra <span className="text-[#00A4C8]">AI<sup className="text-[10px] font-bold">™</sup></span>
+                    </div>
+                    <div className="text-[12.5px] font-medium text-slate-500">
+                      Super Admin
+                    </div>
+                  </div>
                 </div>
+              ) : (
+                <div
+                  title="Talentra AI Super Admin"
+                  className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-[#0B1B48] text-[#00A8C8] font-bold text-sm shadow-xs mx-auto"
+                >
+                  T
+                </div>
+              )}
+            </div>
+
+            {/* Primary Nav */}
+            <nav className="space-y-2" aria-label="Super Admin navigation">
+              {navItems.map((item) => {
+                const isActive = activeTab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setActiveTab(item.id)}
+                    title={!sidebarOpen ? item.label : undefined}
+                    className={`relative w-full flex items-center justify-between rounded-xl px-2.5 py-2.5 text-[14.5px] transition ${
+                      isActive
+                        ? "bg-[linear-gradient(90deg,#E2F4FC_0%,#F4FAFE_100%)] text-[#0B1B48] font-semibold"
+                        : "text-slate-600 font-medium hover:bg-slate-50 hover:text-[#0B1B48]"
+                    }`}
+                  >
+                    {isActive && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute -left-3.5 top-1/2 -translate-y-1/2 h-7 w-1 rounded-r-full bg-[linear-gradient(180deg,#00A4C8_0%,#0B1B48_100%)]"
+                      />
+                    )}
+                    <span className="flex items-center gap-3.5 min-w-0">
+                      <span
+                        className={`grid h-9 w-9 shrink-0 place-items-center rounded-xl transition ${
+                          isActive
+                            ? "bg-[linear-gradient(135deg,#0B1B48_0%,#007EA7_100%)] text-white shadow-xs"
+                            : "bg-white border border-slate-200 text-slate-500"
+                        }`}
+                      >
+                        {item.icon}
+                      </span>
+                      {sidebarOpen && <span className="truncate">{item.label}</span>}
+                    </span>
+                    {sidebarOpen && typeof item.badge === "number" && (
+                      <span className="ml-2 rounded-full bg-slate-100 px-2.5 py-0.5 text-[12px] font-semibold text-slate-600">
+                        {item.badge}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </nav>
+          </div>
+
+          {/* Bottom User Card */}
+          <div className="pt-4">
+            {sidebarOpen ? (
+              <div className="rounded-2xl border border-slate-200/80 bg-[#F8FAFC] p-3.5 space-y-3">
+                <div className="flex items-center gap-3">
+                  <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#0B1B48] text-white text-xs font-bold">
+                    {getInitials(superAdmin.name)}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-[13.5px] font-semibold text-[#0B1B48]">{superAdmin.name}</div>
+                    <div className="truncate text-[12px] text-slate-500">{superAdmin.email}</div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  className="w-full inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white py-2.5 text-[14px] font-semibold text-[#007EA7] hover:border-[#007EA7] transition"
+                >
+                  Sign out
+                </button>
               </div>
             ) : (
-              <div
-                title="Talentra AI Super Admin"
-                className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-[#0B1B48] text-[#00A8C8] font-bold text-sm shadow-xs mx-auto"
-              >
-                T
+              <div className="space-y-2">
+                <div
+                  title={`${superAdmin.name} (${superAdmin.email})`}
+                  className="mx-auto grid h-9 w-9 place-items-center rounded-xl bg-[#0B1B48] text-white text-xs font-bold"
+                >
+                  {getInitials(superAdmin.name)}
+                </div>
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  title="Sign out"
+                  className="mx-auto grid h-9 w-9 place-items-center rounded-xl border border-slate-200 bg-white text-[#007EA7] hover:border-[#007EA7] transition"
+                >
+                  <LogOut className="w-4 h-4" />
+                </button>
               </div>
             )}
           </div>
+        </aside>
 
-          {/* Primary Nav */}
-          <nav className="space-y-1" aria-label="Super Admin navigation">
-            {navItems.map((item) => {
-              const isActive = activeTab === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setActiveTab(item.id)}
-                  title={!sidebarOpen ? item.label : undefined}
-                  className={`w-full flex items-center justify-between rounded-xl px-3 py-2.5 text-sm font-medium transition ${isActive
-                    ? "bg-[#0B1B48] text-white shadow-sm"
-                    : "text-slate-600 hover:bg-slate-100 hover:text-[#0B1B48]"
-                    }`}
-                >
-                  <span className="flex items-center gap-3 min-w-0">
-                    <span className={isActive ? "text-[#38BDF8]" : "text-slate-400"}>{item.icon}</span>
-                    {sidebarOpen && <span className="truncate">{item.label}</span>}
-                  </span>
-                  {sidebarOpen && typeof item.badge === "number" && (
-                    <span
-                      className={`ml-2 rounded-full px-2 py-0.5 text-[11px] font-semibold ${isActive ? "bg-white/15 text-white" : "bg-slate-100 text-slate-600"
-                        }`}
-                    >
-                      {item.badge}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </nav>
+        {/* Middle Collapse Arrow */}
+        <button
+          type="button"
+          onClick={() => setSidebarOpen((open) => !open)}
+          title={sidebarOpen ? "Collapse sidebar" : "Expand sidebar"}
+          className="absolute -right-3 top-1/2 -translate-y-1/2 z-20 grid h-6 w-6 place-items-center rounded-full bg-[#0B1B48] text-white shadow-md ring-2 ring-transparent hover:bg-[#006994] hover:ring-[#00A4C8] hover:shadow-[0_0_12px_rgba(0,164,200,0.45)] transition-all duration-200 cursor-pointer"
+        >
+          {sidebarOpen ? <ChevronLeft className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
+        </button>
+      </div>
 
-          {/* Quick Actions in Sidebar */}
-          {sidebarOpen && (
-            <div className="pt-2 border-t border-slate-100 space-y-1.5">
-              <div className="px-3 text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                Provisioning
-              </div>
+      {/* Main Content Shell */}
+      <div className="flex-1 min-w-0 flex flex-col h-screen overflow-hidden">
+        {/* Top Bar */}
+        <header
+          className={
+            activeTab === "overview" || activeTab === "companies" || activeTab === "super-admins"
+              ? "shrink-0 px-6 pt-6 pb-2 flex items-center justify-between gap-4"
+              : "h-14 shrink-0 bg-white border-b border-slate-200 px-6 flex items-center justify-between gap-4"
+          }
+        >
+          {activeTab === "overview" ? (
+            <div className="min-w-0">
+              <h1 className="text-[22px] font-bold text-[#0B1B48] leading-tight">Overview</h1>
+              <p className="text-[13px] text-slate-500 mt-0.5">Platform status</p>
+            </div>
+          ) : activeTab === "companies" ? (
+            <div className="min-w-0">
+              <h1 className="text-[22px] font-bold text-[#0B1B48] leading-tight">Companies</h1>
+              <p className="text-[13px] text-slate-500 mt-0.5">Each company has its own isolated database.</p>
+            </div>
+          ) : activeTab === "super-admins" ? (
+            <div className="min-w-0">
+              <h1 className="text-[22px] font-bold text-[#0B1B48] leading-tight">Administrators</h1>
+              <p className="text-[13px] text-slate-500 mt-0.5">People with full control of the platform</p>
+            </div>
+          ) : (
+            <div className="flex items-center gap-3 min-w-0">
+              <h1 className="text-base font-bold text-[#0B1B48] truncate">{pageTitle[activeTab]}</h1>
+              <span className="hidden sm:inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-medium text-slate-600">
+                <Database className="w-3 h-3 text-[#007EA7]" />
+                Master DB
+              </span>
+            </div>
+          )}
+
+          <div className="flex items-center gap-2.5">
+            {activeTab === "overview" || activeTab === "companies" ? (
               <button
                 type="button"
                 onClick={() => {
                   setCreateCompanyError(null);
                   setShowCreateCompanyModal(true);
                 }}
-                className="w-full flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold text-[#007EA7] bg-[#007EA7]/8 hover:bg-[#007EA7]/15 transition"
+                className="inline-flex items-center justify-center rounded-xl bg-[#007EA7] px-4 py-2 text-[13px] font-semibold text-white shadow-xs hover:-translate-y-0.5 hover:bg-[#006A8E] hover:shadow-[0_12px_24px_-8px_rgba(0,126,167,0.55)] transition-all duration-200"
               >
-                <Plus className="w-4 h-4 shrink-0" />
-                <span>New Company + Admin</span>
+                Create company
               </button>
+            ) : activeTab === "super-admins" ? (
               <button
                 type="button"
                 onClick={() => {
                   setAddSaError(null);
                   setShowAddSuperAdminModal(true);
                 }}
-                className="w-full flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition"
+                className="inline-flex items-center justify-center rounded-xl bg-[#007EA7] px-4 py-2 text-[13px] font-semibold text-white shadow-xs hover:-translate-y-0.5 hover:bg-[#006A8E] hover:shadow-[0_12px_24px_-8px_rgba(0,126,167,0.55)] transition-all duration-200"
               >
-                <UserPlus className="w-4 h-4 shrink-0 text-slate-500" />
-                <span>Add Super Admin</span>
+                Add administrator
               </button>
-            </div>
-          )}
-        </div>
-
-        {/* Bottom User & Collapse Controls */}
-        <div className="space-y-2 pt-4 border-t border-slate-100">
-          {sidebarOpen ? (
-            <div className="flex items-center gap-2.5 rounded-xl bg-slate-50 border border-slate-200/70 px-2.5 py-2">
-              <div className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-[#0B1B48] text-white text-xs font-bold">
-                {getInitials(superAdmin.name)}
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="truncate text-xs font-semibold text-slate-800">{superAdmin.name}</div>
-                <div className="truncate text-[11px] text-slate-500">{superAdmin.email}</div>
-              </div>
-            </div>
-          ) : (
-            <div
-              title={`${superAdmin.name} (${superAdmin.email})`}
-              className="mx-auto grid h-9 w-9 place-items-center rounded-lg bg-[#0B1B48] text-white text-xs font-bold"
-            >
-              {getInitials(superAdmin.name)}
-            </div>
-          )}
-
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={handleLogout}
-              title="Sign Out"
-              className={`flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200 px-2.5 py-2 text-xs font-medium text-slate-600 transition`}
-            >
-              <LogOut className="w-3.5 h-3.5 shrink-0" />
-              {sidebarOpen && <span>Sign Out</span>}
-            </button>
-            <button
-              type="button"
-              onClick={() => setSidebarOpen((open) => !open)}
-              title={sidebarOpen ? "Collapse sidebar" : "Expand sidebar"}
-              className="inline-flex items-center justify-center p-1 text-slate-500 hover:text-[#0B1B48] transition cursor-pointer"
-            >
-              {sidebarOpen ? <ChevronLeft className="w-5 h-5" /> : <ChevronRight className="w-5 h-5" />}
-            </button>
-          </div>
-        </div>
-      </aside>
-
-      {/* Main Content Shell */}
-      <div className="flex-1 min-w-0 flex flex-col h-screen overflow-hidden">
-        {/* Top Bar */}
-        <header className="h-14 shrink-0 bg-white border-b border-slate-200 px-6 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3 min-w-0">
-            <h1 className="text-base font-bold text-[#0B1B48] truncate">{pageTitle[activeTab]}</h1>
-            <span className="hidden sm:inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-medium text-slate-600">
-              <Database className="w-3 h-3 text-[#007EA7]" />
-              Master DB
-            </span>
-          </div>
-
-          <div className="flex items-center gap-2.5">
-            <button
-              type="button"
-              onClick={() => void loadDashboard()}
-              disabled={loadingData}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 transition"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${loadingData ? "animate-spin" : ""}`} />
-              Refresh
-            </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => void loadDashboard()}
+                disabled={loadingData}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 transition"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${loadingData ? "animate-spin" : ""}`} />
+                Refresh
+              </button>
+            )}
           </div>
         </header>
 
@@ -997,144 +1049,122 @@ export function SuperAdminPage() {
 
           {/* OVERVIEW TAB */}
           {activeTab === "overview" && (
-            <div className="space-y-6">
+            <div className="space-y-5">
+              {/* 4 Stat Cards */}
               <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-                <div className="bg-white border border-slate-200 rounded-xl p-5 flex items-center justify-between">
-                  <div>
-                    <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">Total Companies</div>
-                    <div className="text-2xl font-bold text-[#0B1B48] mt-1">{companies.length}</div>
-                    <div className="text-[11px] text-slate-400 mt-0.5">{trialCompanies} on trial</div>
+                <div className="bg-white border border-slate-200/90 rounded-2xl px-5 py-5 flex items-center gap-4 shadow-[0_1px_2px_rgba(11,27,72,0.03)]">
+                  <div className="w-11 h-11 rounded-xl bg-[#E6F6FC] text-[#007EA7] flex items-center justify-center shrink-0">
+                    <Building2 className="w-5 h-5" />
                   </div>
-                  <Building2 className="w-8 h-8 text-[#007EA7]/75" />
+                  <div>
+                    <div className="text-[28px] font-bold text-[#0B1B48] leading-none">{companies.length}</div>
+                    <div className="text-[13.5px] font-medium text-slate-500 mt-1.5">Total companies</div>
+                  </div>
                 </div>
-                <div className="bg-white border border-slate-200 rounded-xl p-5 flex items-center justify-between">
-                  <div>
-                    <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">Active Tenants</div>
-                    <div className="text-2xl font-bold text-emerald-700 mt-1">{activeCompanies}</div>
-                    <div className="text-[11px] text-slate-400 mt-0.5">Isolated DBs online</div>
+
+                <div className="bg-white border border-slate-200/90 rounded-2xl px-5 py-5 flex items-center gap-4 shadow-[0_1px_2px_rgba(11,27,72,0.03)]">
+                  <div className="w-11 h-11 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+                    <CheckCircle2 className="w-5 h-5" />
                   </div>
-                  <CheckCircle2 className="w-8 h-8 text-emerald-500/80" />
+                  <div>
+                    <div className="text-[28px] font-bold text-[#0B1B48] leading-none">{activeCompanies}</div>
+                    <div className="text-[13.5px] font-medium text-slate-500 mt-1.5">Active</div>
+                  </div>
                 </div>
-                <div className="bg-white border border-slate-200 rounded-xl p-5 flex items-center justify-between">
-                  <div>
-                    <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">Suspended</div>
-                    <div className="text-2xl font-bold text-amber-700 mt-1">{suspendedCompanies}</div>
-                    <div className="text-[11px] text-slate-400 mt-0.5">Access blocked</div>
+
+                <div className="bg-white border border-slate-200/90 rounded-2xl px-5 py-5 flex items-center gap-4 shadow-[0_1px_2px_rgba(11,27,72,0.03)]">
+                  <div className="w-11 h-11 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
+                    <ShieldCheck className="w-5 h-5" />
                   </div>
-                  <PauseCircle className="w-8 h-8 text-amber-500/80" />
+                  <div>
+                    <div className="text-[28px] font-bold text-[#0B1B48] leading-none">{trialCompanies}</div>
+                    <div className="text-[13.5px] font-medium text-slate-500 mt-1.5">Trial</div>
+                  </div>
                 </div>
-                <div className="bg-white border border-slate-200 rounded-xl p-5 flex items-center justify-between">
-                  <div>
-                    <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">Super Admins</div>
-                    <div className="text-2xl font-bold text-[#0B1B48] mt-1">{activeSuperAdmins}</div>
-                    <div className="text-[11px] text-slate-400 mt-0.5">{superAdmins.length} total accounts</div>
+
+                <div className="bg-white border border-slate-200/90 rounded-2xl px-5 py-5 flex items-center gap-4 shadow-[0_1px_2px_rgba(11,27,72,0.03)]">
+                  <div className="w-11 h-11 rounded-xl bg-rose-50 text-rose-500 flex items-center justify-center shrink-0">
+                    <PauseCircle className="w-5 h-5" />
                   </div>
-                  <ShieldCheck className="w-8 h-8 text-[#007EA7]/75" />
+                  <div>
+                    <div className="text-[28px] font-bold text-[#0B1B48] leading-none">{suspendedCompanies}</div>
+                    <div className="text-[13.5px] font-medium text-slate-500 mt-1.5">Suspended</div>
+                  </div>
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-                {/* Recent Companies */}
-                <div className="lg:col-span-2 bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs">
-                  <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
-                    <div>
-                      <h2 className="text-sm font-bold text-[#0B1B48]">Recent Company Tenants</h2>
-                      <p className="text-xs text-slate-500">Each tenant owns an isolated PostgreSQL database.</p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab("companies")}
-                      className="text-xs font-semibold text-[#007EA7] hover:underline"
-                    >
-                      View all ({companies.length})
-                    </button>
-                  </div>
-                  <div className="divide-y divide-slate-100">
-                    {companies.slice(0, 5).map((c) => (
-                      <div key={c.id} className="px-5 py-3.5 flex items-center justify-between gap-4 hover:bg-slate-50/70">
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2">
-                            <span className="font-semibold text-sm text-[#0B1B48] truncate">{c.name}</span>
-                            <code className="text-[11px] text-slate-500">/{c.slug}</code>
-                          </div>
-                          <div className="text-xs text-slate-500 mt-0.5 truncate">
-                            DB: <span className="font-mono">{c.dbName}</span> • Owner: {c.primaryAdminEmail}
-                          </div>
-                        </div>
-                        <span
-                          className={`shrink-0 inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold border ${STATUS_BADGE[c.status]
-                            }`}
-                        >
-                          {c.status}
-                        </span>
-                      </div>
-                    ))}
-                    {companies.length === 0 && (
-                      <div className="px-5 py-8 text-center text-sm text-slate-400">
-                        No companies provisioned yet.
-                      </div>
-                    )}
-                  </div>
+              {/* Add a backup administrator banner */}
+              <div className="rounded-2xl border border-[#CFE9F7] bg-[linear-gradient(90deg,#E8F6FD_0%,#F4FAFE_100%)] px-6 py-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div>
+                  <div className="text-[17px] font-bold text-[#0B1B48]">Add a backup administrator</div>
+                  <p className="text-[14.5px] text-[#566078] mt-0.5">
+                    Only one person can manage the platform. If they lose access, no one else can sign in.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAddSaError(null);
+                    setShowAddSuperAdminModal(true);
+                  }}
+                  className="shrink-0 inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white px-4 py-2 text-[14px] font-semibold text-[#0B1B48] shadow-xs hover:border-[#007EA7] hover:text-[#007EA7] transition"
+                >
+                  Add administrator
+                </button>
+              </div>
+
+              {/* Companies Table */}
+              <div className="bg-white border border-slate-200/90 rounded-2xl overflow-hidden shadow-[0_1px_2px_rgba(11,27,72,0.03)]">
+                <div className="px-6 py-4 flex items-center justify-between">
+                  <h2 className="text-[17px] font-bold text-[#0B1B48]">Companies</h2>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab("companies")}
+                    className="rounded-xl border border-slate-200 bg-white px-3.5 py-1.5 text-[13.5px] font-semibold text-[#0B1B48] hover:border-[#007EA7] hover:text-[#007EA7] transition"
+                  >
+                    View all companies
+                  </button>
                 </div>
 
-                {/* Quick Actions + Recent Audit */}
-                <div className="space-y-6">
-                  <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
-                    <h2 className="text-sm font-bold text-[#0B1B48]">Quick Provisioning</h2>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setCreateCompanyError(null);
-                        setShowCreateCompanyModal(true);
-                      }}
-                      className="w-full flex items-center justify-between rounded-xl border border-slate-200 hover:border-[#007EA7] hover:bg-sky-50/40 px-4 py-3 text-left transition"
-                    >
-                      <div>
-                        <div className="text-sm font-semibold text-[#0B1B48]">Create Company &amp; First Admin</div>
-                        <div className="text-xs text-slate-500">Provisions isolated DB + COMPANY_OWNER</div>
-                      </div>
-                      <Plus className="w-4 h-4 text-[#007EA7]" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setAddSaError(null);
-                        setShowAddSuperAdminModal(true);
-                      }}
-                      className="w-full flex items-center justify-between rounded-xl border border-slate-200 hover:border-[#007EA7] hover:bg-sky-50/40 px-4 py-3 text-left transition"
-                    >
-                      <div>
-                        <div className="text-sm font-semibold text-[#0B1B48]">Add New Super Admin</div>
-                        <div className="text-xs text-slate-500">Grant control plane access</div>
-                      </div>
-                      <UserPlus className="w-4 h-4 text-[#007EA7]" />
-                    </button>
-                  </div>
-
-                  <div className="bg-white border border-slate-200 rounded-xl p-5">
-                    <div className="flex items-center justify-between mb-3">
-                      <h2 className="text-sm font-bold text-[#0B1B48]">Recent Activity</h2>
-                      <button
-                        type="button"
-                        onClick={() => setActiveTab("audit-logs")}
-                        className="text-xs font-semibold text-[#007EA7] hover:underline"
-                      >
-                        All logs
-                      </button>
-                    </div>
-                    <div className="space-y-2.5">
-                      {auditLogs.slice(0, 5).map((log) => (
-                        <div key={log.id} className="text-xs border-l-2 border-[#007EA7]/40 pl-3 py-0.5">
-                          <div className="font-mono font-semibold text-[#0B1B48] truncate">{log.action}</div>
-                          <div className="text-slate-500 truncate">
-                            {log.company ? `${log.company.name} • ` : ""}
-                            {log.superAdmin?.email || "system"}
-                          </div>
-                        </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="bg-[#F8FAFC] border-t border-b border-slate-100 text-[13px] font-medium text-slate-500">
+                        <th className="py-3 px-6 font-medium">Company</th>
+                        <th className="py-3 px-6 font-medium">Owner</th>
+                        <th className="py-3 px-6 font-medium">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 text-[14.5px]">
+                      {companies.slice(0, 5).map((c) => (
+                        <tr key={c.id} className="hover:bg-slate-50/70 transition-colors">
+                          <td className="py-3.5 px-6">
+                            <div className="flex items-center gap-3">
+                              <span className="w-8 h-8 rounded-lg bg-[#E6F6FC] text-[#007EA7] font-bold text-xs flex items-center justify-center shrink-0">
+                                {c.name.charAt(0).toUpperCase()}
+                              </span>
+                              <span className="font-semibold text-[#0B1B48]">{c.name}</span>
+                            </div>
+                          </td>
+                          <td className="py-3.5 px-6 text-slate-600">{c.primaryAdminEmail}</td>
+                          <td className="py-3.5 px-6">
+                            <span
+                              className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold border ${STATUS_BADGE[c.status]}`}
+                            >
+                              {c.status.charAt(0).toUpperCase() + c.status.slice(1).toLowerCase()}
+                            </span>
+                          </td>
+                        </tr>
                       ))}
-                      {auditLogs.length === 0 && <p className="text-xs text-slate-400">No audit events yet.</p>}
-                    </div>
-                  </div>
+                      {companies.length === 0 && (
+                        <tr>
+                          <td colSpan={3} className="px-6 py-8 text-center text-sm text-slate-400">
+                            No companies provisioned yet.
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
                 </div>
               </div>
             </div>
@@ -1143,41 +1173,40 @@ export function SuperAdminPage() {
           {/* COMPANIES TAB */}
           {activeTab === "companies" && (
             <div className="space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="relative w-full sm:max-w-sm">
-                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+                <div className="relative w-full sm:max-w-xs">
                   <input
                     type="text"
                     value={companySearch}
                     onChange={(e) => setCompanySearch(e.target.value)}
-                    placeholder="Search company, slug, DB, or admin email..."
-                    className="w-full pl-9 pr-3 py-2 rounded-lg border border-slate-200 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#007EA7]"
+                    placeholder="Search by name, slug, database or email"
+                    className="w-full px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-[13px] text-[#0B1B48] placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#007EA7]"
                   />
                 </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCreateCompanyError(null);
-                    setShowCreateCompanyModal(true);
-                  }}
-                  className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg bg-[#007EA7] hover:bg-[#0B1B48] text-white text-sm font-semibold shadow-xs transition"
+                <select
+                  aria-label="Filter by status"
+                  defaultValue="ALL"
+                  className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-[13px] text-[#0B1B48] focus:outline-none focus:ring-2 focus:ring-[#007EA7]"
                 >
-                  <Plus className="w-4 h-4" />
-                  Create Company &amp; First Admin
-                </button>
+                  <option value="ALL">All statuses</option>
+                  <option value="ACTIVE">Active</option>
+                  <option value="TRIAL">Trial</option>
+                  <option value="SUSPENDED">Suspended</option>
+                </select>
               </div>
 
-              <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs">
+              <div className="bg-white border border-slate-200/90 rounded-2xl p-3 overflow-hidden shadow-[0_1px_2px_rgba(11,27,72,0.03)]">
                 <div className="overflow-x-auto">
                   <table className="w-full text-left border-collapse">
                     <thead>
-                      <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                        <th className="py-3.5 px-5">Company &amp; Slug</th>
-                        <th className="py-3.5 px-5">Isolated Database</th>
-                        <th className="py-3.5 px-5">First Company Admin</th>
-                        <th className="py-3.5 px-5">Plan / Limits</th>
-                        <th className="py-3.5 px-5">Status</th>
-                        <th className="py-3.5 px-5 text-right">Actions</th>
+                      <tr className="bg-[#EBF6FC] text-[12px] font-semibold text-[#0B1B48]">
+                        <th className="py-3 px-4 rounded-l-xl">Company</th>
+                        <th className="py-3 px-4">Pages</th>
+                        <th className="py-3 px-4">Owner email</th>
+                        <th className="py-3 px-4">Database</th>
+                        <th className="py-3 px-4">Plan and limits</th>
+                        <th className="py-3 px-4">Status</th>
+                        <th className="py-3 px-4 rounded-r-xl text-right">Actions</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 text-sm">
@@ -1193,15 +1222,20 @@ export function SuperAdminPage() {
                           const busy = busyCompanyId === c.id;
                           return (
                             <tr key={c.id} className="hover:bg-slate-50/70 transition">
-                              <td className="py-4 px-5">
+                              {/* 1. Company */}
+                              <td className="py-4 px-4">
                                 <div className="font-semibold text-[#0B1B48]">{c.name}</div>
-                                <div className="text-xs text-slate-500 flex items-center gap-2 mt-0.5">
-                                  <code>/{c.slug}</code>
+                                <div className="text-xs text-slate-500 mt-0.5">/{c.slug}</div>
+                              </td>
+
+                              {/* 2. Pages */}
+                              <td className="py-4 px-4">
+                                <div className="flex flex-col gap-1 text-xs font-medium">
                                   <a
                                     href="/admin"
                                     target="_blank"
                                     rel="noreferrer"
-                                    className="inline-flex items-center gap-0.5 text-[#007EA7] hover:underline"
+                                    className="inline-flex items-center gap-1 text-[#007EA7] hover:underline"
                                   >
                                     Admin <ExternalLink className="w-3 h-3" />
                                   </a>
@@ -1209,49 +1243,56 @@ export function SuperAdminPage() {
                                     href={`/${c.slug}/careers`}
                                     target="_blank"
                                     rel="noreferrer"
-                                    className="inline-flex items-center gap-0.5 text-[#007EA7] hover:underline"
+                                    className="inline-flex items-center gap-1 text-[#007EA7] hover:underline"
                                   >
                                     Careers <ExternalLink className="w-3 h-3" />
                                   </a>
                                 </div>
                               </td>
-                              <td className="py-4 px-5">
-                                <div className="inline-flex items-center gap-1.5 font-mono text-xs bg-slate-100 px-2.5 py-1 rounded-md text-slate-700">
-                                  <Database className="w-3.5 h-3.5 text-[#007EA7]" />
-                                  {c.dbName}
-                                </div>
+
+                              {/* 3. Owner email */}
+                              <td className="py-4 px-4 text-slate-700">{c.primaryAdminEmail}</td>
+
+                              {/* 4. Database */}
+                              <td className="py-4 px-4">
+                                <div className="font-mono text-xs text-slate-600">{c.dbName}</div>
                                 {health && (
                                   <div
-                                    className={`text-[11px] mt-1 font-medium ${health.healthy ? "text-emerald-600" : "text-rose-600"
-                                      }`}
+                                    className={`text-[11px] mt-1 font-medium ${health.healthy ? "text-emerald-600" : "text-rose-600"}`}
                                   >
                                     {health.healthy ? `Healthy (${health.latencyMs}ms)` : `Unhealthy: ${health.error}`}
                                   </div>
                                 )}
                               </td>
-                              <td className="py-4 px-5 text-slate-700">{c.primaryAdminEmail}</td>
-                              <td className="py-4 px-5">
-                                <div className="font-medium text-slate-800">{c.plan}</div>
+
+                              {/* 5. Plan and limits */}
+                              <td className="py-4 px-4">
+                                <div className="font-medium text-[#0B1B48]">
+                                  {c.plan.charAt(0).toUpperCase() + c.plan.slice(1).toLowerCase()}
+                                </div>
                                 <div className="text-xs text-slate-500">
-                                  {c.maxAdmins} admins • {c.maxJobs} jobs
+                                  {c.maxAdmins} admins, {c.maxJobs} jobs
                                 </div>
                               </td>
-                              <td className="py-4 px-5">
+
+                              {/* 6. Status */}
+                              <td className="py-4 px-4">
                                 <span
-                                  className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold border ${STATUS_BADGE[c.status]
-                                    }`}
+                                  className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold border ${STATUS_BADGE[c.status]}`}
                                 >
-                                  {c.status}
+                                  {c.status.charAt(0).toUpperCase() + c.status.slice(1).toLowerCase()}
                                 </span>
                               </td>
-                              <td className="py-4 px-5">
+
+                              {/* 7. Actions */}
+                              <td className="py-4 px-4">
                                 <div className="flex items-center justify-end gap-1.5">
                                   <button
                                     type="button"
                                     onClick={() => void handleHealthCheck(c)}
                                     disabled={busy}
                                     title="Check DB Health"
-                                    className="p-2 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-600 transition"
+                                    className="p-2 rounded-lg border border-slate-200 hover:bg-slate-100 text-[#007EA7] transition"
                                   >
                                     <Activity className="w-4 h-4" />
                                   </button>
@@ -1260,7 +1301,7 @@ export function SuperAdminPage() {
                                     onClick={() => openEditCompany(c)}
                                     disabled={busy}
                                     title="Edit Company"
-                                    className="p-2 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-600 transition"
+                                    className="p-2 rounded-lg border border-slate-200 hover:bg-slate-100 text-[#007EA7] transition"
                                   >
                                     <Pencil className="w-4 h-4" />
                                   </button>
@@ -1272,29 +1313,29 @@ export function SuperAdminPage() {
                                     }}
                                     disabled={busy}
                                     title="Reset Primary Admin Password"
-                                    className="p-2 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-600 transition"
+                                    className="p-2 rounded-lg border border-slate-200 hover:bg-slate-100 text-[#007EA7] transition"
                                   >
                                     <KeyRound className="w-4 h-4" />
                                   </button>
                                   {c.status === "ACTIVE" || c.status === "TRIAL" ? (
                                     <button
                                       type="button"
-                                      onClick={() => void handleStatusChange(c, "SUSPENDED")}
+                                      onClick={() => setStatusConfirmTarget({ company: c, nextStatus: "SUSPENDED" })}
                                       disabled={busy}
-                                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-semibold transition"
+                                      title="Suspend Company"
+                                      className="p-2 rounded-lg border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-700 transition"
                                     >
-                                      <PauseCircle className="w-3.5 h-3.5" />
-                                      Suspend
+                                      <PauseCircle className="w-4 h-4" />
                                     </button>
                                   ) : (
                                     <button
                                       type="button"
-                                      onClick={() => void handleStatusChange(c, "ACTIVE")}
+                                      onClick={() => setStatusConfirmTarget({ company: c, nextStatus: "ACTIVE" })}
                                       disabled={busy}
-                                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-semibold transition"
+                                      title="Activate Company"
+                                      className="p-2 rounded-lg border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 transition"
                                     >
-                                      <PlayCircle className="w-3.5 h-3.5" />
-                                      Activate
+                                      <PlayCircle className="w-4 h-4" />
                                     </button>
                                   )}
                                   <button
@@ -1302,6 +1343,7 @@ export function SuperAdminPage() {
                                     onClick={() => {
                                       setDeleteCompanyTarget(c);
                                       setDropCompanyDb(false);
+                                      setDeleteConfirmText("");
                                     }}
                                     disabled={busy}
                                     title="Delete Company"
@@ -1325,36 +1367,16 @@ export function SuperAdminPage() {
           {/* SUPER ADMINS TAB */}
           {activeTab === "super-admins" && (
             <div className="space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div>
-                  <h2 className="text-base font-bold text-[#0B1B48]">Control Plane Super Administrators</h2>
-                  <p className="text-xs text-slate-500">
-                    Manage Super Admin accounts stored in <code className="font-mono">super_admins</code>.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAddSaError(null);
-                    setShowAddSuperAdminModal(true);
-                  }}
-                  className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg bg-[#007EA7] hover:bg-[#0B1B48] text-white text-sm font-semibold shadow-xs transition"
-                >
-                  <UserPlus className="w-4 h-4" />
-                  Add Super Admin
-                </button>
-              </div>
-
-              <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs">
+              <div className="bg-white border border-slate-200/90 rounded-2xl p-3 overflow-hidden shadow-[0_1px_2px_rgba(11,27,72,0.03)]">
                 <div className="overflow-x-auto">
                   <table className="w-full text-left border-collapse">
                     <thead>
-                      <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                        <th className="py-3.5 px-5">Name</th>
-                        <th className="py-3.5 px-5">Email</th>
-                        <th className="py-3.5 px-5">Status</th>
-                        <th className="py-3.5 px-5">Created</th>
-                        <th className="py-3.5 px-5 text-right">Actions</th>
+                      <tr className="bg-[#F8FAFC] border-b border-slate-100 text-[12px] font-medium text-slate-500">
+                        <th className="py-3 px-4 rounded-l-xl">Name</th>
+                        <th className="py-3 px-4">Email</th>
+                        <th className="py-3 px-4">Status</th>
+                        <th className="py-3 px-4">Added</th>
+                        <th className="py-3 px-4 rounded-r-xl text-right">Actions</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 text-sm">
@@ -1363,40 +1385,37 @@ export function SuperAdminPage() {
                         const active = sa.isActive !== false;
                         return (
                           <tr key={sa.id} className="hover:bg-slate-50/70 transition">
-                            <td className="py-4 px-5 font-semibold text-[#0B1B48]">
-                              <div className="flex items-center gap-2.5">
-                                <div className="grid h-8 w-8 place-items-center rounded-lg bg-[#0B1B48]/10 text-[#0B1B48] text-xs font-bold">
-                                  {getInitials(sa.name)}
-                                </div>
-                                <span>{sa.name}</span>
-                                {isSelf && (
-                                  <span className="rounded-full bg-sky-50 border border-sky-200 px-2 py-0.5 text-[10px] font-semibold text-sky-700">
-                                    You
-                                  </span>
-                                )}
-                              </div>
+                            <td className="py-4 px-4">
+                              <div className="font-semibold text-[#0B1B48]">{sa.name}</div>
+                              {isSelf && <div className="text-xs text-slate-500 mt-0.5">You</div>}
                             </td>
-                            <td className="py-4 px-5 text-slate-700">{sa.email}</td>
-                            <td className="py-4 px-5">
+                            <td className="py-4 px-4 text-slate-700">{sa.email}</td>
+                            <td className="py-4 px-4">
                               <span
                                 className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold border ${active
                                   ? "bg-emerald-50 text-emerald-700 border-emerald-200"
                                   : "bg-slate-100 text-slate-600 border-slate-200"
                                   }`}
                               >
-                                {active ? "ACTIVE" : "INACTIVE"}
+                                {active ? "Active" : "Inactive"}
                               </span>
                             </td>
-                            <td className="py-4 px-5 text-xs text-slate-500">
-                              {sa.createdAt ? new Date(sa.createdAt).toLocaleDateString() : "—"}
+                            <td className="py-4 px-4 text-xs text-slate-600">
+                              {sa.createdAt
+                                ? new Date(sa.createdAt).toLocaleDateString("en-GB", {
+                                    day: "2-digit",
+                                    month: "short",
+                                    year: "numeric",
+                                  })
+                                : "—"}
                             </td>
-                            <td className="py-4 px-5 text-right">
+                            <td className="py-4 px-4 text-right">
                               <div className="flex items-center justify-end gap-1.5">
                                 <button
                                   type="button"
                                   onClick={() => openEditSuperAdmin(sa)}
                                   title="Edit Super Admin"
-                                  className="p-2 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-600 transition"
+                                  className="p-2 rounded-lg border border-slate-200 hover:bg-slate-100 text-[#007EA7] transition"
                                 >
                                   <Pencil className="w-4 h-4" />
                                 </button>
@@ -1771,50 +1790,73 @@ export function SuperAdminPage() {
       {/* Reset Primary Admin Password Modal */}
       {resetTarget && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="w-full max-w-md bg-white rounded-2xl shadow-2xl border border-slate-200 p-6">
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-base font-bold text-[#0B1B48]">Reset Primary Admin Password</h3>
+          <div className="w-full max-w-2xl bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden grid grid-cols-1 sm:grid-cols-[245px_1fr]">
+            <div className="bg-[#EBF6FC] p-7 flex flex-col justify-start border-b sm:border-b-0 sm:border-r border-slate-100">
+              <div className="w-11 h-11 rounded-full bg-white border border-slate-200/70 flex items-center justify-center text-[#007EA7] mb-5">
+                <KeyRound className="w-4 h-4" />
+              </div>
+              <h3 className="text-[18px] font-bold text-[#0B1B48] leading-tight whitespace-nowrap">
+                Reset owner password
+              </h3>
+              <p className="text-[13px] text-slate-500 mt-1.5 leading-relaxed">
+                The owner uses the new password to sign in.
+              </p>
+            </div>
+
+            <div className="p-7 relative flex flex-col justify-between">
               <button
                 type="button"
                 onClick={() => setResetTarget(null)}
-                className="text-slate-400 hover:text-slate-700"
+                className="absolute right-5 top-5 w-8 h-8 rounded-full border border-slate-200 flex items-center justify-center text-slate-500 hover:text-[#0B1B48] transition"
+                aria-label="Close"
               >
                 <X className="w-4 h-4" />
               </button>
+
+              <form onSubmit={handleResetAdminPassword} className="space-y-4 mt-2">
+                <p className="text-sm text-slate-500 pr-8">
+                  Set a new password for {resetTarget.primaryAdminEmail}.
+                </p>
+                <div>
+                  <label className="block text-xs font-semibold text-[#0B1B48] mb-1.5">
+                    Password (at least 8 characters)
+                  </label>
+                  <div className="relative">
+                    <input
+                      type={showResetPw ? "text" : "password"}
+                      required
+                      minLength={8}
+                      value={newAdminPassword}
+                      onChange={(e) => setNewAdminPassword(e.target.value)}
+                      className="w-full px-3.5 py-2.5 pr-16 rounded-xl border border-slate-200 text-sm text-[#0B1B48] focus:outline-none focus:ring-2 focus:ring-[#00A4C8]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowResetPw((v) => !v)}
+                      className="absolute right-3.5 top-1/2 -translate-y-1/2 text-[13px] font-semibold text-[#007EA7] hover:text-[#00557A] cursor-pointer"
+                    >
+                      {showResetPw ? "Hide" : "Show"}
+                    </button>
+                  </div>
+                </div>
+                <div className="flex justify-end gap-2.5 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setResetTarget(null)}
+                    className="px-4 py-2 rounded-xl border border-slate-200 bg-white text-sm font-semibold text-[#0B1B48] hover:border-slate-300 transition"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={resetBusy}
+                    className="px-5 py-2 rounded-xl bg-[#006994] hover:bg-[#00557A] text-white text-sm font-semibold shadow-sm disabled:opacity-60 transition"
+                  >
+                    {resetBusy ? "Updating..." : "Reset password"}
+                  </button>
+                </div>
+              </form>
             </div>
-            <p className="text-xs text-slate-500 mb-4">
-              Company: <strong>{resetTarget.name}</strong> ({resetTarget.primaryAdminEmail})
-            </p>
-            <form onSubmit={handleResetAdminPassword} className="space-y-4">
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">New Password (min 8 chars)</label>
-                <input
-                  type="text"
-                  required
-                  minLength={8}
-                  value={newAdminPassword}
-                  onChange={(e) => setNewAdminPassword(e.target.value)}
-                  placeholder="Enter new temporary password"
-                  className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm"
-                />
-              </div>
-              <div className="flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setResetTarget(null)}
-                  className="px-3.5 py-2 rounded-lg border border-slate-200 text-sm text-slate-600"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={resetBusy}
-                  className="px-4 py-2 rounded-lg bg-[#007EA7] hover:bg-[#0B1B48] text-white text-sm font-semibold disabled:opacity-60"
-                >
-                  {resetBusy ? "Updating..." : "Reset Password"}
-                </button>
-              </div>
-            </form>
           </div>
         </div>
       )}
@@ -1822,55 +1864,37 @@ export function SuperAdminPage() {
       {/* Edit Company Modal */}
       {editCompany && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="w-full max-w-lg bg-white rounded-2xl shadow-2xl border border-slate-200 p-6">
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-base font-bold text-[#0B1B48]">Edit Company</h3>
-              <button type="button" onClick={() => setEditCompany(null)} className="text-slate-400 hover:text-slate-700">
+          <div className="w-full max-w-2xl bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden grid grid-cols-1 sm:grid-cols-[210px_1fr]">
+            <div className="bg-[#EBF6FC] p-7 flex flex-col justify-start border-b sm:border-b-0 sm:border-r border-slate-100">
+              <div className="w-11 h-11 rounded-full bg-white border border-slate-200/70 flex items-center justify-center text-[#007EA7] mb-5">
+                <Pencil className="w-4 h-4" />
+              </div>
+              <h3 className="text-[20px] font-bold text-[#0B1B48] leading-tight whitespace-nowrap">Edit company</h3>
+              <p className="text-[13px] text-slate-500 mt-1.5 leading-relaxed">
+                Change the plan, status or limits.
+              </p>
+            </div>
+
+            <div className="p-7 relative">
+              <button
+                type="button"
+                onClick={() => setEditCompany(null)}
+                className="absolute right-5 top-5 w-8 h-8 rounded-full border border-slate-200 flex items-center justify-center text-slate-500 hover:text-[#0B1B48] transition"
+                aria-label="Close"
+              >
                 <X className="w-4 h-4" />
               </button>
-            </div>
-            <form onSubmit={handleUpdateCompany} className="space-y-3.5">
-              <div className="grid grid-cols-2 gap-3">
+
+              <form onSubmit={handleUpdateCompany} className="space-y-4 mt-2">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">Company Name</label>
+                  <label className="block text-xs font-semibold text-[#0B1B48] mb-1.5">Company name</label>
                   <input
                     required
                     value={editCompanyForm.name}
                     onChange={(e) => setEditCompanyForm((f) => ({ ...f, name: e.target.value }))}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm text-[#0B1B48] focus:outline-none focus:ring-2 focus:ring-[#00A4C8]"
                   />
                 </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">Slug</label>
-                  <input
-                    required
-                    value={editCompanyForm.slug}
-                    onChange={(e) => setEditCompanyForm((f) => ({ ...f, slug: e.target.value }))}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm font-mono"
-                  />
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">Database Name</label>
-                  <input
-                    required
-                    value={editCompanyForm.dbName}
-                    onChange={(e) => setEditCompanyForm((f) => ({ ...f, dbName: e.target.value }))}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">Primary Admin Email</label>
-                  <input
-                    type="email"
-                    required
-                    value={editCompanyForm.primaryAdminEmail}
-                    onChange={(e) => setEditCompanyForm((f) => ({ ...f, primaryAdminEmail: e.target.value }))}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm"
-                  />
-                </div>
-              </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-slate-600 mb-1">Plan</label>
@@ -1879,9 +1903,9 @@ export function SuperAdminPage() {
                     onChange={(e) => setEditCompanyForm((f) => ({ ...f, plan: e.target.value }))}
                     className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm bg-white"
                   >
-                    <option value="STARTER">STARTER</option>
-                    <option value="GROWTH">GROWTH</option>
-                    <option value="ENTERPRISE">ENTERPRISE</option>
+                    <option value="STARTER">Starter</option>
+                    <option value="GROWTH">Growth</option>
+                    <option value="ENTERPRISE">Enterprise</option>
                   </select>
                 </div>
                 <div>
@@ -1891,52 +1915,121 @@ export function SuperAdminPage() {
                     onChange={(e) => setEditCompanyForm((f) => ({ ...f, status: e.target.value }))}
                     className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm bg-white"
                   >
-                    <option value="ACTIVE">ACTIVE</option>
-                    <option value="TRIAL">TRIAL</option>
-                    <option value="SUSPENDED">SUSPENDED</option>
-                    <option value="ARCHIVED">ARCHIVED</option>
+                    <option value="ACTIVE">Active</option>
+                    <option value="TRIAL">Trial</option>
+                    <option value="SUSPENDED">Suspended</option>
+                    <option value="ARCHIVED">Archived</option>
                   </select>
                 </div>
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">Max Admins</label>
+                  <label className="block text-xs font-semibold text-[#0B1B48] mb-1.5">Maximum admins</label>
                   <input
                     type="number"
                     min={1}
                     value={editCompanyForm.maxAdmins}
                     onChange={(e) => setEditCompanyForm((f) => ({ ...f, maxAdmins: Number(e.target.value) }))}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm text-[#0B1B48] focus:outline-none focus:ring-2 focus:ring-[#00A4C8]"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">Max Jobs</label>
+                  <label className="block text-xs font-semibold text-[#0B1B48] mb-1.5">Maximum jobs</label>
                   <input
                     type="number"
                     min={1}
                     value={editCompanyForm.maxJobs}
                     onChange={(e) => setEditCompanyForm((f) => ({ ...f, maxJobs: Number(e.target.value) }))}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm text-[#0B1B48] focus:outline-none focus:ring-2 focus:ring-[#00A4C8]"
                   />
                 </div>
               </div>
-              <div className="flex justify-end gap-2 pt-2">
+                <div className="flex justify-end gap-2.5 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setEditCompany(null)}
+                    className="px-4 py-2 rounded-xl border border-slate-200 bg-white text-sm font-semibold text-[#0B1B48] hover:border-slate-300 transition"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={editCompanyBusy}
+                    className="px-5 py-2 rounded-xl bg-[#006994] hover:bg-[#00557A] text-white text-sm font-semibold shadow-sm disabled:opacity-60 transition"
+                  >
+                    {editCompanyBusy ? "Saving..." : "Save changes"}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Suspend / Activate Company Modal */}
+      {statusConfirmTarget && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="w-full max-w-2xl bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden grid grid-cols-1 sm:grid-cols-[210px_1fr]">
+            <div className="bg-[#EBF6FC] p-5 flex flex-col justify-start border-b sm:border-b-0 sm:border-r border-slate-100">
+              <div
+                className={`w-10 h-10 rounded-full bg-white border border-slate-200/70 flex items-center justify-center mb-3 ${
+                  statusConfirmTarget.nextStatus === "SUSPENDED" ? "text-amber-700" : "text-emerald-700"
+                }`}
+              >
+                {statusConfirmTarget.nextStatus === "SUSPENDED" ? (
+                  <PauseCircle className="w-4 h-4" />
+                ) : (
+                  <PlayCircle className="w-4 h-4" />
+                )}
+              </div>
+              <h3 className="text-[20px] font-bold text-[#0B1B48] leading-tight whitespace-nowrap">
+                {statusConfirmTarget.nextStatus === "SUSPENDED" ? "Suspend company" : "Activate company"}
+              </h3>
+              <p className="text-[13px] text-slate-500 mt-1.5 leading-relaxed">
+                {statusConfirmTarget.nextStatus === "SUSPENDED"
+                  ? "You can reactivate it later."
+                  : "Sign-in will be restored."}
+              </p>
+            </div>
+
+            <div className="p-5 relative flex flex-col justify-between">
+              <button
+                type="button"
+                onClick={() => setStatusConfirmTarget(null)}
+                className="absolute right-4 top-4 w-8 h-8 rounded-full border border-slate-200 flex items-center justify-center text-slate-500 hover:text-[#0B1B48] transition"
+                aria-label="Close"
+              >
+                <X className="w-4 h-4" />
+              </button>
+
+              <p className="text-sm text-slate-600 mt-1 pr-8">
+                {statusConfirmTarget.nextStatus === "SUSPENDED"
+                  ? `Block sign-in for everyone at ${statusConfirmTarget.company.name}?`
+                  : `Restore sign-in for everyone at ${statusConfirmTarget.company.name}?`}
+              </p>
+
+              <div className="flex justify-end gap-2.5 pt-4">
                 <button
                   type="button"
-                  onClick={() => setEditCompany(null)}
-                  className="px-3.5 py-2 rounded-lg border border-slate-200 text-sm text-slate-600"
+                  onClick={() => setStatusConfirmTarget(null)}
+                  className="px-4 py-2 rounded-xl border border-slate-200 bg-white text-sm font-semibold text-[#0B1B48] hover:border-slate-300 transition"
                 >
                   Cancel
                 </button>
                 <button
-                  type="submit"
-                  disabled={editCompanyBusy}
-                  className="px-4 py-2 rounded-lg bg-[#007EA7] hover:bg-[#0B1B48] text-white text-sm font-semibold disabled:opacity-60"
+                  type="button"
+                  disabled={busyCompanyId === statusConfirmTarget.company.id}
+                  onClick={() => {
+                    const target = statusConfirmTarget;
+                    setStatusConfirmTarget(null);
+                    void handleStatusChange(target.company, target.nextStatus);
+                  }}
+                  className="px-5 py-2 rounded-xl bg-[#006994] hover:bg-[#00557A] text-white text-sm font-semibold shadow-sm disabled:opacity-60 transition"
                 >
-                  {editCompanyBusy ? "Saving..." : "Save"}
+                  {statusConfirmTarget.nextStatus === "SUSPENDED" ? "Suspend" : "Activate"}
                 </button>
               </div>
-            </form>
+            </div>
           </div>
         </div>
       )}
@@ -1944,48 +2037,61 @@ export function SuperAdminPage() {
       {/* Delete Company Modal */}
       {deleteCompanyTarget && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="w-full max-w-md bg-white rounded-2xl shadow-2xl border border-slate-200 p-6">
-            <div className="flex items-center justify-between mb-3">
-              <h3 className="text-base font-bold text-rose-700">Delete Company</h3>
+          <div className="w-full max-w-2xl bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden grid grid-cols-1 sm:grid-cols-[210px_1fr]">
+            <div className="bg-[#EBF6FC] p-7 flex flex-col justify-start border-b sm:border-b-0 sm:border-r border-slate-100">
+              <div className="w-11 h-11 rounded-full bg-white border border-slate-200/70 flex items-center justify-center text-rose-600 mb-5">
+                <Trash2 className="w-4 h-4" />
+              </div>
+              <h3 className="text-[20px] font-bold text-rose-700 leading-tight whitespace-nowrap">Delete company</h3>
+              <p className="text-[13px] text-slate-500 mt-1.5 leading-relaxed">
+                This action is permanent.
+              </p>
+            </div>
+
+            <div className="p-7 relative flex flex-col justify-between">
               <button
                 type="button"
                 onClick={() => setDeleteCompanyTarget(null)}
-                className="text-slate-400 hover:text-slate-700"
+                className="absolute right-5 top-5 w-8 h-8 rounded-full border border-slate-200 flex items-center justify-center text-slate-500 hover:text-[#0B1B48] transition"
+                aria-label="Close"
               >
                 <X className="w-4 h-4" />
               </button>
-            </div>
-            <p className="text-sm text-slate-600 mb-3">
-              Remove <strong>{deleteCompanyTarget.name}</strong> (<code className="font-mono text-xs">{deleteCompanyTarget.slug}</code>) from the control plane?
-            </p>
-            <label className="flex items-start gap-2.5 p-3 rounded-lg border border-rose-200 bg-rose-50 text-xs text-rose-800 mb-4 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={dropCompanyDb}
-                onChange={(e) => setDropCompanyDb(e.target.checked)}
-                className="mt-0.5"
-              />
-              <span>
-                Also permanently <strong>DROP</strong> PostgreSQL database{" "}
-                <code className="font-mono font-semibold">{deleteCompanyTarget.dbName}</code>. This cannot be undone.
-              </span>
-            </label>
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setDeleteCompanyTarget(null)}
-                className="px-3.5 py-2 rounded-lg border border-slate-200 text-sm text-slate-600"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                disabled={deleteCompanyBusy}
-                onClick={() => void handleDeleteCompany()}
-                className="px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-sm font-semibold disabled:opacity-60"
-              >
-                {deleteCompanyBusy ? "Deleting..." : "Delete Company"}
-              </button>
+
+              <div className="mt-2 space-y-3">
+                <p className="text-sm text-slate-600 pr-8">
+                  This permanently deletes <strong>{deleteCompanyTarget.name}</strong> and all its data. It cannot be undone.
+                </p>
+                <div>
+                  <label className="block text-xs font-semibold text-rose-700 mb-1.5">
+                    Type {deleteCompanyTarget.slug} to confirm
+                  </label>
+                  <input
+                    type="text"
+                    value={deleteConfirmText}
+                    onChange={(e) => setDeleteConfirmText(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm text-[#0B1B48] focus:outline-none focus:ring-2 focus:ring-[#00A4C8]"
+                  />
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2.5 pt-5">
+                <button
+                  type="button"
+                  onClick={() => setDeleteCompanyTarget(null)}
+                  className="px-4 py-2 rounded-xl border border-slate-200 bg-white text-sm font-semibold text-[#0B1B48] hover:border-slate-300 transition"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={deleteCompanyBusy || deleteConfirmText.trim() !== deleteCompanyTarget.slug}
+                  onClick={() => void handleDeleteCompany()}
+                  className="px-5 py-2 rounded-xl bg-[#006994] hover:bg-[#00557A] text-white text-sm font-semibold shadow-sm disabled:opacity-60 transition"
+                >
+                  {deleteCompanyBusy ? "Deleting..." : "Delete permanently"}
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -1994,61 +2100,67 @@ export function SuperAdminPage() {
       {/* Edit Super Admin Modal */}
       {editSa && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="w-full max-w-md bg-white rounded-2xl shadow-2xl border border-slate-200 p-6">
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-base font-bold text-[#0B1B48]">Edit Super Admin</h3>
-              <button type="button" onClick={() => setEditSa(null)} className="text-slate-400 hover:text-slate-700">
+          <div className="w-full max-w-2xl bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden grid grid-cols-1 sm:grid-cols-[225px_1fr]">
+            <div className="bg-[#EBF6FC] p-7 flex flex-col justify-start border-b sm:border-b-0 sm:border-r border-slate-100">
+              <div className="w-11 h-11 rounded-full bg-white border border-slate-200/70 flex items-center justify-center text-[#007EA7] mb-5">
+                <ShieldCheck className="w-4 h-4" />
+              </div>
+              <h3 className="text-[20px] font-bold text-[#0B1B48] leading-tight whitespace-nowrap">
+                Edit administrator
+              </h3>
+              <p className="text-[13px] text-slate-500 mt-1.5 leading-relaxed">
+                Update their name or email.
+              </p>
+            </div>
+
+            <div className="p-7 relative">
+              <button
+                type="button"
+                onClick={() => setEditSa(null)}
+                className="absolute right-5 top-5 w-8 h-8 rounded-full border border-slate-200 flex items-center justify-center text-slate-500 hover:text-[#0B1B48] transition"
+                aria-label="Close"
+              >
                 <X className="w-4 h-4" />
               </button>
+
+              <form onSubmit={handleUpdateSuperAdmin} className="space-y-4 mt-2">
+                <div>
+                  <label className="block text-xs font-semibold text-[#0B1B48] mb-1.5">Full name</label>
+                  <input
+                    required
+                    value={editSaForm.name}
+                    onChange={(e) => setEditSaForm((f) => ({ ...f, name: e.target.value }))}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm text-[#0B1B48] focus:outline-none focus:ring-2 focus:ring-[#00A4C8]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#0B1B48] mb-1.5">Email</label>
+                  <input
+                    type="email"
+                    required
+                    value={editSaForm.email}
+                    onChange={(e) => setEditSaForm((f) => ({ ...f, email: e.target.value }))}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm text-[#0B1B48] focus:outline-none focus:ring-2 focus:ring-[#00A4C8]"
+                  />
+                </div>
+                <div className="flex justify-end gap-2.5 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setEditSa(null)}
+                    className="px-4 py-2 rounded-xl border border-slate-200 bg-white text-sm font-semibold text-[#0B1B48] hover:border-slate-300 transition"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={editSaBusy}
+                    className="px-5 py-2 rounded-xl bg-[#006994] hover:bg-[#00557A] text-white text-sm font-semibold shadow-sm disabled:opacity-60 transition"
+                  >
+                    {editSaBusy ? "Saving..." : "Save changes"}
+                  </button>
+                </div>
+              </form>
             </div>
-            <form onSubmit={handleUpdateSuperAdmin} className="space-y-3.5">
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">Full Name</label>
-                <input
-                  required
-                  value={editSaForm.name}
-                  onChange={(e) => setEditSaForm((f) => ({ ...f, name: e.target.value }))}
-                  className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">Email</label>
-                <input
-                  type="email"
-                  required
-                  value={editSaForm.email}
-                  onChange={(e) => setEditSaForm((f) => ({ ...f, email: e.target.value }))}
-                  className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">New Password (optional, min 8 chars)</label>
-                <input
-                  type="password"
-                  minLength={8}
-                  value={editSaForm.newPassword}
-                  onChange={(e) => setEditSaForm((f) => ({ ...f, newPassword: e.target.value }))}
-                  placeholder="Leave blank to keep current password"
-                  className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm"
-                />
-              </div>
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setEditSa(null)}
-                  className="px-3.5 py-2 rounded-lg border border-slate-200 text-sm text-slate-600"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={editSaBusy}
-                  className="px-4 py-2 rounded-lg bg-[#007EA7] hover:bg-[#0B1B48] text-white text-sm font-semibold disabled:opacity-60"
-                >
-                  {editSaBusy ? "Saving..." : "Save"}
-                </button>
-              </div>
-            </form>
           </div>
         </div>
       )}
