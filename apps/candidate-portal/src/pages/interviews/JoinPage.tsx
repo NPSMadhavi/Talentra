@@ -598,6 +598,26 @@ export function JoinPage() {
             </Button>
           </div>
         </div>
+      ) : isRound3 ? (
+        <section className="card flex flex-col items-center gap-4 p-5 md:p-8">
+          <div className="text-center">
+            <h2 className="text-lg font-bold text-ink">Ready to join your interview?</h2>
+            <p className="mt-1 text-xs text-ink-muted">Check your camera and microphone, then join the live call.</p>
+          </div>
+          {error ? <InlineError error={error} /> : null}
+          <div className="w-full max-w-xl overflow-hidden rounded-2xl border border-line bg-[#111827] p-3">
+            <PreJoin
+              defaults={{
+                username: candidateInfo.name || me.data?.displayName || "Candidate",
+                videoEnabled: true,
+                audioEnabled: true,
+              }}
+              joinLabel="Join Interview"
+              onSubmit={(c) => void join(c)}
+              onError={(err) => setError(err)}
+            />
+          </div>
+        </section>
       ) : (() => {
         const camReady = proctor.checks.camera === "ok" && Boolean(proctor.camera);
         const screenReady = proctor.checks.screen === "ok";

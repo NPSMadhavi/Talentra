@@ -718,6 +718,7 @@ export const listInterviews = ah(async (req, res) => {
       durationMinutes: round.durationMinutes,
       interviewerName: round.panelists.map((panelist) => panelist.name).join(", ") || "Unassigned",
       status: round.status,
+      roomName: round.roomName,
     })),
   });
 });

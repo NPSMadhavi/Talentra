@@ -36,6 +36,7 @@ export interface InterviewItem {
   status?: "PENDING" | "IN_PROGRESS" | "COMPLETED" | "SCHEDULED" | "ON_HOLD";
   holdReason?: string;
   meetingUrl?: string;
+  roomName?: string;
   candidateId?: string;
   updatedOn?: string;
   scheduledStartIso?: string;
@@ -460,7 +461,7 @@ export function InterviewsModule({
 
     const params = new URLSearchParams({
       tenant: tenant.slug,
-      roomName: `bh-int-${interview.id}`,
+      roomName: interview.roomName || `bh-int-${interview.id}`,
       candidateId: interview.candidateId || "",
       candidateName: interview.candidateName,
       candidateEmail: interview.candidateEmail || "",
