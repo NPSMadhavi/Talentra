@@ -13,6 +13,7 @@ import {
 import "@livekit/components-styles";
 import { RoomEvent, Track } from "livekit-client";
 import type { JoinTokenDto } from "@verity/shared";
+import { api, tp } from "@/lib/api";
 import { Alert, Check, Monitor, Shield, User, Video, X } from "@/components/ui/icons";
 
 interface ProctorAlertItem {
@@ -512,18 +513,16 @@ export function AdminInterviewRoomPage() {
     setError(null);
     setJoining(true);
     try {
-      const res = await fetch(`/api/t/${tenantSlug}/interview-room-token`, {
+      const data = await api<JoinTokenDto>(tp(tenantSlug, "/interview-room-token"), {
         method: "POST",
-        headers: { "Content-Type": "application/json", "x-verity-csrf": "1" },
-        body: JSON.stringify({
+        portal: "admin",
+        json: {
           roomName,
           participantName: interviewerName,
           participantIdentity: `admin:${interviewerEmail}`,
           isHost: true,
-        }),
+        },
       });
-      if (!res.ok) throw new Error(`Token request failed (${res.status})`);
-      const data = (await res.json()) as JoinTokenDto;
       setConn(data);
       setChoices(userChoices);
       setMicMuted(!userChoices.audioEnabled);

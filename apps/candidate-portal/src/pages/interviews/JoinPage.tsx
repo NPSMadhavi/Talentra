@@ -33,10 +33,17 @@ export function JoinPage() {
   const [choices, setChoices] = useState<LocalUserChoices | null>(null);
   const [conn, setConn] = useState<JoinTokenDto | null>(null);
   const [error, setError] = useState<unknown>(null);
-  const sequence = roundId === "round-3" ? 3 : roundId === "round-2" ? 2 : 1;
-  const isRound1 = sequence === 1;
-  const isRound2 = sequence === 2;
-  const isRound3 = sequence === 3;
+  const sequence =
+    roundId === "round-3"
+      ? 3
+      : roundId === "round-2"
+        ? 2
+        : roundId === "round-1"
+          ? 1
+          : (round.data?.sequence ?? 3);
+  const isRound1 = roundId === "round-1" || round.data?.sequence === 1;
+  const isRound2 = roundId === "round-2" || round.data?.sequence === 2;
+  const isRound3 = sequence >= 3 && !isRound1 && !isRound2;
 
   const [left, setLeft] = useState(false);
   const [passingRound, setPassingRound] = useState(false);

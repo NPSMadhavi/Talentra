@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { PreJoin, type LocalUserChoices } from "@livekit/components-react";
 import "@livekit/components-styles";
 import type { JoinTokenDto } from "@verity/shared";
+import { api, tp } from "@/lib/api";
 import { LiveKitRoom } from "@/pages/interviews/LiveKitRoom";
 import { Check, Clock, Shield, User, Video, X } from "@/components/ui/icons";
 
@@ -63,20 +64,16 @@ export function AdminInterviewRoomModal({
     setError(null);
     setJoining(true);
     try {
-      const res = await fetch(`/api/t/${tenantSlug}/interview-room-token`, {
+      const data = await api<JoinTokenDto>(tp(tenantSlug, "/interview-room-token"), {
         method: "POST",
-        headers: { "Content-Type": "application/json", "x-verity-csrf": "1" },
-        body: JSON.stringify({
+        portal: "admin",
+        json: {
           roomName,
           participantName: interviewer.name,
           participantIdentity: `admin:${interviewer.email}`,
           isHost: true,
-        }),
+        },
       });
-      if (!res.ok) {
-        throw new Error(`Token request failed (${res.status})`);
-      }
-      const data = (await res.json()) as JoinTokenDto;
       setConn(data);
       setChoices(userChoices);
       onJoinStarted?.(interviewer);
