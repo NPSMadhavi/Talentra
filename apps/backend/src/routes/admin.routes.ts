@@ -1,16 +1,18 @@
 import { Router } from "express";
 import * as c from "../controllers/admin.controller.js";
 import * as slots from "../controllers/slotAdmin.controller.js";
-import { requireUser } from "../middlewares/auth.middleware.js";
+import { blockDirectApiNavigation, requireUser } from "../middlewares/auth.middleware.js";
 import { adminOnly, recruiterOnly, requireStaff } from "../middlewares/tenant.middleware.js";
 import { documentUpload } from "../middlewares/upload.middleware.js";
 
 /** Hiring-team API (staff only). Exposes internal data. */
 export const adminRoutes = Router({ mergeParams: true });
-adminRoutes.use(requireUser, requireStaff());
+adminRoutes.use(blockDirectApiNavigation, requireUser, requireStaff());
 
 adminRoutes.get("/settings", c.getSettings);
 adminRoutes.put("/settings", c.updateSettings);
+adminRoutes.patch("/settings/timezone", adminOnly, c.updateTenantTimezone);
+adminRoutes.post("/jobs/:jobId/live-task-questions", recruiterOnly, c.previewLiveTaskQuestions);
 adminRoutes.put("/profile", c.updateMyProfile);
 adminRoutes.get("/staff", c.listStaff);
 adminRoutes.post("/staff", adminOnly, c.inviteStaff);

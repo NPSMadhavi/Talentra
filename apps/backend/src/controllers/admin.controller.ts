@@ -44,6 +44,7 @@ import { randomToken } from "../utils/crypto.js";
 import { logger } from "../utils/logger.js";
 import { formatInTimeZone } from "../utils/time.js";
 import { ah, conflict, notFound, parse } from "../utils/errors.js";
+import { detectOrchestratorProfile, generateRound2LiveQuestions } from "../services/round2Ai.service.js";
 import { tenantOf, userOf } from "../utils/request.js";
 import { addMs, minutes } from "../utils/time.js";
 
@@ -156,6 +157,63 @@ export const updateSettings = ah(async (req, res) => {
   const t = await prisma.tenant.update({ where: { id: tenantOf(req).id }, data: input });
   invalidateTenant(t.slug);
   res.json(t);
+});
+
+const updateTenantTimezoneSchema = z.object({
+  timezone: z.string().trim().min(1).max(64).refine(
+    (tz) => {
+      try {
+        new Intl.DateTimeFormat("en-US", { timeZone: tz });
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    { message: "Pick a valid IANA timezone" },
+  ),
+});
+
+export const updateTenantTimezone = ah(async (req, res) => {
+  const { timezone } = parse(updateTenantTimezoneSchema, req.body);
+  const t = await prisma.tenant.update({ where: { id: tenantOf(req).id }, data: { timezone } });
+  invalidateTenant(t.slug);
+  res.json({ timezone: t.timezone });
+});
+
+/**
+ * POST /api/t/:tenantSlug/admin/jobs/:jobId/live-task-questions
+ * Generates a role-tailored preview of the 10 Round 2 live-task questions
+ * (including expected answer points) for HR review in the Assessments studio.
+ */
+export const previewLiveTaskQuestions = ah(async (req, res) => {
+  const tenant = tenantOf(req);
+  const jobId = String(req.params.jobId || "");
+  const job = await prisma.job.findFirst({
+    where: { id: jobId, tenantId: tenant.id },
+    include: { requirements: true },
+  });
+  if (!job) throw notFound("job");
+
+  const requiredSkills = job.requirements.filter((r) => r.kind === "HARD").flatMap((r) => r.keywords);
+  const preferredSkills = job.requirements.filter((r) => r.kind === "PREFERRED").flatMap((r) => r.keywords);
+  const profile = detectOrchestratorProfile({
+    jobTitle: job.title,
+    jobDescription: job.summary,
+    requiredSkills,
+    preferredSkills,
+    responsibilities: job.summary,
+  });
+
+  const questions = await generateRound2LiveQuestions({
+    jobTitle: job.title,
+    jobDescription: job.summary,
+    requiredSkills,
+    preferredSkills,
+    domain: profile.domain,
+    seniority: profile.seniority,
+  });
+
+  res.json({ ok: true, jobId: job.id, jobTitle: job.title, domain: profile.domain, questions });
 });
 
 export const listStaff = ah(async (req, res) => {

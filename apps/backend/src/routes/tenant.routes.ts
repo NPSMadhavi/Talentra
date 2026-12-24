@@ -35,6 +35,7 @@ tenantRoutes.post("/workflow/applications/:appId/round1/submit", ...owner, wf.su
 tenantRoutes.post("/workflow/applications/:appId/round1/hold", ...owner, wf.holdRound1Assessment);
 tenantRoutes.get("/workflow/applications/:appId/round2", ...owner, wf.getRound2State);
 tenantRoutes.post("/workflow/applications/:appId/round2/start", ...owner, wf.startRound2);
+tenantRoutes.post("/workflow/applications/:appId/round2/question-answer", ...owner, wf.saveRound2QuestionAnswer);
 tenantRoutes.post("/workflow/applications/:appId/round2/run-sandbox", ...owner, wf.runRound2Sandbox);
 tenantRoutes.post("/workflow/applications/:appId/round2/submit", ...owner, wf.submitRound2);
 tenantRoutes.post("/workflow/applications/:appId/round3/attendance", ...owner, wf.recordRound3Attendance);

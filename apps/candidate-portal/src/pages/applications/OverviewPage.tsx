@@ -9,6 +9,7 @@ import {
   useOnboarding,
   useOverview,
   useProfile,
+  useUpdateTimezone,
   useUploadOnboardingFile,
   useWithdraw,
 } from "@/api/hooks";
@@ -17,6 +18,14 @@ import { Button } from "@/components/ui/Button";
 import { ErrorState, InlineError, PageLoader } from "@/components/ui/feedback";
 import { Calendar, Check, Clock, File, Pin, Shield, User, Video } from "@/components/ui/icons";
 import { useFormat } from "@/lib/format";
+import {
+  browserTimeZone,
+  getStoredTimeZone,
+  resolveTimeZone,
+  setStoredTimeZone,
+  timezoneOptions,
+  tzShortName,
+} from "@/lib/timezones";
 import { v19AnimateContainer } from "@/lib/v19Motion";
 import { ApiError } from "@/lib/api";
 
@@ -104,6 +113,30 @@ export function OverviewPage() {
   const onboarding = useOnboarding(tenant.slug, appId);
   const withdraw = useWithdraw(tenant.slug, appId);
   const uploadDoc = useUploadOnboardingFile(tenant.slug, appId);
+  const updateTimezone = useUpdateTimezone("candidate");
+  const [slotTimeZone, setSlotTimeZone] = useState<string>(() =>
+    resolveTimeZone(me.data?.timezone, getStoredTimeZone(), browserTimeZone(), tenant.timezone),
+  );
+  const userPickedTzRef = useRef(false);
+
+  useEffect(() => {
+    if (!userPickedTzRef.current && me.data?.timezone) {
+      setSlotTimeZone(resolveTimeZone(me.data.timezone, tenant.timezone));
+    }
+  }, [me.data?.timezone, tenant.timezone]);
+
+  const tzList = useMemo(
+    () => timezoneOptions([slotTimeZone, me.data?.timezone, tenant.timezone]),
+    [slotTimeZone, me.data?.timezone, tenant.timezone],
+  );
+
+  const handleChangeTimeZone = (nextTz: string) => {
+    userPickedTzRef.current = true;
+    setSlotTimeZone(nextTz);
+    setStoredTimeZone(nextTz);
+    setSelectedSlotId(null);
+    if (me.data) updateTimezone.mutate(nextTz);
+  };
 
   const [confirming, setConfirming] = useState(false);
   const [railOpen, setRailOpen] = useState(false);
@@ -162,12 +195,12 @@ export function OverviewPage() {
     >();
     for (const sl of rawSlots) {
       const d = new Date(sl.startsAt);
-      const key = d.toLocaleDateString("en-CA");
+      const key = d.toLocaleDateString("en-CA", { timeZone: slotTimeZone });
       if (!byDay.has(key)) {
         byDay.set(key, {
-          dayName: d.toLocaleDateString("en-GB", { weekday: "short" }),
-          dayNum: d.toLocaleDateString("en-GB", { day: "2-digit" }),
-          monthName: d.toLocaleDateString("en-GB", { month: "short" }),
+          dayName: d.toLocaleDateString("en-GB", { weekday: "short", timeZone: slotTimeZone }),
+          dayNum: d.toLocaleDateString("en-GB", { day: "2-digit", timeZone: slotTimeZone }),
+          monthName: d.toLocaleDateString("en-GB", { month: "short", timeZone: slotTimeZone }),
           slots: [],
         });
       }
@@ -176,15 +209,15 @@ export function OverviewPage() {
         id: sl.id,
         startsAt: sl.startsAt,
         endsAt: sl.endsAt,
-        startLabel: d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }).toLowerCase(),
-        endLabel: end.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }).toLowerCase(),
+        startLabel: d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: slotTimeZone }).toLowerCase(),
+        endLabel: end.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: slotTimeZone }).toLowerCase(),
         available: sl.available !== false,
         reason: sl.unavailableReason ?? null,
         seatsLeft: typeof sl.seatsLeft === "number" ? sl.seatsLeft : null,
       });
     }
     return Array.from(byDay.values()).slice(0, 10);
-  }, [interviewQuery.data?.slots]);
+  }, [interviewQuery.data?.slots, slotTimeZone]);
 
   if (q.isPending && !o) return <PageLoader />;
   if (q.isError) return <ErrorState error={q.error} onRetry={() => void q.refetch()} />;
@@ -693,19 +726,24 @@ export function OverviewPage() {
                 <div>
                   <div className="v19-big">
                     <div className="dt">
-                      <small>{bookedStartDate.toLocaleDateString("en-GB", { weekday: "short" })}</small>
-                      <strong>{bookedStartDate.toLocaleDateString("en-GB", { day: "2-digit" })}</strong>
-                      <small>{bookedStartDate.toLocaleDateString("en-GB", { month: "short" })}</small>
+                      <small>{bookedStartDate.toLocaleDateString("en-GB", { weekday: "short", timeZone: slotTimeZone })}</small>
+                      <strong>{bookedStartDate.toLocaleDateString("en-GB", { day: "2-digit", timeZone: slotTimeZone })}</strong>
+                      <small>{bookedStartDate.toLocaleDateString("en-GB", { month: "short", timeZone: slotTimeZone })}</small>
                     </div>
                     <div>
                       <b>
-                        {bookedStartDate.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }).toLowerCase()}
+                        {bookedStartDate.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: slotTimeZone }).toLowerCase()}
                         {bookedEndDate
-                          ? ` to ${bookedEndDate.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }).toLowerCase()}`
+                          ? ` to ${bookedEndDate.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: slotTimeZone }).toLowerCase()}`
                           : ""}{" "}
-                        IST
+                        {tzShortName(slotTimeZone, bookedStartDate)}
                       </b>
-                      <span>With {tenant.name || "Hiring Team"}, on video</span>
+                      <span>
+                        With {tenant.name || "Hiring Team"}, on video
+                        {slotTimeZone !== tenant.timezone
+                          ? ` · ${bookedStartDate.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: tenant.timezone }).toLowerCase()} ${tzShortName(tenant.timezone, bookedStartDate)}`
+                          : ""}
+                      </span>
                     </div>
                   </div>
                   <p className="mt-4 text-[14px] text-[#5d6985]">
@@ -743,9 +781,29 @@ export function OverviewPage() {
                   </div>
                   {selectedDayObj && (
                     <div>
-                      <h3 className="mb-2.5 text-[15px] font-bold text-[#0f1b3d]">
-                        Pick a time <span className="font-medium text-[#5d6985]">· IST</span>
-                      </h3>
+                      <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+                        <h3 className="text-[15px] font-bold text-[#0f1b3d]">
+                          Pick a time{" "}
+                          <span className="font-medium text-[#5d6985]">
+                            · {tzShortName(slotTimeZone, selectedDayObj.slots[0]?.startsAt)}
+                          </span>
+                        </h3>
+                        <label className="inline-flex items-center gap-1.5 text-[12px] font-medium text-[#5d6985]">
+                          <span>Timezone</span>
+                          <select
+                            aria-label="Choose timezone"
+                            value={slotTimeZone}
+                            onChange={(e) => handleChangeTimeZone(e.target.value)}
+                            className="rounded-lg border border-[#dce4ef] bg-white px-2 py-1 text-[12px] font-semibold text-[#0f1b3d] focus:border-[#1a77a7] focus:outline-none"
+                          >
+                            {tzList.map((tz) => (
+                              <option key={tz} value={tz}>
+                                {tz} ({tzShortName(tz, selectedDayObj.slots[0]?.startsAt)})
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      </div>
                       <div className="v19-times">
                         {selectedDayObj.slots.map((sl) => (
                           <button

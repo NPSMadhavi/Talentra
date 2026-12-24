@@ -36,6 +36,8 @@ export interface SessionUser {
   displayName: string | null;
   /** Candidate sign-in username, when the account was registered with one. */
   username?: string | null;
+  /** Optional IANA timezone preference saved on the user's account. */
+  timezone?: string | null;
   identities: { provider: AuthProviderKey; email: string | null; createdAt: string }[];
   staffOf: { tenantSlug: string; role: StaffRoleKey }[];
 }

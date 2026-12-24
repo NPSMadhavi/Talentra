@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { InlineError, Spinner } from "@/components/ui/feedback";
 import { api, tp } from "@/lib/api";
+import { tzShortName } from "@/lib/timezones";
 
 interface ScheduleItem {
   id: string;
@@ -44,7 +45,7 @@ const STATUS_LABEL: Record<string, string> = {
 };
 
 /** Read-only view: when each candidate takes (or took) each round, and the final-round times they booked. */
-export function RoundScheduleOverview({ tenantSlug }: { tenantSlug: string }) {
+export function RoundScheduleOverview({ tenantSlug, displayTimeZone }: { tenantSlug: string; displayTimeZone?: string }) {
   const [data, setData] = useState<ScheduleResponse | null>(null);
   const [error, setError] = useState<unknown>(null);
   /** Index of the open tab; the last tab (the final interview) by default. */
@@ -60,9 +61,10 @@ export function RoundScheduleOverview({ tenantSlug }: { tenantSlug: string }) {
     };
   }, [tenantSlug]);
 
+  const activeZone = displayTimeZone || data?.timezone || "UTC";
   const fmt = (iso: string | null) =>
     iso
-      ? new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: data?.timezone }).format(new Date(iso))
+      ? new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: activeZone }).format(new Date(iso))
       : "—";
 
   if (error) return <InlineError error={error} />;
@@ -79,9 +81,14 @@ export function RoundScheduleOverview({ tenantSlug }: { tenantSlug: string }) {
 
   return (
     <section className="rounded-2xl border border-line bg-white p-5 shadow-xs space-y-4">
-      <div>
-        <h3 className="text-base font-bold text-ink">Schedule by round</h3>
-        <p className="text-xs text-ink-muted">Who has booked or taken each round (last 14 days and upcoming).</p>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h3 className="text-base font-bold text-ink">Schedule by round</h3>
+          <p className="text-xs text-ink-muted">Who has booked or taken each round (last 14 days and upcoming).</p>
+        </div>
+        <span className="rounded-full bg-canvas border border-line px-2 py-0.5 text-[10px] font-semibold text-ink-muted">
+          {tzShortName(activeZone)} · {activeZone}
+        </span>
       </div>
       <div className="flex flex-wrap gap-2" role="tablist">
         {data.rounds.map((r, idx) => (

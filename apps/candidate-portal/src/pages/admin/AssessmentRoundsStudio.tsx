@@ -875,11 +875,11 @@ function mergeServerPipeline(server: JobRoundDto[], local: AssessmentRoundItem[]
       ...base,
       ...(useServerFields || idx < 0
         ? {
-            name: s.name,
-            description: s.description ?? base.description,
-            durationMinutes: s.durationMinutes,
-            passPercentage: s.passMark ?? base.passPercentage,
-          }
+          name: s.name,
+          description: s.description ?? base.description,
+          durationMinutes: s.durationMinutes,
+          passPercentage: s.passMark ?? base.passPercentage,
+        }
         : {}),
       roundNumber: i + 1,
       isFinalRound: i === server.length - 1,
@@ -1004,6 +1004,58 @@ export function AssessmentRoundsStudio({ jobs, applications, tenant }: Assessmen
   const [bankGenerating, setBankGenerating] = useState(false);
   const [questionsModalOpen, setQuestionsModalOpen] = useState(false);
   const [modalQuestionSearch, setModalQuestionSearch] = useState("");
+  const [liveTaskModalOpen, setLiveTaskModalOpen] = useState(false);
+  const [liveTaskSearch, setLiveTaskSearch] = useState("");
+  const [liveTaskLoading, setLiveTaskLoading] = useState(false);
+  const [liveTaskError, setLiveTaskError] = useState<string | null>(null);
+  const [liveTaskQuestionsByJob, setLiveTaskQuestionsByJob] = useState<
+    Record<
+      string,
+      Array<{
+        id: string;
+        title: string;
+        prompt: string;
+        skillTag: string;
+        difficulty: "EASY" | "MEDIUM" | "HARD";
+        expectedFocus: string[];
+        sampleAnswerPoints: string[];
+      }>
+    >
+  >({});
+
+  const activeLiveTaskJobId = selectedJobId !== "default" ? selectedJobId : jobs[0]?.id || "";
+  const activeLiveTaskQuestions = activeLiveTaskJobId ? liveTaskQuestionsByJob[activeLiveTaskJobId] || [] : [];
+
+  const loadLiveTaskQuestions = async (force = false) => {
+    if (!activeLiveTaskJobId || jobs.length === 0) return;
+    if (!force && liveTaskQuestionsByJob[activeLiveTaskJobId]?.length) return;
+    setLiveTaskLoading(true);
+    setLiveTaskError(null);
+    try {
+      const res = await api<{
+        ok: boolean;
+        questions: Array<{
+          id: string;
+          title: string;
+          prompt: string;
+          skillTag: string;
+          difficulty: "EASY" | "MEDIUM" | "HARD";
+          expectedFocus: string[];
+          sampleAnswerPoints: string[];
+        }>;
+      }>(`/t/${tenant.slug}/admin/jobs/${activeLiveTaskJobId}/live-task-questions`, {
+        method: "POST",
+        json: {},
+      });
+      if (Array.isArray(res?.questions)) {
+        setLiveTaskQuestionsByJob((prev) => ({ ...prev, [activeLiveTaskJobId]: res.questions }));
+      }
+    } catch (err) {
+      setLiveTaskError(err instanceof Error ? err.message : "Could not load live task questions.");
+    } finally {
+      setLiveTaskLoading(false);
+    }
+  };
 
   useEffect(() => {
     if (selectedJobId === "default" && jobs[0]?.id) {
@@ -2248,7 +2300,12 @@ SESSION DETAILS:
                     </div>
                   </div>
 
-                  <div className="assessment-divider border-t border-line pt-4 flex items-center justify-end">
+                  <div className="assessment-divider border-t border-line pt-4 flex items-center justify-between gap-2">
+                    {jobs.length === 0 ? (
+                      <span className="text-xs font-medium text-ink-muted">No job created yet — questions will appear once a job is created.</span>
+                    ) : (
+                      <span />
+                    )}
                     <button
                       type="button"
                       onClick={() => {
@@ -2257,9 +2314,11 @@ SESSION DETAILS:
                       }}
                       className="text-sm font-semibold text-brand hover:text-brand/80 transition-colors cursor-pointer"
                     >
-                      {selectionMode
-                        ? `Select & Confirm (${selectedBankIds.length}/${allBankQuestions.length || 100})`
-                        : "See all selected questions"}
+                      {jobs.length === 0
+                        ? "See questions"
+                        : selectionMode
+                          ? `Select & Confirm (${selectedBankIds.length}/${allBankQuestions.length || 100})`
+                          : "See all selected questions"}
                     </button>
                   </div>
                 </div>
@@ -2279,12 +2338,14 @@ SESSION DETAILS:
                         <div className="flex shrink-0 items-start justify-between gap-4 border-b border-line bg-white px-6 py-4">
                           <div className="min-w-0">
                             <h3 className="text-lg font-bold tracking-tight text-ink">
-                              {selectionMode
-                                ? `Select 70 Questions (${selectedBankIds.length} / ${allBankQuestions.length || currentRound.mcqQuestions?.length || 100})`
-                                : `Selected Questions (${currentRound.mcqQuestions?.length || 0})`}
+                              {jobs.length === 0
+                                ? "Selected Questions (0)"
+                                : selectionMode
+                                  ? `Select 70 Questions (${selectedBankIds.length} / ${allBankQuestions.length || currentRound.mcqQuestions?.length || 100})`
+                                  : `Selected Questions (${currentRound.mcqQuestions?.length || 0})`}
                             </h3>
                             <p className="mt-0.5 text-xs text-ink-muted">
-                              {selectedJob.title}
+                              {jobs.length === 0 ? "No job created yet" : selectedJob.title}
                             </p>
                           </div>
                           <button
@@ -2364,7 +2425,14 @@ SESSION DETAILS:
                         </div>
 
                         <div className="flex-1 min-h-0 space-y-3 overflow-y-scroll p-6">
-                          {(currentRound.mcqQuestions || [])
+                          {jobs.length === 0 ? (
+                            <div className="rounded-2xl border border-dashed border-line bg-canvas/40 p-10 text-center">
+                              <p className="text-sm font-bold text-ink">No job created yet</p>
+                              <p className="mt-1 text-xs text-ink-muted">
+                                Create a job first to generate or view MCQ assessment questions.
+                              </p>
+                            </div>
+                          ) : (currentRound.mcqQuestions || [])
                             .map((q, qIdx) => ({ q, qIdx }))
                             .filter(({ q }) => {
                               const needle = modalQuestionSearch.trim().toLowerCase();
@@ -2541,6 +2609,172 @@ SESSION DETAILS:
                     </p>
                   )}
                 </div>
+
+                <div className="assessment-divider mt-4 border-t border-line pt-4 flex items-center justify-between gap-2">
+                  {jobs.length === 0 ? (
+                    <span className="text-xs font-medium text-ink-muted">No job created yet — questions will appear once a job is created.</span>
+                  ) : (
+                    <span className="text-xs text-ink-muted">10 auto-generated questions (1 shown randomly at a time)</span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLiveTaskSearch("");
+                      setLiveTaskModalOpen(true);
+                      if (jobs.length > 0) void loadLiveTaskQuestions(false);
+                    }}
+                    className="text-sm font-semibold text-brand hover:text-brand/80 transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    {jobs.length === 0 ? "See questions" : "See all live task questions"}
+                  </button>
+                </div>
+
+                {liveTaskModalOpen &&
+                  createPortal(
+                    <div
+                      className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/55 backdrop-blur-xs p-3 sm:p-5"
+                      style={{ position: "fixed", inset: 0, zIndex: 9999 }}
+                      onClick={() => setLiveTaskModalOpen(false)}
+                    >
+                      <div
+                        className="flex h-[92vh] w-[94vw] max-w-[1160px] flex-col overflow-hidden rounded-2xl border border-line bg-white shadow-2xl"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <div className="flex shrink-0 items-start justify-between gap-4 border-b border-line bg-white px-6 py-4">
+                          <div className="min-w-0">
+                            <h3 className="text-lg font-bold tracking-tight text-ink">
+                              {jobs.length === 0
+                                ? "Live Task Questions (0)"
+                                : `Live Task Questions (${activeLiveTaskQuestions.length})`}
+                            </h3>
+                            <p className="mt-0.5 text-xs text-ink-muted">
+                              {jobs.length === 0
+                                ? "No job created yet"
+                                : `${selectedJob.title} · Tailored preview (each candidate also gets questions customized to their resume)`}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setLiveTaskModalOpen(false)}
+                            aria-label="Close modal"
+                            title="Close"
+                            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-line bg-white text-lg font-bold text-ink-muted hover:bg-canvas hover:text-ink transition cursor-pointer"
+                          >
+                            ×
+                          </button>
+                        </div>
+
+                        <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-line bg-slate-50/70 px-6 py-3">
+                          <input
+                            type="text"
+                            value={liveTaskSearch}
+                            onChange={(e) => setLiveTaskSearch(e.target.value)}
+                            placeholder="Search live task questions or skills..."
+                            className="w-full sm:w-72 rounded-xl border border-line bg-white px-3 py-1.5 text-xs text-ink focus:border-brand focus:outline-none"
+                          />
+                          {jobs.length > 0 && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              loading={liveTaskLoading}
+                              disabled={liveTaskLoading}
+                              onClick={() => void loadLiveTaskQuestions(true)}
+                              className="text-xs font-semibold"
+                            >
+                              Regenerate 10 Questions
+                            </Button>
+                          )}
+                        </div>
+
+                        <div className="flex-1 min-h-0 space-y-3 overflow-y-scroll p-6">
+                          {jobs.length === 0 ? (
+                            <div className="rounded-2xl border border-dashed border-line bg-canvas/40 p-10 text-center">
+                              <p className="text-sm font-bold text-ink">No job created yet</p>
+                              <p className="mt-1 text-xs text-ink-muted">
+                                Create a job first to generate or view live task questions and expected answers.
+                              </p>
+                            </div>
+                          ) : liveTaskLoading && activeLiveTaskQuestions.length === 0 ? (
+                            <div className="rounded-2xl border border-line bg-canvas/40 p-10 text-center text-sm text-ink-muted">
+                              Generating 10 role-tailored live task questions &amp; expected answers…
+                            </div>
+                          ) : liveTaskError ? (
+                            <div className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-xs font-medium text-rose-700">
+                              {liveTaskError}
+                            </div>
+                          ) : (
+                            activeLiveTaskQuestions
+                              .map((q, qIdx) => ({ q, qIdx }))
+                              .filter(({ q }) => {
+                                const needle = liveTaskSearch.trim().toLowerCase();
+                                if (!needle) return true;
+                                return (
+                                  q.title.toLowerCase().includes(needle) ||
+                                  q.prompt.toLowerCase().includes(needle) ||
+                                  q.skillTag.toLowerCase().includes(needle)
+                                );
+                              })
+                              .map(({ q, qIdx }) => (
+                                <div key={q.id || qIdx} className="rounded-xl border border-line bg-canvas p-4 space-y-2.5 text-xs">
+                                  <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <div className="flex flex-wrap items-center gap-2">
+                                      <span className="font-bold text-ink">Q{qIdx + 1}</span>
+                                      <span className="rounded-full border border-line bg-white px-2 py-0.5 text-[10px] font-semibold text-ink-2">
+                                        {q.skillTag}
+                                      </span>
+                                      <span
+                                        className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                                          q.difficulty === "HARD"
+                                            ? "bg-rose-50 text-rose-700"
+                                            : q.difficulty === "MEDIUM"
+                                              ? "bg-amber-50 text-amber-800"
+                                              : "bg-emerald-50 text-emerald-700"
+                                        }`}
+                                      >
+                                        {q.difficulty}
+                                      </span>
+                                    </div>
+                                  </div>
+                                  <div>
+                                    <p className="text-sm font-bold text-ink">{q.title}</p>
+                                    <p className="mt-1 whitespace-pre-line text-xs leading-relaxed text-ink-2">{q.prompt}</p>
+                                  </div>
+                                  {q.expectedFocus?.length > 0 && (
+                                    <div className="flex flex-wrap gap-1.5">
+                                      {q.expectedFocus.map((pt) => (
+                                        <span key={pt} className="rounded-md border border-line bg-white px-2 py-0.5 text-[10px] text-ink-muted">
+                                          Focus: {pt}
+                                        </span>
+                                      ))}
+                                    </div>
+                                  )}
+                                  {q.sampleAnswerPoints?.length > 0 && (
+                                    <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 p-3">
+                                      <p className="mb-1 text-[10px] font-bold uppercase tracking-wide text-emerald-800">
+                                        Expected Answer Points
+                                      </p>
+                                      <ul className="list-disc space-y-0.5 pl-4 text-xs text-emerald-900">
+                                        {q.sampleAnswerPoints.map((ans) => (
+                                          <li key={ans}>{ans}</li>
+                                        ))}
+                                      </ul>
+                                    </div>
+                                  )}
+                                </div>
+                              ))
+                          )}
+                        </div>
+
+                        <div className="flex shrink-0 items-center justify-end gap-2 border-t border-line bg-white px-6 py-3">
+                          <Button type="button" variant="primary" size="sm" onClick={() => setLiveTaskModalOpen(false)}>
+                            Close
+                          </Button>
+                        </div>
+                      </div>
+                    </div>,
+                    document.body,
+                  )}
               </div>
             )}
 
@@ -2614,9 +2848,8 @@ SESSION DETAILS:
       {(pipelineError || pipelineSaving) && (
         <div
           role={pipelineError ? "alert" : "status"}
-          className={`rounded-xl border px-4 py-2.5 text-xs font-medium ${
-            pipelineError ? "border-rose-200 bg-rose-50 text-rose-700" : "border-line bg-canvas text-ink-muted"
-          }`}
+          className={`rounded-xl border px-4 py-2.5 text-xs font-medium ${pipelineError ? "border-rose-200 bg-rose-50 text-rose-700" : "border-line bg-canvas text-ink-muted"
+            }`}
         >
           {pipelineError || "Saving the hiring rounds…"}
           {pipelineError && (

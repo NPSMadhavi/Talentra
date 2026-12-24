@@ -71,6 +71,18 @@ export function requireUser(req: Request, _res: Response, next: NextFunction) {
   next();
 }
 
+const DIRECT_NAV_ALLOW_RE = /^\/(?:health$|auth\/oidc\/|files\/|t\/[^/]+\/(?:interviews\/[^/]+\/calendar|.*\/download|.*\/letter|.*\/ics))/i;
+
+/** Reject direct browser address-bar navigation to JSON API endpoints so raw data is never dumped in a tab. */
+export function blockDirectApiNavigation(req: Request, _res: Response, next: NextFunction) {
+  const mode = req.headers["sec-fetch-mode"];
+  const dest = req.headers["sec-fetch-dest"];
+  if ((mode === "navigate" || dest === "document") && !DIRECT_NAV_ALLOW_RE.test(req.path)) {
+    return next(new HttpError(401, "unauthenticated", "Unauthorized"));
+  }
+  next();
+}
+
 /** Candidates must have a verified email before acting on applications. */
 export function requireVerifiedUser(req: Request, _res: Response, next: NextFunction) {
   if (!req.user) return next(new HttpError(401, "unauthenticated"));

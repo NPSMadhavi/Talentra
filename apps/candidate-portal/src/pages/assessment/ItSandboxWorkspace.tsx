@@ -1,6 +1,10 @@
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
+import CodeMirror from "@uiw/react-codemirror";
+import { oneDark } from "@codemirror/theme-one-dark";
+import { EditorView, keymap } from "@codemirror/view";
 import { clsx } from "clsx";
 import { Button } from "@/components/ui/Button";
+import { getCodeMirrorLanguageExtension } from "@/lib/codeMirrorLanguages";
 
 export type CodeLanguage = "javascript" | "typescript" | "python" | "java";
 
@@ -74,9 +78,9 @@ export function ItSandboxWorkspace({
   const [customInput, setCustomInput] = useState(() => challenge.samples[0]?.input ?? "");
   const [showCustom, setShowCustom] = useState(false);
   const internalClipboard = useRef<string>("");
-  const editorRef = useRef<HTMLTextAreaElement>(null);
-
-  const lineCount = Math.max(18, code.split(/\r?\n/).length);
+  const runRef = useRef<(mode: "samples" | "custom") => Promise<void>>(async () => undefined);
+  const violationRef = useRef(onClipboardViolation);
+  violationRef.current = onClipboardViolation;
 
   const run = async (mode: "samples" | "custom") => {
     setRunning(mode);
@@ -93,10 +97,10 @@ export function ItSandboxWorkspace({
         const code = typeof data?.error === "object" ? data.error?.code : data?.error;
         throw new Error(
           code === "run_too_fast"
-            ? "Please wait a moment between runs."
+            ? "Please wait a moment before running again."
             : code === "code_required"
-              ? "Write some code first."
-              : code || `Run failed (HTTP ${res.status}).`,
+              ? "Write some code first before running tests."
+              : "We couldn't run your code right now. Please try again in a moment.",
         );
       }
       setOutput(data as RunOutput);
@@ -107,36 +111,41 @@ export function ItSandboxWorkspace({
     }
   };
 
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === "Tab") {
-      e.preventDefault();
-      const el = e.currentTarget;
-      const start = el.selectionStart;
-      const end = el.selectionEnd;
-      onChangeCode(code.slice(0, start) + "    " + code.slice(end));
-      requestAnimationFrame(() => {
-        el.selectionStart = el.selectionEnd = start + 4;
-      });
-    }
-    if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
-      e.preventDefault();
-      void run("samples");
-    }
-  };
+  runRef.current = run;
 
-  // Copy/paste is allowed only inside the editor; text from outside is blocked and reported.
-  const onCopy = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
-    const el = e.currentTarget;
-    internalClipboard.current = code.slice(el.selectionStart, el.selectionEnd);
-    e.stopPropagation();
-  };
-  const onPaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
-    e.stopPropagation();
-    const text = e.clipboardData.getData("text");
-    if (text && text === internalClipboard.current) return;
-    e.preventDefault();
-    onClipboardViolation("paste", `Pasted ${text.length} characters from outside the code editor (blocked).`);
-  };
+  const editorExtensions = useMemo(() => {
+    const captureCopyOrCut = (event: ClipboardEvent, view: EditorView) => {
+      const { from, to } = view.state.selection.main;
+      internalClipboard.current = from === to ? "" : view.state.doc.sliceString(from, to);
+      event.stopPropagation();
+      return false;
+    };
+
+    const clipboardGuard = EditorView.domEventHandlers({
+      copy: captureCopyOrCut,
+      cut: captureCopyOrCut,
+      paste: (event) => {
+        event.stopPropagation();
+        const text = event.clipboardData?.getData("text") ?? "";
+        if (text && text === internalClipboard.current) return false;
+        event.preventDefault();
+        violationRef.current("paste", `Pasted ${text.length} characters from outside the code editor (blocked).`);
+        return true;
+      },
+    });
+
+    const runShortcut = keymap.of([
+      {
+        key: "Mod-Enter",
+        run: () => {
+          void runRef.current("samples");
+          return true;
+        },
+      },
+    ]);
+
+    return [...getCodeMirrorLanguageExtension(language), runShortcut, clipboardGuard];
+  }, [language]);
 
   const sampleResults = output?.mode === "samples" ? output : null;
   const custom = output?.mode === "custom" ? output : null;
@@ -169,26 +178,26 @@ export function ItSandboxWorkspace({
         </div>
       </div>
 
-      <div className="relative flex bg-[#0f172a] font-mono text-xs text-slate-100">
-        <div aria-hidden className="select-none border-r border-slate-800 bg-[#0b1120] px-3 py-3 text-right leading-6 text-slate-500">
-          {Array.from({ length: lineCount }).map((_, i) => (
-            <div key={i}>{i + 1}</div>
-          ))}
-        </div>
-        <textarea
-          ref={editorRef}
+      <div className="relative bg-[#0f172a] font-mono text-xs" aria-label={`${LANGUAGE_LABEL[language]} solution`}>
+        <CodeMirror
           value={code}
-          onChange={(e) => onChangeCode(e.target.value)}
-          onKeyDown={handleKeyDown}
-          onCopy={onCopy}
-          onCut={onCopy}
-          onPaste={onPaste}
-          spellCheck={false}
-          autoCapitalize="off"
-          autoCorrect="off"
-          rows={Math.max(18, Math.min(30, lineCount + 1))}
-          className="w-full resize-y bg-transparent p-3 font-mono text-xs leading-6 text-slate-100 focus:outline-none"
-          aria-label={`${LANGUAGE_LABEL[language]} solution`}
+          height="420px"
+          theme={oneDark}
+          extensions={editorExtensions}
+          onChange={onChangeCode}
+          basicSetup={{
+            lineNumbers: true,
+            highlightActiveLineGutter: true,
+            highlightSpecialChars: true,
+            foldGutter: true,
+            drawSelection: true,
+            indentOnInput: true,
+            bracketMatching: true,
+            closeBrackets: true,
+            autocompletion: true,
+            highlightActiveLine: true,
+            tabSize: 4,
+          }}
         />
       </div>
 

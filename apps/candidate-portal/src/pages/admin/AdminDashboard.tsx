@@ -1816,8 +1816,10 @@ export function AdminDashboard() {
 
     // Also fetch latest draft from backend database (only when authenticated)
     if (!me.data || !staffMembership) return;
-    fetch(`/api/t/${tenantSlug}/jobs-draft`)
-      .then((r) => (r.ok ? r.json() : null))
+    api<{ draft?: { title?: string; department?: string; location?: string; experienceText?: string; workplaceType?: string; summary?: string } }>(
+      `/t/${tenantSlug}/jobs-draft`,
+      { portal: "admin" },
+    )
       .then((data) => {
         if (data?.draft) {
           const d = data.draft;
@@ -2096,9 +2098,10 @@ export function AdminDashboard() {
     let cancelled = false;
     const load = async () => {
       try {
-        const res = await fetch(`/api/t/${encodeURIComponent(tenantSlug)}/workflow/applications`, { credentials: "include" });
-        if (!res.ok) return;
-        const data = await res.json();
+        const data = await api<{ applications?: any[] }>(
+          `/t/${encodeURIComponent(tenantSlug)}/workflow/applications`,
+          { portal: "admin" },
+        );
         const live = sessionsFromWorkflow(Array.isArray(data.applications) ? data.applications : []);
         let decisions: Record<string, Pick<AssessmentSessionItem, "adjudication" | "adjudicationNote" | "status">> = {};
         try {
@@ -4117,18 +4120,33 @@ export function AdminDashboard() {
                             ];
                             const stageUpper = String(activeReviewApp.stage || "").toUpperCase();
                             const activeSeq = (activeReviewApp as any).activeRoundSequence as number | undefined;
-                            const isRejected = stageUpper === "REJECTED" || stageUpper === "DISQUALIFIED" || stageUpper === "WITHDRAWN";
-                            const isOnHold = stageUpper === "ON_HOLD";
+                            const roundOverview = computeCandidateRoundStatuses(activeReviewApp as unknown as RoundSourceApp);
+                            const anyRoundStarted = roundOverview.rounds.some((r) => r.started || r.status !== "PENDING");
+                            const roundStepIdx = anyRoundStarted
+                              ? Math.min(1 + Math.max(1, roundOverview.currentRound), 4)
+                              : 1;
+                            const isRejected =
+                              stageUpper === "REJECTED" ||
+                              stageUpper === "DISQUALIFIED" ||
+                              stageUpper === "WITHDRAWN" ||
+                              stageUpper === "NOT_SELECTED";
+                            const isOnHold =
+                              stageUpper === "ON_HOLD" ||
+                              (anyRoundStarted && !roundOverview.completed && roundOverview.currentStatus === "ON_HOLD");
                             const normalizedIdx =
                               stageUpper === "APPLIED" || stageUpper === "SUBMITTED" || stageUpper === "DRAFT" ? 0
-                                : stageUpper === "IN_REVIEW" || stageUpper === "ON_HOLD" || stageUpper === "SHORTLISTED" || stageUpper === "SCREENING" ? 1
-                                  : stageUpper === "ASSESSMENT" || stageUpper === "BRUTALLY_SCORE" || stageUpper === "ROUND_1" ? 2
-                                    : stageUpper === "ROUND_2" || stageUpper === "LIVE_TASK" || (stageUpper === "INTERVIEW" && activeSeq === 2) ? 3
-                                      : stageUpper === "ROUND_3" || stageUpper === "INTERVIEW" || stageUpper === "INTERVIEWING" ? 4
-                                        : stageUpper === "OFFER" || stageUpper === "OFFER_SENT" ? 5
-                                          : stageUpper === "ONBOARDING" ? 6
-                                            : stageUpper === "HIRED" || stageUpper === "COMPLETED" ? 7
-                                              : 1;
+                                : stageUpper === "IN_REVIEW" || stageUpper === "SHORTLISTED" || stageUpper === "SCREENING" ? 1
+                                  : stageUpper === "ON_HOLD" ? roundStepIdx
+                                    : stageUpper === "ASSESSMENT" || stageUpper === "BRUTALLY_SCORE" || stageUpper === "ROUND_1" || stageUpper === "TEST_SUBMITTED" || stageUpper === "ASSESSMENT_SUBMITTED"
+                                      ? (anyRoundStarted ? roundStepIdx : 2)
+                                      : stageUpper === "ROUND_1_PASSED" || stageUpper === "ROUND_2" || stageUpper === "LIVE_TASK"
+                                        ? (anyRoundStarted ? roundStepIdx : 3)
+                                        : stageUpper === "ROUND_3" || stageUpper === "INTERVIEW" || stageUpper === "INTERVIEWING"
+                                          ? (anyRoundStarted ? roundStepIdx : activeSeq === 2 ? 3 : 4)
+                                          : stageUpper === "OFFER" || stageUpper === "OFFER_SENT" ? 5
+                                            : stageUpper === "ONBOARDING" ? 6
+                                              : stageUpper === "HIRED" || stageUpper === "COMPLETED" ? 7
+                                                : 1;
                             return (
                               <div className="rounded-2xl border border-line bg-white px-5 py-5 shadow-xs overflow-x-auto">
                                 <ol className="grid min-w-[700px] grid-cols-8 gap-0 sm:min-w-0">

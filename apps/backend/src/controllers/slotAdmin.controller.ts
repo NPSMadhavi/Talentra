@@ -28,7 +28,8 @@ export const listSlots = ah(async (req, res) => {
   const sequence = parse(roundParam, req.query.round ?? options[options.length - 1]?.round ?? 3);
   const option = options.find((o) => o.round === sequence);
   const now = new Date();
-  const [rows, staff, waiting] = await Promise.all([
+  const me = userOf(req).id;
+  const [rows, staff, waiting, meUser] = await Promise.all([
     prisma.recruiterSlot.findMany({
       where: { tenantId: tenant.id, sequence, startsAt: { gte: addMs(now, -days(1)), lte: addMs(now, days(30)) } },
       orderBy: [{ startsAt: "asc" }, { bookedAt: "asc" }, { createdAt: "asc" }],
@@ -69,6 +70,7 @@ export const listSlots = ah(async (req, res) => {
       },
       orderBy: { createdAt: "asc" },
     }),
+    prisma.user.findUnique({ where: { id: me }, select: { timezone: true } }),
   ]);
   const nameOf = (a: { user: { email: string; displayName: string | null }; candidate: { firstName: string; lastName: string } | null }) =>
     [a.candidate?.firstName, a.candidate?.lastName].filter(Boolean).join(" ") || a.user.displayName || a.user.email;
@@ -106,9 +108,10 @@ export const listSlots = ah(async (req, res) => {
     roundName: option?.name ?? `Round ${sequence}`,
     rounds: options,
     timezone: tenant.timezone,
+    myTimezone: meUser?.timezone ?? null,
     defaultSlotMinutes: option?.durationMinutes ?? 45,
     staff,
-    me: userOf(req).id,
+    me,
     canManageOthers: req.staff?.role === "ADMIN",
     times: [...groups.values()],
     waiting: waiting.map((w) => ({
@@ -123,6 +126,18 @@ export const listSlots = ah(async (req, res) => {
   });
 });
 
+const ianaZone = z.string().trim().min(1).max(64).refine(
+  (tz) => {
+    try {
+      new Intl.DateTimeFormat("en-US", { timeZone: tz });
+      return true;
+    } catch {
+      return false;
+    }
+  },
+  { message: "Pick a valid IANA timezone" },
+);
+
 const createSlotsSchema = z
   .object({
     round: roundParam,
@@ -132,6 +147,7 @@ const createSlotsSchema = z
     endTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Pick an end time"),
     slotMinutes: z.coerce.number().int().min(15).max(240).optional(),
     gapMinutes: z.coerce.number().int().min(0).max(120).default(0),
+    timeZone: ianaZone.optional(),
   })
   .refine((v) => v.endTime > v.startTime, { message: "End time must be after the start time", path: ["endTime"] });
 
@@ -155,8 +171,10 @@ export const createSlots = ah(async (req, res) => {
 
   const slotMinutes =
     input.slotMinutes ?? (await interviewRoundOptions(tenant.id)).find((o) => o.round === input.round)?.durationMinutes ?? 45;
-  const from = zonedDateTime(input.date, input.startTime, tenant.timezone);
-  const to = zonedDateTime(input.date, input.endTime, tenant.timezone);
+  const meUser = await prisma.user.findUnique({ where: { id: me }, select: { timezone: true } });
+  const effectiveZone = input.timeZone ?? meUser?.timezone ?? tenant.timezone;
+  const from = zonedDateTime(input.date, input.startTime, effectiveZone);
+  const to = zonedDateTime(input.date, input.endTime, effectiveZone);
   if (from.getTime() <= Date.now()) throw new HttpError(400, "slot_in_past", "Slots must start in the future.");
   if (from.getTime() > Date.now() + days(60)) throw new HttpError(400, "slot_too_far", "Add slots up to 60 days ahead.");
   const starts = slotStarts(from, to, slotMinutes, input.gapMinutes);
@@ -277,6 +295,7 @@ export const listRoundSchedule = ah(async (req, res) => {
   const commonTaskPos = r2.length ? taskPos(r2[0]!.application.id) : 2;
   res.json({
     timezone: tenant.timezone,
+    myTimezone: (await prisma.user.findUnique({ where: { id: userOf(req).id }, select: { timezone: true } }))?.timezone ?? null,
     rounds: [
       {
         round: 1,

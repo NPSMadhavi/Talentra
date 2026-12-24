@@ -12,10 +12,12 @@ import { FINAL_ROUND_SELECTED, finalRoundOf, generateOfferDraft } from "../servi
 import { isCodeLanguage, runCodeTests, runOnce } from "../services/codeRunner.service.js";
 import {
   aiCodeReview,
+  buildLiveQuestionProgress,
   candidateTaskSpec,
   generateRound2TechnicalProject,
   gradeRound2Submission,
   runChemicalChecks,
+  shuffleQuestionIds,
   type Round2TaskSpec,
 } from "../services/round2Ai.service.js";
 import { advanceToNextRound, applyRound2Outcome, ROUND2_EARLY_OPEN_MINUTES } from "../services/round2Automation.service.js";
@@ -799,8 +801,17 @@ export const getRound2State = ah(async (req, res) => {
     }
   }
 
-  // Candidates never receive hidden test data or expected QC decisions.
-  const view = project && !req.staff ? { ...project, taskSpec: candidateTaskSpec(project.taskSpec as unknown as Round2TaskSpec) } : project;
+  // Candidates never receive hidden test data, expected QC decisions, or upcoming live questions.
+  const view =
+    project && !req.staff
+      ? {
+          ...project,
+          taskSpec: candidateTaskSpec(
+            project.taskSpec as unknown as Round2TaskSpec,
+            (project.submissionMeta ?? {}) as Record<string, unknown>,
+          ),
+        }
+      : project;
   res.json({ ok: true, project: view });
 });
 
@@ -832,16 +843,97 @@ export const startRound2 = ah(async (req, res) => {
     if (closesAt && Date.now() > closesAt.getTime()) throw new HttpError(410, "assessment_link_expired");
   }
 
+  const existingMeta = (project.submissionMeta ?? {}) as Record<string, unknown>;
+  const spec = project.taskSpec as unknown as Round2TaskSpec;
+  const pool = Array.isArray(spec?.liveQuestions) ? spec.liveQuestions : [];
+  const hasValidOrder =
+    Array.isArray(existingMeta.liveQuestionOrder) &&
+    existingMeta.liveQuestionOrder.length === pool.length &&
+    existingMeta.liveQuestionOrder.every((id) => pool.some((q) => q.id === id));
+  const nextMeta: Record<string, unknown> =
+    pool.length > 0 && !hasValidOrder
+      ? {
+          ...existingMeta,
+          liveQuestionOrder: shuffleQuestionIds(pool),
+          liveQuestionIndex: typeof existingMeta.liveQuestionIndex === "number" ? existingMeta.liveQuestionIndex : 0,
+          liveQuestionAnswers:
+            existingMeta.liveQuestionAnswers && typeof existingMeta.liveQuestionAnswers === "object"
+              ? existingMeta.liveQuestionAnswers
+              : {},
+        }
+      : existingMeta;
+
   const updated = await prisma.technicalProjectAssessment.update({
     where: { id: project.id },
     data: {
       status: "IN_PROGRESS",
       startedAt: project.startedAt || new Date(),
       ...(project.inviteSentAt && !project.candidateOpenedAt ? { candidateOpenedAt: new Date() } : {}),
+      ...(nextMeta !== existingMeta ? { submissionMeta: nextMeta as Prisma.InputJsonValue } : {}),
     },
   });
 
-  res.json({ ok: true, project: { ...updated, taskSpec: candidateTaskSpec(updated.taskSpec as unknown as Round2TaskSpec) } });
+  res.json({
+    ok: true,
+    project: {
+      ...updated,
+      taskSpec: candidateTaskSpec(
+        updated.taskSpec as unknown as Round2TaskSpec,
+        (updated.submissionMeta ?? {}) as Record<string, unknown>,
+      ),
+    },
+  });
+});
+
+/**
+ * POST /api/t/:tenantSlug/workflow/applications/:appId/round2/question-answer
+ * Saves the candidate's answer to the current randomly selected live-task question
+ * and advances to the next question one at a time.
+ */
+export const saveRound2QuestionAnswer = ah(async (req, res) => {
+  const tenant = tenantOf(req);
+  const { appId } = req.params;
+  const { questionId, answer, advance = true } = req.body || {};
+
+  const project = await prisma.technicalProjectAssessment.findFirst({ where: { applicationId: appId, tenantId: tenant.id } });
+  if (!project) throw notFound("round2_project");
+  if (project.submittedAt || project.status !== "IN_PROGRESS") throw new HttpError(409, "live_task_not_in_progress");
+
+  const spec = project.taskSpec as unknown as Round2TaskSpec;
+  const pool = Array.isArray(spec?.liveQuestions) ? spec.liveQuestions : [];
+  if (pool.length === 0) throw new HttpError(409, "live_questions_not_available");
+
+  const meta = (project.submissionMeta ?? {}) as Record<string, unknown>;
+  const hasValidOrder =
+    Array.isArray(meta.liveQuestionOrder) &&
+    meta.liveQuestionOrder.length === pool.length &&
+    meta.liveQuestionOrder.every((id) => pool.some((q) => q.id === id));
+  const order = hasValidOrder ? (meta.liveQuestionOrder as string[]) : shuffleQuestionIds(pool);
+  const answers: Record<string, string> =
+    meta.liveQuestionAnswers && typeof meta.liveQuestionAnswers === "object"
+      ? { ...(meta.liveQuestionAnswers as Record<string, string>) }
+      : {};
+
+  const currentIdx = typeof meta.liveQuestionIndex === "number" && Number.isInteger(meta.liveQuestionIndex) ? meta.liveQuestionIndex : 0;
+  const expectedId = order[currentIdx];
+  const targetId = typeof questionId === "string" && order.includes(questionId) ? questionId : expectedId;
+  if (!targetId) {
+    return res.json({ ok: true, liveQuestionProgress: buildLiveQuestionProgress(spec, { ...meta, liveQuestionOrder: order, liveQuestionAnswers: answers, liveQuestionIndex: currentIdx }) });
+  }
+  if (targetId !== expectedId && !answers[targetId]) {
+    throw new HttpError(409, "question_out_of_order", "Please answer the current question first.");
+  }
+
+  answers[targetId] = String(answer ?? "").slice(0, 6000);
+  const nextIdx = advance && targetId === expectedId ? Math.min(order.length, currentIdx + 1) : currentIdx;
+  const nextMeta = { ...meta, liveQuestionOrder: order, liveQuestionAnswers: answers, liveQuestionIndex: nextIdx };
+
+  await prisma.technicalProjectAssessment.update({
+    where: { id: project.id },
+    data: { submissionMeta: nextMeta as Prisma.InputJsonValue },
+  });
+
+  res.json({ ok: true, liveQuestionProgress: buildLiveQuestionProgress(spec, nextMeta) });
 });
 
 const MAX_CODE_CHARS = 128 * 1024;
@@ -898,7 +990,7 @@ export const runRound2Sandbox = ah(async (req, res) => {
 export const submitRound2 = ah(async (req, res) => {
   const tenant = tenantOf(req);
   const { appId } = req.params;
-  const { language, code, submissionFiles, architectureNotes = "", chemicalState = null } = req.body || {};
+  const { language, code, submissionFiles, architectureNotes = "", chemicalState = null, liveQuestionAnswer = null } = req.body || {};
 
   const app = await prisma.application.findFirst({
     where: { id: appId, tenantId: tenant.id },
@@ -924,6 +1016,29 @@ export const submitRound2 = ah(async (req, res) => {
 
   const fresh = await prisma.technicalProjectAssessment.findUniqueOrThrow({ where: { id: project.id }, select: { submissionMeta: true } });
   const meta = (fresh.submissionMeta ?? {}) as Record<string, unknown>;
+  const existingAnswers: Record<string, string> =
+    meta.liveQuestionAnswers && typeof meta.liveQuestionAnswers === "object"
+      ? { ...(meta.liveQuestionAnswers as Record<string, string>) }
+      : {};
+  if (
+    liveQuestionAnswer &&
+    typeof liveQuestionAnswer === "object" &&
+    typeof liveQuestionAnswer.questionId === "string" &&
+    typeof liveQuestionAnswer.answer === "string" &&
+    liveQuestionAnswer.answer.trim()
+  ) {
+    existingAnswers[liveQuestionAnswer.questionId] = liveQuestionAnswer.answer.slice(0, 6000);
+  }
+  const liveOrder = Array.isArray(meta.liveQuestionOrder) ? meta.liveQuestionOrder.map(String) : [];
+  const pool = Array.isArray(spec.liveQuestions) ? spec.liveQuestions : [];
+  const byId = new Map(pool.map((q) => [q.id, q]));
+  const orderedIds = liveOrder.length === pool.length ? liveOrder : pool.map((q) => q.id);
+  const liveQuestionSummary = orderedIds
+    .map((id) => {
+      const q = byId.get(id);
+      return q ? { id: q.id, title: q.title, skillTag: q.skillTag, difficulty: q.difficulty, prompt: q.prompt, answer: existingAnswers[id] ?? "" } : null;
+    })
+    .filter(Boolean);
   const alerts = Array.isArray(meta.proctoringAlerts) ? meta.proctoringAlerts : [];
   const disqualified = alerts.length >= MAX_PROCTORING_ALERTS;
   const deadline = project.startedAt ? project.startedAt.getTime() + project.durationMinutes * 60_000 : null;
@@ -943,6 +1058,8 @@ export const submitRound2 = ah(async (req, res) => {
       architectureNotes: String(architectureNotes).slice(0, 5000),
       submissionMeta: {
         ...meta,
+        liveQuestionAnswers: existingAnswers,
+        liveQuestionSummary,
         chemicalState,
         language: report.language ?? null,
         disqualified,

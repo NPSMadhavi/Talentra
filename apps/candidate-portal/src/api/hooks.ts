@@ -58,6 +58,24 @@ export const useMe = (portal?: "admin" | "candidate") => {
   });
 };
 
+export function useUpdateTimezone(portal?: "admin" | "candidate") {
+  const qc = useQueryClient();
+  const resolvedPortal: "admin" | "candidate" = portal ?? (detectPortal() === "admin" ? "admin" : "candidate");
+  return useMutation({
+    mutationFn: (timezone: string) =>
+      api<{ timezone: string }>(`/auth/me/timezone?portal=${resolvedPortal}`, {
+        method: "PATCH",
+        json: { timezone },
+        portal: resolvedPortal,
+      }),
+    onSuccess: (res) => {
+      qc.setQueryData<SessionUser | null>(qk.me(resolvedPortal), (prev) =>
+        prev ? { ...prev, timezone: res.timezone } : prev,
+      );
+    },
+  });
+}
+
 export const useProviders = () =>
   useQuery({ queryKey: qk.providers, queryFn: () => api<{ providers: AuthProviderKey[] }>("/auth/providers").then((r) => r.providers), staleTime: Infinity });
 

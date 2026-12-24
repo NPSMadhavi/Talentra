@@ -42,9 +42,26 @@ export interface Round2ResultDto {
   };
 }
 
+export interface Round2LiveQuestionProgressDto {
+  total: number;
+  currentIndex: number;
+  answeredCount: number;
+  completed: boolean;
+  currentQuestion: {
+    id: string;
+    title: string;
+    prompt: string;
+    skillTag: string;
+    difficulty: "EASY" | "MEDIUM" | "HARD";
+    expectedFocus: string[];
+  } | null;
+  currentAnswer: string;
+}
+
 export interface Round2TaskSpecDto {
   domain?: "IT" | "CHEMICAL";
   codingChallenge?: CodingChallengeDto;
+  liveQuestionProgress?: Round2LiveQuestionProgressDto;
   chemicalSandbox?: {
     scenarioType: string;
     initialControls: Omit<ChemicalControlState, "batchDecisions"> & { batchDecisions?: Record<string, "RELEASE" | "QUARANTINE" | "REWORK"> };
@@ -148,6 +165,16 @@ export function Round2ProjectWorkspace({
   });
 
   const [architectureNotes, setArchitectureNotes] = useState<string>(() => String(readDraft().architectureNotes ?? ""));
+  const [liveProgress, setLiveProgress] = useState<Round2LiveQuestionProgressDto | null>(
+    () => spec.liveQuestionProgress ?? null,
+  );
+  const [liveAnswer, setLiveAnswer] = useState<string>(() => {
+    const qId = spec.liveQuestionProgress?.currentQuestion?.id;
+    const saved = qId ? readDraft().liveAnswers?.[qId] : undefined;
+    return typeof saved === "string" ? saved : spec.liveQuestionProgress?.currentAnswer ?? "";
+  });
+  const [savingQuestion, setSavingQuestion] = useState(false);
+  const [questionError, setQuestionError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [confirmSubmit, setConfirmSubmit] = useState(false);
@@ -174,9 +201,45 @@ export function Round2ProjectWorkspace({
   // Autosave a local draft so a refresh does not lose work.
   useEffect(() => {
     try {
-      localStorage.setItem(draftKey, JSON.stringify({ language, codeByLanguage, chemicalControls, architectureNotes }));
+      const prev = readDraft();
+      const qId = liveProgress?.currentQuestion?.id;
+      const liveAnswers = {
+        ...(prev.liveAnswers ?? {}),
+        ...(qId ? { [qId]: liveAnswer } : {}),
+      };
+      localStorage.setItem(draftKey, JSON.stringify({ language, codeByLanguage, chemicalControls, architectureNotes, liveAnswers }));
     } catch {}
-  }, [draftKey, language, codeByLanguage, chemicalControls, architectureNotes]);
+  }, [draftKey, language, codeByLanguage, chemicalControls, architectureNotes, liveProgress?.currentQuestion?.id, liveAnswer]);
+
+  const handleSaveNextQuestion = async () => {
+    const currentQ = liveProgress?.currentQuestion;
+    if (!currentQ || savingQuestion) return;
+    if (!liveAnswer.trim()) {
+      setQuestionError("Write your answer before moving to the next question.");
+      return;
+    }
+    setSavingQuestion(true);
+    setQuestionError(null);
+    try {
+      const res = await fetch(`/api/t/${tenant.slug}/workflow/applications/${appId}/round2/question-answer`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json", "x-verity-csrf": "1" },
+        body: JSON.stringify({ questionId: currentQ.id, answer: liveAnswer.trim(), advance: true }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.liveQuestionProgress) {
+        throw new Error(data?.error?.message || "Could not save your answer. Please try again.");
+      }
+      const next = data.liveQuestionProgress as Round2LiveQuestionProgressDto;
+      setLiveProgress(next);
+      setLiveAnswer(next.currentAnswer || "");
+    } catch (err) {
+      setQuestionError(err instanceof Error ? err.message : "Could not save your answer. Please try again.");
+    } finally {
+      setSavingQuestion(false);
+    }
+  };
 
   // Countdown timer
   useEffect(() => {
@@ -396,11 +459,14 @@ export function Round2ProjectWorkspace({
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json", "x-verity-csrf": "1" },
-        body: JSON.stringify(
-          isChemicalDomain
+        body: JSON.stringify({
+          ...(isChemicalDomain
             ? { chemicalState: chemicalControls, architectureNotes }
-            : { language, code, architectureNotes },
-        ),
+            : { language, code, architectureNotes }),
+          ...(liveProgress?.currentQuestion && liveAnswer.trim()
+            ? { liveQuestionAnswer: { questionId: liveProgress.currentQuestion.id, answer: liveAnswer.trim() } }
+            : {}),
+        }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -408,8 +474,12 @@ export function Round2ProjectWorkspace({
         const codeStr = typeof errObj === "object" && errObj !== null ? errObj.code || errObj.message : errObj;
         throw new Error(
           codeStr === "already_submitted"
-            ? "This live task was already submitted."
-            : codeStr || `Failed to submit Round 2 (HTTP ${res.status}).`,
+            ? "This live task has already been submitted."
+            : codeStr === "live_task_not_in_progress"
+              ? "This live task is not currently active."
+              : typeof errObj === "object" && errObj !== null && typeof errObj.message === "string" && !/^[a-z0-9_:-]+$/i.test(errObj.message.trim())
+                ? errObj.message
+                : "We couldn't submit your task right now. Please try again in a moment.",
         );
       }
       await proctoringLab.stop();
@@ -692,8 +762,92 @@ export function Round2ProjectWorkspace({
           </section>
         </div>
 
-        {/* Right pane: code editor or live plant simulation */}
-        <div className="lg:col-span-8 min-w-0">
+        {/* Right pane: live-task question (1 at a time) + code editor or live plant simulation */}
+        <div className="lg:col-span-8 min-w-0 space-y-4">
+          {liveProgress && (
+            <section className="card p-5 space-y-3 border-brand/20">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="rounded-full bg-brand/10 px-2.5 py-0.5 text-[11px] font-bold text-brand">
+                      {liveProgress.completed
+                        ? `All ${liveProgress.total} questions completed`
+                        : `Question ${liveProgress.currentIndex + 1} of ${liveProgress.total}`}
+                    </span>
+                    {liveProgress.currentQuestion && (
+                      <>
+                        <span className="rounded-full border border-line bg-canvas px-2 py-0.5 text-[10px] font-semibold text-ink-2">
+                          {liveProgress.currentQuestion.skillTag}
+                        </span>
+                        <span
+                          className={clsx(
+                            "rounded-full px-2 py-0.5 text-[10px] font-bold",
+                            liveProgress.currentQuestion.difficulty === "HARD"
+                              ? "bg-rose-50 text-rose-700"
+                              : liveProgress.currentQuestion.difficulty === "MEDIUM"
+                                ? "bg-amber-50 text-amber-800"
+                                : "bg-emerald-50 text-emerald-700",
+                          )}
+                        >
+                          {liveProgress.currentQuestion.difficulty}
+                        </span>
+                      </>
+                    )}
+                  </div>
+                  <p className="mt-1 text-[11px] text-ink-muted">
+                    Randomly selected from your role &amp; resume question set · {liveProgress.answeredCount}/{liveProgress.total} answered
+                  </p>
+                </div>
+                <div className="h-1.5 w-28 overflow-hidden rounded-full bg-line">
+                  <div
+                    className="h-full bg-brand transition-all"
+                    style={{ width: `${Math.round((liveProgress.answeredCount / Math.max(1, liveProgress.total)) * 100)}%` }}
+                  />
+                </div>
+              </div>
+
+              {liveProgress.completed ? (
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-4 py-3 text-xs font-medium text-emerald-800">
+                  You&apos;ve answered all {liveProgress.total} tailored live-task questions. Complete the workspace task below and click Submit when ready.
+                </div>
+              ) : liveProgress.currentQuestion ? (
+                <div className="space-y-3">
+                  <div>
+                    <h3 className="text-sm font-bold text-ink">{liveProgress.currentQuestion.title}</h3>
+                    <p className="mt-1 whitespace-pre-line text-xs leading-relaxed text-ink-2">
+                      {liveProgress.currentQuestion.prompt}
+                    </p>
+                  </div>
+                  {liveProgress.currentQuestion.expectedFocus.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {liveProgress.currentQuestion.expectedFocus.map((pt) => (
+                        <span key={pt} className="rounded-md bg-canvas px-2 py-0.5 text-[10px] text-ink-muted">
+                          Focus: {pt}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  <textarea
+                    rows={4}
+                    value={liveAnswer}
+                    onChange={(e) => {
+                      setLiveAnswer(e.target.value);
+                      if (questionError) setQuestionError(null);
+                    }}
+                    placeholder="Explain your practical approach, steps, trade-offs, and how you would verify the outcome..."
+                    className="w-full rounded-xl border border-line-2 p-3 text-xs leading-relaxed focus:border-brand focus:outline-none"
+                  />
+                  {questionError && <p className="text-xs font-medium text-rose-700">{questionError}</p>}
+                  <div className="flex justify-end">
+                    <Button size="sm" loading={savingQuestion} disabled={savingQuestion} onClick={() => void handleSaveNextQuestion()}>
+                      {liveProgress.currentIndex + 1 >= liveProgress.total ? "Save Answer & Finish Questions" : "Save & Next Question →"}
+                    </Button>
+                  </div>
+                </div>
+              ) : null}
+            </section>
+          )}
+
           {isChemicalDomain && spec.chemicalSandbox ? (
             <ChemicalSandboxWorkspace
               tenantSlug={tenant.slug}

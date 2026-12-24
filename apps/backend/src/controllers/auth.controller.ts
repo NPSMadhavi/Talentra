@@ -90,11 +90,33 @@ export const getCurrentUser = ah(async (req, res) => {
     emailVerified: Boolean(user.emailVerifiedAt),
     displayName: activeAdmins[0]?.displayName ?? user.displayName,
     username: user.username,
+    timezone: user.timezone,
     identities: user.identities.map((i) => ({ provider: i.provider, email: i.email, createdAt: i.createdAt.toISOString() })),
     staffOf: activeAdmins
       .map((s) => ({ tenantSlug: s.tenant.slug === "brutallyhired" ? "talentra" : s.tenant.slug, role: s.role })),
   };
   res.json({ user: dto });
+});
+
+const updateTimezoneSchema = z.object({
+  timezone: z.string().trim().min(1).max(64).refine(
+    (tz) => {
+      try {
+        new Intl.DateTimeFormat("en-US", { timeZone: tz });
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    { message: "Pick a valid IANA timezone" },
+  ),
+});
+
+export const updateTimezone = ah(async (req, res) => {
+  if (!req.user) throw new HttpError(401, "unauthenticated");
+  const { timezone } = parse(updateTimezoneSchema, req.body);
+  await prisma.user.update({ where: { id: req.user.id }, data: { timezone } });
+  res.json({ timezone });
 });
 
 export const logout = ah(async (req, res) => {

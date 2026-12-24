@@ -222,6 +222,7 @@ async function ensureTenantAuthColumns(companyId: string, client: PrismaClient):
     pending = (async () => {
       try {
         await client.$executeRawUnsafe(`ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "username" TEXT`);
+        await client.$executeRawUnsafe(`ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "timezone" TEXT`);
         await client.$executeRawUnsafe(`CREATE UNIQUE INDEX IF NOT EXISTS "User_username_key" ON "User"("username")`);
         await client.$executeRawUnsafe(`
           ALTER TABLE "Candidate"

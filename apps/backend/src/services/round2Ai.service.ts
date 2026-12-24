@@ -6,6 +6,7 @@
  *
  * Grading is decided by test results only; the AI review is feedback for staff.
  */
+import crypto from "node:crypto";
 import type { ResumeSummary } from "@verity/shared";
 import { env } from "../config/env.js";
 import { logger } from "../utils/logger.js";
@@ -58,12 +59,34 @@ export interface Round2OrchestratorProfile {
 
 export type { ChemicalRobustnessCheck };
 
+export interface Round2LiveQuestion {
+  id: string;
+  title: string;
+  prompt: string;
+  skillTag: string;
+  difficulty: "EASY" | "MEDIUM" | "HARD";
+  expectedFocus: string[];
+  /** Hidden from candidates; shown to staff for review. */
+  sampleAnswerPoints: string[];
+}
+
+export interface Round2LiveQuestionProgress {
+  total: number;
+  currentIndex: number;
+  answeredCount: number;
+  completed: boolean;
+  currentQuestion: Omit<Round2LiveQuestion, "sampleAnswerPoints"> | null;
+  currentAnswer: string;
+}
+
 export interface Round2TaskSpec {
   domain: "IT" | "CHEMICAL";
   orchestratorProfile?: Round2OrchestratorProfile;
   itSandbox?: { runtime: ItSandboxRuntime; runnerMode: "LOCAL_PROCESS"; entryFile: string };
   codingChallenge?: CodingChallenge;
   chemicalSandbox?: ChemicalSandboxSpec;
+  /** 10 tailored practical live-task questions presented randomly one at a time. */
+  liveQuestions?: Round2LiveQuestion[];
   title: string;
   description: string;
   problemStatement: string;
@@ -183,6 +206,181 @@ export function detectOrchestratorProfile(input: {
 // Scenario, brief, checks and the reference solver live in chemicalTask.service.ts.
 export { QC_RULE, chemicalScenario, qcDecision } from "./chemicalTask.service.js";
 
+const LIVE_QUESTION_COUNT = 10;
+
+export function shuffleQuestionIds(questions: Round2LiveQuestion[]): string[] {
+  const ids = questions.map((q) => q.id);
+  for (let i = ids.length - 1; i > 0; i--) {
+    const j = crypto.randomInt(0, i + 1);
+    const tmp = ids[i]!;
+    ids[i] = ids[j]!;
+    ids[j] = tmp;
+  }
+  return ids;
+}
+
+function normalizeLiveDifficulty(v: unknown, fallbackIdx: number): "EASY" | "MEDIUM" | "HARD" {
+  const s = String(v ?? "").toUpperCase();
+  if (s === "EASY" || s === "MEDIUM" || s === "HARD") return s;
+  return fallbackIdx < 3 ? "EASY" : fallbackIdx < 7 ? "MEDIUM" : "HARD";
+}
+
+function buildFallbackLiveQuestions(input: {
+  jobTitle: string;
+  requiredSkills: string[];
+  preferredSkills: string[];
+  resumeSkills: string[];
+  experience: string;
+  domain: "IT" | "CHEMICAL";
+}): Round2LiveQuestion[] {
+  const pool = [...new Set([...input.requiredSkills, ...input.resumeSkills, ...input.preferredSkills].map((s) => s.trim()).filter(Boolean))];
+  const fallbackSkills =
+    input.domain === "CHEMICAL"
+      ? ["Process Safety", "Mass Balance", "Reactor Control", "Quality Control", "GMP Compliance", "Distillation", "SOP Adherence", "Root Cause Analysis", "Troubleshooting", "Data Logging"]
+      : ["System Design", "Debugging", "API Design", "Data Modeling", "Testing", "Performance", "Security", "Error Handling", "Edge Cases", "Code Review"];
+  const skills = [...pool, ...fallbackSkills].slice(0, LIVE_QUESTION_COUNT);
+  const expNote = input.experience ? ` based on your ${input.experience} of experience` : "";
+
+  const templates = [
+    (s: string) => ({
+      title: `Practical application of ${s}`,
+      prompt: `For the ${input.jobTitle} role, walk through a real problem you solved using ${s}${expNote}. What constraints did you face, what approach did you choose, and how did you verify the result?`,
+      expectedFocus: [`Hands-on use of ${s}`, "Decision trade-offs", "Verification/metrics"],
+    }),
+    (s: string) => ({
+      title: `Debugging a ${s} failure`,
+      prompt: `A production issue involving ${s} suddenly causes degraded results or unexpected output. List the exact step-by-step checks you would run to isolate the root cause and safely recover.`,
+      expectedFocus: ["Structured root-cause analysis", "Safety/rollback mindset", "Preventive follow-up"],
+    }),
+    (s: string) => ({
+      title: `Designing a reliable ${s} workflow`,
+      prompt: `Design a minimal, reliable workflow using ${s} for a core ${input.jobTitle} deliverable. Explain the inputs, outputs, validation checks, and how you handle edge cases.`,
+      expectedFocus: ["Clear inputs/outputs", "Validation & edge cases", "Maintainability"],
+    }),
+    (s: string) => ({
+      title: `Handling edge cases in ${s}`,
+      prompt: `Name three common mistakes or edge cases engineers miss when working with ${s}, and explain how you prevent or detect each one before release.`,
+      expectedFocus: ["Real-world failure modes", "Preventive controls", "Testing strategy"],
+    }),
+    (s: string) => ({
+      title: `Optimizing ${s} under constraints`,
+      prompt: `You need to improve efficiency, quality, or turnaround time in a ${s} task by 30% without sacrificing accuracy or safety. What changes would you prioritize first and why?`,
+      expectedFocus: ["Prioritization", "Bottleneck identification", "Measurable impact"],
+    }),
+  ];
+
+  return skills.map((skill, idx) => {
+    const tpl = templates[idx % templates.length]!(skill);
+    return {
+      id: `q${idx + 1}`,
+      title: tpl.title,
+      prompt: tpl.prompt,
+      skillTag: skill,
+      difficulty: normalizeLiveDifficulty(undefined, idx),
+      expectedFocus: tpl.expectedFocus,
+      sampleAnswerPoints: [
+        `Demonstrates direct practical familiarity with ${skill}`,
+        `Explains reasoning clearly with concrete steps tailored to ${input.jobTitle}`,
+        "Mentions validation, edge cases, or measurable outcomes",
+      ],
+    };
+  });
+}
+
+export async function generateRound2LiveQuestions(input: {
+  jobTitle: string;
+  jobDescription?: string | null;
+  requiredSkills: string[];
+  preferredSkills: string[];
+  resumeText?: string | null;
+  resumeSummary?: ResumeSummary | null;
+  domain: "IT" | "CHEMICAL";
+  seniority: Round2OrchestratorProfile["seniority"];
+}): Promise<Round2LiveQuestion[]> {
+  const resumeSkills = (input.resumeSummary?.skills || []).slice(0, 15);
+  const experience = input.resumeSummary?.totalExperience || "";
+  const resumeSnippet = (input.resumeText || "").trim().slice(0, 2200);
+  const fallback = buildFallbackLiveQuestions({
+    jobTitle: input.jobTitle,
+    requiredSkills: input.requiredSkills,
+    preferredSkills: input.preferredSkills,
+    resumeSkills,
+    experience,
+    domain: input.domain,
+  });
+
+  const parsed = await callAiJson<{ questions?: Array<Record<string, unknown>> }>({
+    systemPrompt:
+      "You are a senior technical hiring panelist creating practical Round 2 live-task questions. " +
+      "Output ONLY valid JSON matching {\"questions\": [...]}. Never return fewer or more than 10 questions.",
+    message: `Generate EXACTLY 10 practical, scenario-based Round 2 live-task questions for this candidate and role.
+Each question must test real hands-on knowledge and practical understanding (not textbook definitions) by combining the job requirements with the candidate's resume skills and experience.
+
+Job Title: ${input.jobTitle}
+Domain: ${input.domain}
+Seniority: ${input.seniority}
+Job Description: ${(input.jobDescription || "").slice(0, 1500)}
+Required Skills: ${input.requiredSkills.join(", ") || "N/A"}
+Preferred Skills: ${input.preferredSkills.join(", ") || "N/A"}
+Candidate Skills (from resume): ${resumeSkills.join(", ") || "N/A"}
+Candidate Experience: ${experience || "N/A"}
+Resume Excerpt: ${resumeSnippet || "N/A"}
+
+Return JSON:
+{
+  "questions": [
+    {
+      "id": "q1",
+      "title": "Short practical title",
+      "prompt": "Clear scenario-based question tailored to the job and resume (2-4 sentences)",
+      "skillTag": "Specific skill tested",
+      "difficulty": "EASY" | "MEDIUM" | "HARD",
+      "expectedFocus": ["point 1", "point 2", "point 3"],
+      "sampleAnswerPoints": ["strong answer signal 1", "strong answer signal 2", "strong answer signal 3"]
+    }
+  ]
+}
+Vary difficulty across EASY (3), MEDIUM (4), and HARD (3). Make every question unique.`,
+    temperature: 0.3,
+    timeoutMs: 45_000,
+  }).catch((err) => {
+    logger.warn({ err }, "Round 2 live-question AI generation failed; using tailored fallback");
+    return null;
+  });
+
+  const raw = Array.isArray(parsed?.questions) ? parsed.questions : [];
+  const valid: Round2LiveQuestion[] = [];
+  const seenPrompts = new Set<string>();
+  for (let i = 0; i < raw.length && valid.length < LIVE_QUESTION_COUNT; i++) {
+    const q = raw[i];
+    if (!q || typeof q !== "object") continue;
+    const prompt = String(q.prompt ?? "").trim();
+    const title = String(q.title ?? "").trim();
+    if (!prompt || prompt.length < 20 || seenPrompts.has(prompt.toLowerCase())) continue;
+    seenPrompts.add(prompt.toLowerCase());
+    valid.push({
+      id: `q${valid.length + 1}`,
+      title: title || `Practical Question ${valid.length + 1}`,
+      prompt,
+      skillTag: String(q.skillTag ?? (input.requiredSkills[valid.length] || resumeSkills[valid.length] || input.domain)).trim(),
+      difficulty: normalizeLiveDifficulty(q.difficulty, valid.length),
+      expectedFocus: Array.isArray(q.expectedFocus) ? q.expectedFocus.map((x) => String(x).trim()).filter(Boolean).slice(0, 4) : [],
+      sampleAnswerPoints: Array.isArray(q.sampleAnswerPoints)
+        ? q.sampleAnswerPoints.map((x) => String(x).trim()).filter(Boolean).slice(0, 5)
+        : [],
+    });
+  }
+
+  for (let i = 0; i < fallback.length && valid.length < LIVE_QUESTION_COUNT; i++) {
+    const f = fallback[i]!;
+    if (seenPrompts.has(f.prompt.toLowerCase())) continue;
+    seenPrompts.add(f.prompt.toLowerCase());
+    valid.push({ ...f, id: `q${valid.length + 1}` });
+  }
+
+  return valid.slice(0, LIVE_QUESTION_COUNT);
+}
+
 // ── generation ─────────────────────────────────────────────────────────────
 
 export async function generateRound2TechnicalProject(input: {
@@ -202,9 +400,20 @@ export async function generateRound2TechnicalProject(input: {
   const difficulty = input.difficulty || "MEDIUM";
   const profile = detectOrchestratorProfile(input);
   const generatedAt = new Date().toISOString();
+  const liveQuestionsPromise = generateRound2LiveQuestions({
+    jobTitle: role,
+    jobDescription: input.jobDescription,
+    requiredSkills: input.requiredSkills || [],
+    preferredSkills: input.preferredSkills || [],
+    resumeText: input.resumeText,
+    resumeSummary: input.resumeSummary,
+    domain: profile.domain,
+    seniority: profile.seniority,
+  });
 
   if (profile.domain === "CHEMICAL") {
     const scenario = chemicalScenario(input.seed);
+    const liveQuestions = await liveQuestionsPromise;
     const problems = validateChemicalScenario(scenario);
     if (problems.length) logger.warn({ problems }, "Chemical Round 2 variant failed validation");
     const brief = chemicalBrief(role, scenario);
@@ -212,6 +421,7 @@ export async function generateRound2TechnicalProject(input: {
       domain: "CHEMICAL",
       orchestratorProfile: profile,
       chemicalSandbox: scenario,
+      liveQuestions,
       ...brief,
       requiredTechnologies: profile.stackOrUnitOps,
       starterFiles: [],
@@ -224,15 +434,18 @@ export async function generateRound2TechnicalProject(input: {
   }
 
   const skills = (input.requiredSkills?.length ? input.requiredSkills : input.resumeSummary?.skills || []).slice(0, 8);
-  const coding = await generateCodingTask({
-    seed: input.seed,
-    jobTitle: role,
-    skills,
-    seniority: profile.seniority,
-    preferredRuntime: profile.runtime,
-    jobDescription: input.jobDescription,
-    useAi: input.useAi,
-  });
+  const [coding, liveQuestions] = await Promise.all([
+    generateCodingTask({
+      seed: input.seed,
+      jobTitle: role,
+      skills,
+      seniority: profile.seniority,
+      preferredRuntime: profile.runtime,
+      jobDescription: input.jobDescription,
+      useAi: input.useAi,
+    }),
+    liveQuestionsPromise,
+  ]);
   const ch = coding.challenge;
   const durationMinutes = input.durationMinutes || 60;
   const hiddenCount = ch.tests.filter((t) => t.hidden).length;
@@ -241,6 +454,7 @@ export async function generateRound2TechnicalProject(input: {
     orchestratorProfile: profile,
     itSandbox: { runtime: profile.runtime || "node", runnerMode: "LOCAL_PROCESS", entryFile: "main" },
     codingChallenge: ch,
+    liveQuestions,
     title: coding.title,
     description: coding.description,
     problemStatement: coding.problemStatement,
@@ -269,10 +483,52 @@ export async function generateRound2TechnicalProject(input: {
   };
 }
 
-/** What the candidate may see: no hidden tests, no expected QC decisions. */
-export function candidateTaskSpec(spec: Round2TaskSpec | null | undefined) {
+export function buildLiveQuestionProgress(
+  spec: Round2TaskSpec | null | undefined,
+  meta: Record<string, unknown> | null | undefined,
+): Round2LiveQuestionProgress | null {
+  const pool = Array.isArray(spec?.liveQuestions) ? spec.liveQuestions : [];
+  if (pool.length === 0) return null;
+  const byId = new Map(pool.map((q) => [q.id, q]));
+  const rawOrder = Array.isArray(meta?.liveQuestionOrder) ? meta.liveQuestionOrder.map(String) : [];
+  const order = rawOrder.length === pool.length && rawOrder.every((id) => byId.has(id)) ? rawOrder : pool.map((q) => q.id);
+  const answers =
+    meta?.liveQuestionAnswers && typeof meta.liveQuestionAnswers === "object"
+      ? (meta.liveQuestionAnswers as Record<string, string>)
+      : {};
+  const rawIdx = typeof meta?.liveQuestionIndex === "number" && Number.isInteger(meta.liveQuestionIndex) ? meta.liveQuestionIndex : 0;
+  const clampedIdx = Math.max(0, Math.min(rawIdx, order.length));
+  const answeredCount = order.filter((id) => String(answers[id] ?? "").trim().length > 0).length;
+  const completed = clampedIdx >= order.length;
+  const activeId = completed ? null : order[clampedIdx] ?? null;
+  const activeQ = activeId ? byId.get(activeId) ?? null : null;
+
+  return {
+    total: order.length,
+    currentIndex: Math.min(clampedIdx, order.length - 1),
+    answeredCount,
+    completed,
+    currentQuestion: activeQ
+      ? {
+          id: activeQ.id,
+          title: activeQ.title,
+          prompt: activeQ.prompt,
+          skillTag: activeQ.skillTag,
+          difficulty: activeQ.difficulty,
+          expectedFocus: activeQ.expectedFocus,
+        }
+      : null,
+    currentAnswer: activeId ? String(answers[activeId] ?? "") : "",
+  };
+}
+
+/** What the candidate may see: no hidden tests, no expected QC decisions, only the single active live question. */
+export function candidateTaskSpec(spec: Round2TaskSpec | null | undefined, meta?: Record<string, unknown> | null) {
   if (!spec) return spec;
-  const out: Record<string, unknown> = { ...spec, testCases: (spec.testCases || []).filter((t) => !t.hidden) };
+  const { liveQuestions: _hiddenQuestions, ...baseSpec } = spec;
+  const out: Record<string, unknown> = { ...baseSpec, testCases: (spec.testCases || []).filter((t) => !t.hidden) };
+  const liveQuestionProgress = buildLiveQuestionProgress(spec, meta);
+  if (liveQuestionProgress) out.liveQuestionProgress = liveQuestionProgress;
   if (spec.codingChallenge) {
     const { tests, ...rest } = spec.codingChallenge;
     out.codingChallenge = { ...rest, totalTests: tests.length, hiddenTestCount: tests.filter((t) => t.hidden).length };

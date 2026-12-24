@@ -62,6 +62,8 @@ model User {
   emailVerifiedAt DateTime?
   displayName     String?
   locale          String?
+  /// Optional IANA timezone preference (e.g. "Asia/Kolkata", "Europe/London").
+  timezone        String?
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 

@@ -306,7 +306,7 @@ export function getScreeningCutoffThreshold(jobId?: string): number {
           return parsed.screeningScoreThreshold;
         }
       }
-    } catch {}
+    } catch { }
   }
   try {
     const globalVal = localStorage.getItem("bh_screening_cutoff_threshold");
@@ -314,7 +314,7 @@ export function getScreeningCutoffThreshold(jobId?: string): number {
       const num = Number(globalVal);
       if (!isNaN(num) && num > 0) return num;
     }
-  } catch {}
+  } catch { }
   return 70; // Default from Brutally Score module
 }
 
@@ -418,7 +418,7 @@ export function BrutallyScoreModule({ jobs, tenant, applications = [] }: Brutall
       try {
         const parsed = JSON.parse(savedRole);
         if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-      } catch {}
+      } catch { }
     }
     return buildRoleScreeningQuestions(selectedJob);
   });
@@ -892,7 +892,14 @@ export function BrutallyScoreModule({ jobs, tenant, applications = [] }: Brutall
 
         {/* Screening Questions List */}
         <div className="space-y-4">
-          {screeningQuestions.map((q, index) => (
+          {jobs.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-line bg-white p-8 text-center shadow-xs">
+              <p className="text-sm font-bold text-ink">No job created yet</p>
+              <p className="mt-1 text-xs text-ink-muted">
+                Create a job first to generate or view Talentra screening questions.
+              </p>
+            </div>
+          ) : screeningQuestions.map((q, index) => (
             <Card key={q.id} className="p-4 sm:p-5 border-line hover:border-line-2 transition-all">
               {/* Question Header */}
               <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
@@ -1012,11 +1019,10 @@ export function BrutallyScoreModule({ jobs, tenant, applications = [] }: Brutall
                           key={choice}
                           type="button"
                           onClick={() => handleUpdateScreeningQuestion(q.id, { expectedAnswer: choice })}
-                          className={`rounded-lg border px-4 py-1.5 text-xs font-bold transition-colors cursor-pointer ${
-                            active
-                              ? "border-emerald-500 bg-emerald-50 text-emerald-800"
-                              : "border-line bg-white text-ink-muted hover:bg-canvas"
-                          }`}
+                          className={`rounded-lg border px-4 py-1.5 text-xs font-bold transition-colors cursor-pointer ${active
+                            ? "border-emerald-500 bg-emerald-50 text-emerald-800"
+                            : "border-line bg-white text-ink-muted hover:bg-canvas"
+                            }`}
                         >
                           {active ? "✓ " : ""}{choice}
                         </button>
@@ -1050,22 +1056,20 @@ export function BrutallyScoreModule({ jobs, tenant, applications = [] }: Brutall
                       return (
                         <div
                           key={optIdx}
-                          className={`flex items-center gap-2 rounded-xl border p-2 text-xs transition-colors ${
-                            isCorrect
-                              ? "border-emerald-300 bg-emerald-50/70"
-                              : "border-line bg-canvas/40 hover:bg-canvas"
-                          }`}
+                          className={`flex items-center gap-2 rounded-xl border p-2 text-xs transition-colors ${isCorrect
+                            ? "border-emerald-300 bg-emerald-50/70"
+                            : "border-line bg-canvas/40 hover:bg-canvas"
+                            }`}
                         >
                           <button
                             type="button"
                             onClick={() =>
                               handleUpdateScreeningQuestion(q.id, { correctOptionIndex: optIdx })
                             }
-                            className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border text-[11px] font-bold transition-all ${
-                              isCorrect
-                                ? "border-emerald-600 bg-emerald-600 text-white"
-                                : "border-line-2 bg-surface text-ink-muted hover:border-brand"
-                            }`}
+                            className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border text-[11px] font-bold transition-all ${isCorrect
+                              ? "border-emerald-600 bg-emerald-600 text-white"
+                              : "border-line-2 bg-surface text-ink-muted hover:border-brand"
+                              }`}
                             title={isCorrect ? "Preferred" : "Mark preferred"}
                           >
                             {isCorrect ? "✓" : String.fromCharCode(65 + optIdx)}

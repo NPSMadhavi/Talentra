@@ -243,7 +243,7 @@ export function ChemicalSandboxWorkspace({
           setCooldownUntil(Date.now() + RUN_COOLDOWN_MS);
           throw new Error("Runs are limited to one per second. The button comes back in a moment; your last result is unchanged.");
         }
-        throw new Error(code || `Simulation returned HTTP ${res.status}`);
+        throw new Error("The simulation is temporarily unavailable. Please try again in a moment.");
       }
       const data = await res.json();
       // A slower, older response never replaces a newer one.

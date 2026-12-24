@@ -15,6 +15,7 @@ authRoutes.use(noStoreAuthHeaders);
 
 authRoutes.get("/providers", c.getProviders);
 authRoutes.get("/me", c.getCurrentUser);
+authRoutes.patch("/me/timezone", requireUser, c.updateTimezone);
 authRoutes.post("/logout", c.logout);
 authRoutes.get("/oidc/:provider/start", c.startOidc);
 authRoutes.get("/oidc/:provider/callback", c.oidcCallback);

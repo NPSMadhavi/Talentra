@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { blockDirectApiNavigation } from "../middlewares/auth.middleware.js";
 import { loadTenant } from "../middlewares/tenant.middleware.js";
 import { adminRoutes } from "./admin.routes.js";
 import { applicationRoutes } from "./application.routes.js";
@@ -29,6 +30,7 @@ tenantScoped.use("/", onboardingRoutes);
 
 export const apiRouter = Router();
 apiRouter.get("/health", (_req, res) => res.json({ ok: true }));
+apiRouter.use(blockDirectApiNavigation);
 apiRouter.use("/auth", authRoutes);
 apiRouter.use("/super-admin", superAdminRoutes);
 apiRouter.use("/files", fileRoutes);

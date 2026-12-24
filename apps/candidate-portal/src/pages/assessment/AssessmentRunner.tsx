@@ -433,11 +433,13 @@ export function AssessmentRunner({
       const data = await res.json().catch(() => ({}));
       if (!res.ok || data?.ok === false) {
         const errObj = data?.error;
+        const rawMsg =
+          (typeof errObj === "object" && errObj !== null ? errObj.message : undefined) ||
+          data?.message;
         const msg =
-          (typeof errObj === "object" && errObj !== null ? errObj.message || errObj.code : undefined) ||
-          data?.message ||
-          (typeof errObj === "string" ? errObj : undefined) ||
-          `Assessment submission failed (HTTP ${res.status}). Your answers are preserved — please retry.`;
+          typeof rawMsg === "string" && rawMsg.trim() && !/^[a-z0-9_:-]+$/i.test(rawMsg.trim())
+            ? rawMsg
+            : "We couldn't submit your assessment right now. Your answers are safely saved — please try again.";
         setSubmitError(msg);
         setReviewMode(true);
         finished.current = false;
