@@ -2707,10 +2707,10 @@ export function AdminDashboard() {
   const requestDeleteJob = (job: JobItem) => {
     setConfirmDialog({
       open: true,
-      title: "Confirm Delete Job Opening",
-      message: `Permanently delete "${job.title}" and any associated applications from the database?`,
+      title: "Delete job?",
+      message: `This permanently deletes “${job.title}” and all applications linked to it from the database. This cannot be undone.`,
       actionType: "delete",
-      confirmLabel: "Yes, Delete Job",
+      confirmLabel: "Delete job",
       onConfirm: async () => {
         try {
           await api<void>(tp(tenantSlug, `/admin/jobs/${encodeURIComponent(job.id)}`), { method: "DELETE" });
@@ -3355,8 +3355,8 @@ export function AdminDashboard() {
       </div>
 
       {/* Main Content Area */}
-      <main className="flex h-screen min-w-0 flex-1 flex-col overflow-hidden px-4 sm:px-6 lg:px-7 pt-1">
-        <div className="mx-auto flex h-full w-full max-w-[1440px] flex-col gap-2">
+      <main className={`flex h-screen min-w-0 flex-1 flex-col overflow-hidden ${activeTab === "dashboard" || (activeTab === "candidates" && !activeReviewApp) || activeTab === "jobs" || activeTab === "assessments" ? "pt-7 px-2 sm:px-2 lg:px-2" : "pt-2 px-4 sm:px-6 lg:px-7"}`}>
+        <div className={`mx-auto flex h-full w-full flex-col gap-2 ${activeTab === "dashboard" || (activeTab === "candidates" && !activeReviewApp) || activeTab === "jobs" || activeTab === "assessments" ? "" : "max-w-[1440px]"}`}>
           {/* Mobile & Tablet Compact Header + Scrollable Nav */}
           <div className="lg:hidden space-y-3 border-b border-line pb-3">
             <div className="flex items-center justify-between gap-3">
@@ -3413,8 +3413,9 @@ export function AdminDashboard() {
               ))}
             </nav>
           </div>
-          <AdminCommandHeader
-            showSearch={activeTab === "dashboard" && !hasActiveSubPage}
+          {!viewJobModal && !((activeTab === "dashboard" || (activeTab === "candidates" && !activeReviewApp) || activeTab === "jobs" || activeTab === "assessments") && !hasActiveSubPage) && (
+            <AdminCommandHeader
+              showSearch={false}
             applications={applications}
             jobs={jobs}
             notifications={dashboardNotifications}
@@ -3443,6 +3444,7 @@ export function AdminDashboard() {
             }}
             onSelectJob={() => switchTab("jobs")}
           />
+          )}
           <div className="min-h-0 flex-1 overflow-y-auto overflow-x-clip pb-6">
             {!hasActiveSubPage && (
               <div
@@ -3450,31 +3452,65 @@ export function AdminDashboard() {
                 className="rise space-y-4"
               >
                 {(isJdEditorOpen ? (
-                  <JobDescriptionEditor
-                    jobTitle={newJobTitle}
-                    department={newJobDept || "Technology"}
-                    location={newJobLoc || "Flexible / Remote"}
-                    experience={newJobExp}
-                    workplaceType={newJobWorkplace}
-                    keywords={newJobKeywords}
-                    publishedChannels={newJobChannels}
-                    initialHtml={
-                      newJobDescHtml ||
-                      (newJobDesc.startsWith("<")
-                        ? newJobDesc
-                        : newJobDesc
-                          .split(/\n{2,}/)
-                          .map((p) => `<p>${p.replace(/&/g, "&amp;").replace(/</g, "&lt;")}</p>`)
-                          .join(""))
-                    }
-                    onSaveDraft={handleSaveDraftJd}
-                    onPublish={handlePublishJd}
-                    onRegenerate={handleRegenerateJd}
-                    onBack={() => {
-                      setIsJdEditorOpen(false);
-                      setNewJobOpen(true);
-                    }}
-                  />
+                  <div className="space-y-5">
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsJdEditorOpen(false);
+                          setNewJobOpen(true);
+                        }}
+                        aria-label="Back to role details"
+                        title="Back to role details"
+                        className="inline-flex shrink-0 items-center justify-center p-1 text-ink hover:text-brand transition-colors cursor-pointer"
+                      >
+                        <svg className="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+                          <path d="M19 12H5" />
+                          <path d="m12 19-7-7 7-7" />
+                        </svg>
+                      </button>
+                      <div>
+                        <h1 className="text-2xl font-bold tracking-tight text-ink md:text-[26px]">Review and publish</h1>
+                        <p className="text-xs text-ink-muted mt-0.5">Step 2 of 2 · Check the details</p>
+                      </div>
+                    </div>
+
+                    <Card className="p-6 space-y-4">
+                      <div>
+                        <h2 className="text-base font-bold text-ink">{newJobTitle}</h2>
+                        <div className="mt-1 space-y-0.5 text-xs text-ink-muted">
+                          <div>Department: {newJobDept || "—"}</div>
+                          <div>Skills: {newJobKeywords || "—"}</div>
+                        </div>
+                      </div>
+
+                      <div className="text-sm text-ink-2 whitespace-pre-wrap leading-relaxed">
+                        {newJobDesc
+                          ? newJobDesc.replace(/<[^>]+>/g, " ").trim()
+                          : newJobDescHtml.replace(/<[^>]+>/g, " ").trim()}
+                      </div>
+                    </Card>
+
+                    <div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const html =
+                            newJobDescHtml ||
+                            (newJobDesc.startsWith("<")
+                              ? newJobDesc
+                              : newJobDesc
+                                .split(/\n{2,}/)
+                                .map((p) => `<p>${p.replace(/&/g, "&amp;").replace(/</g, "&lt;")}</p>`)
+                                .join(""));
+                          void handlePublishJd(html, newJobChannels);
+                        }}
+                        className="rounded-lg bg-[#007EA7] hover:bg-[#0B1B48] px-5 py-2 text-xs font-semibold text-white shadow-sm transition cursor-pointer"
+                      >
+                        Publish role
+                      </button>
+                    </div>
+                  </div>
                 ) : newJobOpen ? (
                   <div className="space-y-6">
                     {/* Full-page Create Job Header + 2-Step Indicator (matching Image 2) */}
@@ -3495,58 +3531,35 @@ export function AdminDashboard() {
                             <path d="m12 19-7-7 7-7" />
                           </svg>
                         </button>
-                        <h1 className="text-2xl font-bold tracking-tight text-ink md:text-[28px]">Create Role</h1>
-                      </div>
-
-                      <div className="flex items-center gap-3 text-xs font-semibold">
-                        <div className="flex items-center gap-2 text-ink">
-                          <span className="flex h-6 w-6 items-center justify-center rounded-full bg-brand text-[11px] font-bold text-white">
-                            1
-                          </span>
-                          <span>Details</span>
-                        </div>
-                        <div className="flex items-center gap-2 text-ink-muted">
-                          <span className="flex h-6 w-6 items-center justify-center rounded-full bg-canvas border border-line text-[11px] font-bold text-ink-muted">
-                            2
-                          </span>
-                          <span>Review &amp; publish</span>
+                        <div>
+                          <h1 className="text-2xl font-bold tracking-tight text-ink md:text-[26px]">Create role</h1>
+                          <p className="text-xs text-ink-muted mt-0.5">Step 1 of 2 · Role details</p>
                         </div>
                       </div>
                     </div>
 
-                    <Card className="p-6 md:p-8">
-                      <form onSubmit={handleCreateJob} className="space-y-6">
-                        {generateError && (
-                          <div className="flex items-start gap-2.5 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800">
-                            <Alert size={15} className="shrink-0 text-rose-600 mt-0.5" />
-                            <span>{generateError}</span>
-                          </div>
-                        )}
+                    <form onSubmit={handleCreateJob} className="space-y-5">
+                      {generateError && (
+                        <div className="flex items-start gap-2.5 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800">
+                          <Alert size={15} className="shrink-0 text-rose-600 mt-0.5" />
+                          <span>{generateError}</span>
+                        </div>
+                      )}
 
-                        <Field label="Role Title" htmlFor="job-title-input">
-                          <Input
-                            id="job-title-input"
-                            placeholder="e.g. Senior Software Architect"
-                            value={newJobTitle}
-                            onChange={(e) => setNewJobTitle(e.target.value)}
-                            required
-                          />
-                        </Field>
+                      <Card className="p-6 space-y-4">
+                        <h2 className="text-[15px] font-bold text-ink">About the role</h2>
 
-                        <Field
-                          label="Role Keywords & Core Competencies"
-                          htmlFor="job-keywords-input"
-                          hint="Required technical skills, domain expertise, and frameworks"
-                        >
-                          <Input
-                            id="job-keywords-input"
-                            placeholder="e.g. TypeScript, React, Node.js, Distributed Systems, PostgreSQL"
-                            value={newJobKeywords}
-                            onChange={(e) => setNewJobKeywords(e.target.value)}
-                          />
-                        </Field>
+                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_2fr]">
+                          <Field label="Role title *" htmlFor="job-title-input">
+                            <Input
+                              id="job-title-input"
+                              placeholder="e.g. Senior Software Architect"
+                              value={newJobTitle}
+                              onChange={(e) => setNewJobTitle(e.target.value)}
+                              required
+                            />
+                          </Field>
 
-                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
                           <Field label="Department" htmlFor="job-dept-input">
                             <Input
                               id="job-dept-input"
@@ -3555,17 +3568,28 @@ export function AdminDashboard() {
                               onChange={(e) => setNewJobDept(e.target.value)}
                             />
                           </Field>
+                        </div>
 
+                        <Field label="Key skills and competencies *" htmlFor="job-keywords-input">
+                          <Input
+                            id="job-keywords-input"
+                            placeholder="e.g. TypeScript, React, PostgreSQL"
+                            value={newJobKeywords}
+                            onChange={(e) => setNewJobKeywords(e.target.value)}
+                          />
+                        </Field>
+
+                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
                           <Field label="Experience" htmlFor="job-exp-input">
                             <Input
                               id="job-exp-input"
-                              placeholder="e.g. 3-5 years or 5+ years"
+                              placeholder="e.g. 3–5 years"
                               value={newJobExp}
                               onChange={(e) => setNewJobExp(e.target.value)}
                             />
                           </Field>
 
-                          <Field label="Workplace Type" htmlFor="job-mode-select">
+                          <Field label="Workplace type" htmlFor="job-mode-select">
                             <Select
                               id="job-mode-select"
                               value={newJobWorkplace}
@@ -3580,109 +3604,92 @@ export function AdminDashboard() {
                           <Field label="Location" htmlFor="job-loc-input">
                             <Input
                               id="job-loc-input"
-                              placeholder="e.g. Bangalore, India"
+                              placeholder="e.g. Bengaluru, India"
                               value={newJobLoc}
                               onChange={(e) => setNewJobLoc(e.target.value)}
                             />
                           </Field>
+
+                          <Field label="Compensation range (internal only)" htmlFor="job-comp-input">
+                            <Input
+                              id="job-comp-input"
+                              placeholder="e.g. SGD 5,000–8,000 per month"
+                              value={newJobCompRange}
+                              onChange={(e) => setNewJobCompRange(e.target.value)}
+                            />
+                          </Field>
                         </div>
 
-                        <Field label="Compensation Range (Internal Only)" hint="Used automatically for Expected CTC screening">
-                          <Input
-                            placeholder="e.g. S$5–8 SGD"
-                            value={newJobCompRange}
-                            onChange={(e) => setNewJobCompRange(e.target.value)}
-                          />
-                        </Field>
+                        <p className="text-xs text-ink-muted">Compensation is used only to screen expected CTC.</p>
+                      </Card>
 
-                        <div className="space-y-3 pt-4 border-t border-line-soft">
-                          <div className="flex items-center justify-between gap-2">
-                            <label className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
-                              Job Description (AI Generator &amp; Workspace)
-                            </label>
-                            <button
-                              type="button"
-                              onClick={() => void handleAutoGenerateDesc()}
-                              disabled={!newJobTitle.trim() || isGeneratingJd}
-                              className="flex items-center gap-1.5 rounded-xl border border-line bg-white px-3.5 py-1.5 text-xs font-semibold text-ink-2 hover:border-brand hover:text-brand transition-all disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
-                            >
-                              <Sparkle size={13} className={isGeneratingJd ? "animate-spin" : undefined} />
-                              <span>{isGeneratingJd ? "Writing description\u2026" : newJobDescHtml || newJobDesc ? "Regenerate with AI" : "Auto-Generate with AI"}</span>
-                            </button>
-                          </div>
+                      <Card className="p-6 space-y-3">
+                        <h2 className="text-[15px] font-bold text-ink">Job description</h2>
 
-                          {newJobDescHtml || newJobDesc ? (
-                            <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-5 space-y-3">
-                              <div className="flex items-center justify-between">
-                                <span className="text-xs font-bold text-emerald-900 flex items-center gap-1.5">
-                                  <Check size={15} className="text-emerald-700" />
-                                  <span>Description drafted for {newJobTitle.trim() || "this role"}</span>
-                                </span>
-                                <span className="text-[11px] text-emerald-800 font-semibold bg-white px-2.5 py-0.5 rounded-full border border-emerald-200">
-                                  ~{newJobDesc.replace(/<[^>]+>/g, " ").split(/\s+/).filter(Boolean).length} words
-                                </span>
-                              </div>
-                              <p className="text-xs text-emerald-900/80 leading-relaxed line-clamp-3 bg-white/80 p-3 rounded-lg border border-emerald-100">
-                                {newJobDesc.replace(/<[^>]+>/g, " ").substring(0, 260)}...
-                              </p>
-                            </div>
-                          ) : (
-                            <div className="rounded-xl border border-dashed border-line-2 bg-canvas/50 p-10 text-center space-y-3">
-                              <p className="text-xs text-ink-muted">
-                                Fill in the role &amp; keywords above, then click <strong>Auto-Generate with AI</strong>.
-                              </p>
-                              <button
-                                type="button"
-                                onClick={() => void handleAutoGenerateDesc()}
-                                disabled={!newJobTitle.trim() || isGeneratingJd}
-                                className="inline-flex items-center gap-1.5 rounded-xl bg-white border border-line px-4 py-2 text-xs font-semibold text-ink-2 hover:border-brand hover:text-brand shadow-xs disabled:opacity-50 cursor-pointer"
-                              >
-                                <Sparkle size={13} className={isGeneratingJd ? "animate-spin" : undefined} />
-                                <span>{isGeneratingJd ? "Writing description\u2026" : "Auto-Generate with AI"}</span>
-                              </button>
-                            </div>
+                        <textarea
+                          rows={7}
+                          placeholder="Write the description, or generate a draft from the title and skills."
+                          value={newJobDesc}
+                          onChange={(e) => setNewJobDesc(e.target.value)}
+                          className="w-full rounded-xl border border-line bg-white px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-muted focus:border-[#007EA7] focus:outline-none"
+                        />
+
+                        <div>
+                          <button
+                            type="button"
+                            onClick={() => void handleAutoGenerateDesc()}
+                            disabled={!newJobTitle.trim() || isGeneratingJd}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-white px-3.5 py-2 text-xs font-semibold text-ink hover:bg-canvas transition disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                          >
+                            <Sparkle size={13} className={isGeneratingJd ? "animate-spin" : undefined} />
+                            <span>{isGeneratingJd ? "Generating draft\u2026" : "Generate draft with AI"}</span>
+                          </button>
+                        </div>
+                      </Card>
+
+                      <div className="flex justify-between items-center pt-1">
+                        <div>
+                          {hasDraftLoaded && (
+                            <span className="text-[11px] text-emerald-700 font-semibold flex items-center gap-1">
+                              <Check size={12} />
+                              <span>Saved draft active</span>
+                            </span>
                           )}
                         </div>
-
-                        <div className="flex justify-between items-center border-t border-line pt-4">
-                          <div>
-                            {hasDraftLoaded && (
-                              <span className="text-[11px] text-emerald-700 font-semibold flex items-center gap-1">
-                                <Check size={12} />
-                                <span>Saved draft active</span>
-                              </span>
-                            )}
-                          </div>
-                          <div className="flex gap-2.5">
-                            <Button
-                              variant="ghost"
+                        <div className="flex gap-2.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setNewJobOpen(false);
+                              setGenerateError("");
+                            }}
+                            className="rounded-lg border border-line bg-white px-4 py-2 text-xs font-semibold text-ink hover:bg-canvas transition cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                          {newJobDesc ? (
+                            <button
+                              type="button"
                               onClick={() => {
                                 setNewJobOpen(false);
-                                setGenerateError("");
+                                setIsJdEditorOpen(true);
                               }}
+                              className="rounded-lg bg-[#007EA7] hover:bg-[#0B1B48] text-white font-semibold px-5 py-2 text-xs shadow-sm transition cursor-pointer"
                             >
-                              Cancel
-                            </Button>
-                            {newJobDesc ? (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setNewJobOpen(false);
-                                  setIsJdEditorOpen(true);
-                                }}
-                                className="rounded-xl bg-brand hover:opacity-90 text-white font-bold px-5 py-2 text-xs shadow-sm transition-all flex items-center gap-1.5 cursor-pointer"
-                              >
-                                <span>Continue</span>
-                              </button>
-                            ) : (
-                              <Button type="submit" disabled={!newJobTitle.trim()}>
-                                Continue
-                              </Button>
-                            )}
-                          </div>
+                              Continue
+                            </button>
+                          ) : (
+                            <button
+                              type="submit"
+                              disabled={!newJobTitle.trim()}
+                              className="rounded-lg bg-[#007EA7] hover:bg-[#0B1B48] text-white font-semibold px-5 py-2 text-xs shadow-sm transition disabled:opacity-50 cursor-pointer"
+                            >
+                              Continue
+                            </button>
+                          )}
                         </div>
-                      </form>
-                    </Card>
+                      </div>
+                    </form>
                   </div>
                 ) : editingJob ? (
                   <div className="space-y-6">
@@ -3700,23 +3707,25 @@ export function AdminDashboard() {
                             <path d="m12 19-7-7 7-7" />
                           </svg>
                         </button>
-                        <h1 className="text-2xl font-bold tracking-tight text-ink md:text-[28px]">
-                          Edit — {editingJob.title}
-                        </h1>
+                        <div>
+                          <h1 className="text-2xl font-bold tracking-tight text-ink md:text-[26px]">Edit job</h1>
+                          <p className="text-xs text-ink-muted mt-0.5">{editingJob.title}</p>
+                        </div>
                       </div>
                     </div>
 
-                    <Card className="p-6 md:p-8">
-                      <form onSubmit={handleSaveEditJob} className="space-y-6">
-                        <Field label="Role Title">
-                          <Input
-                            value={editJobTitle}
-                            onChange={(e) => setEditJobTitle(e.target.value)}
-                            required
-                          />
-                        </Field>
+                    <form onSubmit={handleSaveEditJob} className="space-y-5">
+                      <Card className="p-6 space-y-4">
+                        <h2 className="text-[15px] font-bold text-ink">Role details</h2>
 
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-6">
+                          <Field label="Role title *">
+                            <Input
+                              value={editJobTitle}
+                              onChange={(e) => setEditJobTitle(e.target.value)}
+                              required
+                            />
+                          </Field>
                           <Field label="Department">
                             <Input
                               value={editJobDept}
@@ -3731,17 +3740,14 @@ export function AdminDashboard() {
                               required
                             />
                           </Field>
-                        </div>
-
-                        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                          <Field label="Workplace Type">
+                          <Field label="Workplace type">
                             <Select
                               value={editJobWorkplace}
                               onChange={(e) => setEditJobWorkplace(e.target.value as any)}
                             >
                               <option value="HYBRID">Hybrid</option>
                               <option value="REMOTE">Remote</option>
-                              <option value="ONSITE">Onsite</option>
+                              <option value="ONSITE">On-site</option>
                             </Select>
                           </Field>
                           <Field label="Experience">
@@ -3755,38 +3761,52 @@ export function AdminDashboard() {
                               value={editJobStatus}
                               onChange={(e) => setEditJobStatus(e.target.value as any)}
                             >
-                              <option value="OPEN">Open</option>
+                              <option value="OPEN">Published</option>
                               <option value="DRAFT">Draft</option>
                               <option value="CLOSED">Closed</option>
                             </Select>
                           </Field>
                         </div>
 
-                        <Field label="Compensation Range (Internal Only)">
-                          <Input
-                            placeholder="e.g. S$5–8 SGD"
-                            value={editJobCompRange}
-                            onChange={(e) => setEditJobCompRange(e.target.value)}
-                          />
-                        </Field>
-
-                        <Field label={`Role Description (Word Editor · Draft v${editingJob.jdVersion || 1})`}>
-                          <WordRichTextEditor
-                            docKey={editingJob.id}
-                            title={editJobTitle}
-                            value={editJobDesc}
-                            onChange={setEditJobDesc}
-                          />
-                        </Field>
-
-                        <div className="flex justify-end gap-2.5 border-t border-line pt-4">
-                          <Button variant="ghost" type="button" onClick={() => setEditingJob(null)}>
-                            Cancel
-                          </Button>
-                          <Button type="submit">Save</Button>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6">
+                          <Field label="Compensation range (internal only)">
+                            <Input
+                              placeholder="e.g. SGD 5,000–8,000 per month"
+                              value={editJobCompRange}
+                              onChange={(e) => setEditJobCompRange(e.target.value)}
+                            />
+                          </Field>
                         </div>
-                      </form>
-                    </Card>
+                      </Card>
+
+                      <Card className="p-6 space-y-3">
+                        <h2 className="text-[15px] font-bold text-ink">
+                          Role description · Draft v{editingJob.jdVersion || 1}
+                        </h2>
+                        <WordRichTextEditor
+                          docKey={editingJob.id}
+                          title={editJobTitle}
+                          value={editJobDesc}
+                          onChange={setEditJobDesc}
+                        />
+                      </Card>
+
+                      <div className="flex justify-end gap-2.5 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => setEditingJob(null)}
+                          className="rounded-lg border border-line bg-white px-4 py-2 text-xs font-semibold text-ink hover:bg-canvas transition cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="submit"
+                          className="rounded-lg bg-[#007EA7] hover:bg-[#0B1B48] px-5 py-2 text-xs font-semibold text-white shadow-sm transition cursor-pointer"
+                        >
+                          Save changes
+                        </button>
+                      </div>
+                    </form>
                   </div>
                 ) : (
                   <>
@@ -3796,15 +3816,20 @@ export function AdminDashboard() {
                         {/* Header Banner */}
                         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                           <div>
-                            <h1 className="text-2xl font-bold tracking-tight text-ink md:text-[26px]">
+                            <h1 className="text-[26px] font-bold tracking-tight text-ink md:text-[28px]">
                               Hiring overview
                             </h1>
                             <p className="text-sm text-ink-muted mt-0.5">What needs your attention today</p>
                           </div>
 
-                          <Button icon={<Plus size={16} />} onClick={() => setNewJobOpen(true)} className="shadow-sm">
+                          <button
+                            type="button"
+                            onClick={() => setNewJobOpen(true)}
+                            className="inline-flex items-center gap-2 rounded-lg bg-[#007EA7] px-4 py-2 text-sm font-semibold text-white shadow-sm hover:shadow-lg hover:shadow-[#007EA7]/30 hover:-translate-y-0.5 transition-all cursor-pointer"
+                          >
+                            <Plus size={16} />
                             Create role
-                          </Button>
+                          </button>
                         </div>
 
                         {/* Hiring metrics */}
@@ -3858,14 +3883,14 @@ export function AdminDashboard() {
                         </div>
 
                         {/* Recent Candidates & Upcoming Interviews */}
-                        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_340px] items-start">
+                        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1.8fr_1fr] items-start">
                           <Card className="p-0 overflow-hidden">
                             <div className="flex items-center justify-between border-b border-line px-6 py-4">
-                              <h3 className="text-[15px] font-bold text-ink">Recent candidates</h3>
+                              <h3 className="text-[16.5px] font-bold text-ink">Recent candidates</h3>
                               <button
                                 type="button"
                                 onClick={() => setActiveTab("candidates")}
-                                className="text-xs font-semibold text-[#007EA7] hover:underline cursor-pointer"
+                                className="text-[13px] font-semibold text-[#007EA7] hover:underline cursor-pointer"
                               >
                                 See all candidates →
                               </button>
@@ -3911,7 +3936,7 @@ export function AdminDashboard() {
 
                           <Card className="p-0 overflow-hidden">
                             <div className="border-b border-line px-5 py-4">
-                              <h3 className="text-[15px] font-bold text-ink">Upcoming interviews</h3>
+                              <h3 className="text-[16.5px] font-bold text-ink">Upcoming interviews</h3>
                             </div>
 
                             <div className="divide-y divide-line-soft">
@@ -4719,34 +4744,42 @@ export function AdminDashboard() {
                       <div className="space-y-5">
                         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                           <div>
-                            <h1 className="text-2xl font-bold tracking-tight text-ink md:text-[28px]">Candidates</h1>
-                            <p className="mt-1.5 text-sm text-ink-muted">
-                              Application status and screening scores.
+                            <h1 className="text-[26px] font-bold tracking-tight text-ink md:text-[28px]">Candidates</h1>
+                            <p className="mt-0.5 text-sm text-ink-muted">
+                              Application status and screening scores
                             </p>
                           </div>
+                          <button
+                            type="button"
+                            onClick={() => setNewJobOpen(true)}
+                            className="inline-flex items-center gap-2 rounded-lg bg-[#007EA7] px-4 py-2 text-sm font-semibold text-white shadow-sm hover:shadow-lg hover:shadow-[#007EA7]/30 hover:-translate-y-0.5 transition-all cursor-pointer"
+                          >
+                            <Plus size={16} />
+                            Create role
+                          </button>
                         </div>
 
                         {/* Search and Filters Bar */}
-                        <div className="flex flex-wrap items-center justify-between gap-3">
-                          <div className="flex flex-1 flex-wrap items-center gap-2.5">
-                            <div className="relative flex-1 min-w-[220px] max-w-xs">
+                        <div className="rounded-2xl border border-line bg-white p-4 shadow-xs">
+                          <div className="grid grid-cols-1 gap-3 md:grid-cols-[2fr_1fr_1fr]">
+                            <div className="relative">
                               <input
                                 type="search"
-                                placeholder="Search name, email or reference"
+                                placeholder="Search by name or email"
                                 value={searchQuery}
                                 onChange={(e) => setSearchQuery(e.target.value)}
-                                className="h-9 w-full rounded-xl border border-line bg-white pl-9 pr-3 text-xs text-ink placeholder:text-ink-muted focus:border-brand focus:outline-none shadow-xs"
+                                className="h-10 w-full rounded-xl border border-line bg-white pl-9 pr-3 text-xs text-ink placeholder:text-ink-muted focus:border-[#007EA7] focus:outline-none"
                               />
-                              <Search size={14} className="absolute left-3 top-2.5 text-ink-muted" />
+                              <Search size={14} className="absolute left-3 top-3 text-ink-muted" />
                             </div>
 
                             <select
                               value={candidateJobFilter}
                               onChange={(e) => setCandidateJobFilter(e.target.value)}
-                              className="h-9 rounded-xl border border-line bg-white px-3 text-xs font-medium text-ink shadow-xs focus:border-brand focus:outline-none"
+                              className="h-10 rounded-xl border border-line bg-white px-3 text-xs font-medium text-ink focus:border-[#007EA7] focus:outline-none"
                             >
                               <option value="ALL">All jobs</option>
-                              {Array.from(new Set(applications.map((a) => a.jobTitle))).map((jTitle) => (
+                              {Array.from(new Set(jobs.map((j) => j.title).filter(Boolean))).map((jTitle) => (
                                 <option key={jTitle} value={jTitle}>
                                   {jTitle}
                                 </option>
@@ -4754,58 +4787,17 @@ export function AdminDashboard() {
                             </select>
 
                             <select
-                              value={stageFilter}
-                              onChange={(e) => setStageFilter(e.target.value)}
-                              className="h-9 rounded-xl border border-line bg-white px-3 text-xs font-medium text-ink shadow-xs focus:border-brand focus:outline-none"
-                            >
-                              <option value="ALL">All steps</option>
-                              <option value="SUBMITTED">Submitted</option>
-                              <option value="IN_REVIEW">In Review</option>
-                              <option value="SHORTLISTED">Shortlisted</option>
-                              <option value="ASSESSMENT">Assessment</option>
-                              <option value="INTERVIEW">Interview</option>
-                              <option value="OFFER">Offer</option>
-                              <option value="HIRED">Hired</option>
-                              <option value="ON_HOLD">On Hold</option>
-                              <option value="REJECTED">Rejected</option>
-                            </select>
-
-                            <select
                               value={roundFilter}
                               onChange={(e) => setRoundFilter(e.target.value)}
                               aria-label="Filter by current round"
-                              className="h-9 rounded-xl border border-line bg-white px-3 text-xs font-medium text-ink shadow-xs focus:border-brand focus:outline-none"
+                              className="h-10 rounded-xl border border-line bg-white px-3 text-xs font-medium text-ink focus:border-[#007EA7] focus:outline-none"
                             >
                               <option value="ALL">All rounds</option>
-                              {Array.from(
-                                applications.reduce((m, a) => {
-                                  for (const r of computeCandidateRoundStatuses(a as unknown as RoundSourceApp).rounds) {
-                                    if (!m.has(r.round)) m.set(r.round, new Set<string>());
-                                    m.get(r.round)!.add(r.title);
-                                  }
-                                  return m;
-                                }, new Map<number, Set<string>>()),
-                              )
-                                .sort(([a], [b]) => a - b)
-                                .map(([n, names]) => (
-                                  <option key={n} value={String(n)}>
-                                    Round {n} · {[...names].slice(0, 2).join(" / ")}
-                                  </option>
-                                ))}
+                              <option value="1">First round</option>
+                              <option value="2">Second round</option>
+                              <option value="3">Final round</option>
                             </select>
 
-                            <select
-                              value={roundStatusFilter}
-                              onChange={(e) => setRoundStatusFilter(e.target.value as "ALL" | RoundOutcomeStatus)}
-                              aria-label="Filter by round status"
-                              className="h-9 rounded-xl border border-line bg-white px-3 text-xs font-medium text-ink shadow-xs focus:border-brand focus:outline-none"
-                            >
-                              <option value="ALL">All round statuses</option>
-                              <option value="PENDING">Pending</option>
-                              <option value="SELECTED">Selected</option>
-                              <option value="ON_HOLD">On Hold</option>
-                              <option value="REJECTED">Rejected</option>
-                            </select>
                           </div>
                         </div>
 
@@ -4972,8 +4964,8 @@ export function AdminDashboard() {
                         <div className="flex flex-wrap items-center justify-between gap-4">
                           <div>
                             <h1 className="text-2xl font-bold tracking-tight text-ink md:text-[28px]">Jobs</h1>
-                            <p className="mt-1.5 text-sm text-ink-muted">
-                              Manage job listings.
+                            <p className="mt-0.5 text-sm text-ink-muted">
+                              Manage job listings
                             </p>
                           </div>
                           <div className="flex flex-wrap items-center gap-2">
@@ -4988,9 +4980,14 @@ export function AdminDashboard() {
                                 <span>Resume Draft ({newJobTitle || "Requisition"})</span>
                               </button>
                             )}
-                            <Button icon={<Plus size={16} />} onClick={() => setNewJobOpen(true)} className="shadow-sm">
-                              Create Role
-                            </Button>
+                            <button
+                              type="button"
+                              onClick={() => setNewJobOpen(true)}
+                              className="inline-flex items-center gap-2 rounded-lg bg-[#007EA7] px-4 py-2 text-sm font-semibold text-white shadow-sm hover:shadow-lg hover:shadow-[#007EA7]/30 hover:-translate-y-0.5 transition-all cursor-pointer"
+                            >
+                              <Plus size={16} />
+                              Create role
+                            </button>
                           </div>
                         </div>
 
@@ -5057,7 +5054,7 @@ export function AdminDashboard() {
                                                 type="button"
                                                 onClick={() => setViewJobModal(j)}
                                                 aria-label={`View ${j.title}`}
-                                                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-line bg-white text-ink hover:border-brand hover:text-brand transition-colors cursor-pointer"
+                                                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-line bg-white text-[#007EA7] hover:bg-[#E6F4F9] hover:border-[#007EA7] transition-colors cursor-pointer"
                                                 title="View"
                                               >
                                                 <Eye size={15} />
@@ -5066,7 +5063,7 @@ export function AdminDashboard() {
                                                 type="button"
                                                 onClick={() => handleOpenEditJob(j)}
                                                 aria-label={`Edit ${j.title}`}
-                                                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-line bg-white text-ink-2 hover:border-brand hover:text-brand transition-colors cursor-pointer"
+                                                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-line bg-white text-[#007EA7] hover:bg-[#E6F4F9] hover:border-[#007EA7] transition-colors cursor-pointer"
                                                 title="Edit"
                                               >
                                                 <Pencil size={15} />
@@ -5075,7 +5072,7 @@ export function AdminDashboard() {
                                                 type="button"
                                                 onClick={() => handleCopyJobLink(j)}
                                                 aria-label={copiedJobId === j.id ? "Copied application link" : `Copy application link for ${j.title}`}
-                                                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-line bg-white text-ink-2 hover:border-brand hover:text-brand transition-colors cursor-pointer"
+                                                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-line bg-white text-[#007EA7] hover:bg-[#E6F4F9] hover:border-[#007EA7] transition-colors cursor-pointer"
                                                 title={copiedJobId === j.id ? "Copied" : "Copy"}
                                               >
                                                 {copiedJobId === j.id ? <Check size={15} /> : <Copy size={15} />}
@@ -5084,7 +5081,7 @@ export function AdminDashboard() {
                                                 type="button"
                                                 onClick={() => handleShareJob(j)}
                                                 aria-label={`Share ${j.title}`}
-                                                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-line bg-white text-ink-2 hover:border-brand hover:text-brand transition-colors cursor-pointer"
+                                                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-line bg-white text-[#007EA7] hover:bg-[#E6F4F9] hover:border-[#007EA7] transition-colors cursor-pointer"
                                                 title="Share"
                                               >
                                                 <Share size={15} />
@@ -5143,14 +5140,7 @@ export function AdminDashboard() {
 
                     {/* TAB 4: ASSESSMENTS */}
                     {(activeTab === "assessments" || visitedTabs.has("assessments")) && (
-                      <div className={activeTab === "assessments" ? "mx-auto w-full max-w-[1344px] space-y-5" : "hidden"}>
-                        {/* Clean Header */}
-                        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                          <h1 className="text-2xl font-bold tracking-tight text-ink md:text-[28px]">
-                            Assessments
-                          </h1>
-                        </div>
-
+                      <div className={activeTab === "assessments" ? "w-full space-y-5" : "hidden"}>
                         {/* ASSESSMENT ROUNDS STUDIO */}
                         <div>
                           <AssessmentRoundsStudio jobs={jobs} applications={applications} tenant={tenant} />
@@ -5629,46 +5619,11 @@ export function AdminDashboard() {
               }
             >
               {viewJobModal && (
-                <div className="space-y-5">
-                  {/* Highlights pills */}
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Pill tone={viewJobModal.status === "OPEN" ? "teal" : "gray"}>
-                      Status: {viewJobModal.status}
-                    </Pill>
-                    <span className="rounded-lg border border-line bg-canvas px-2.5 py-1 text-xs font-semibold text-ink-2">
-                      Workplace: {viewJobModal.workplaceType || "HYBRID"}
-                    </span>
-                    {viewJobModal.experience && (
-                      <span className="rounded-lg border border-line bg-canvas px-2.5 py-1 text-xs font-semibold text-ink-2">
-                        Experience: {viewJobModal.experience}
-                      </span>
-                    )}
-                    {viewJobModal.keywords && (
-                      <span className="rounded-lg border border-line bg-brand/5 text-brand px-2.5 py-1 text-xs font-semibold">
-                        Keywords: {viewJobModal.keywords}
-                      </span>
-                    )}
-                    <span className="rounded-lg border border-line bg-canvas px-2.5 py-1 text-xs font-semibold text-ink-2">
-                      Applicants: {viewJobModal.applicantCount}
-                    </span>
-                  </div>
-
-                  {/* Candidate Apply Link Card */}
-                  <div className="rounded-xl border border-line bg-canvas p-3 text-xs">
-                    <div className="min-w-0 pr-3">
-                      <span className="font-semibold text-ink block">Public Candidate Apply URL:</span>
-                      <span className="text-ink-muted truncate block font-mono text-[11px]">
-                        /apply/{viewJobModal.externalRef}
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Full Job Description */}
-                  <div className="space-y-2">
-                    <span className="text-xs font-semibold uppercase tracking-wider text-ink-muted block">
-                      Full Job Description
-                    </span>
-                    <div className="rounded-xl border border-line bg-canvas/40 p-6 text-sm leading-relaxed text-ink select-text">
+                <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1.8fr_1fr] items-start">
+                  {/* Left: Full Job Description */}
+                  <div className="rounded-2xl border border-line bg-white p-6 space-y-4">
+                    <h2 className="text-[15px] font-bold text-ink">Full job description</h2>
+                    <div className="rounded-xl border border-line bg-canvas/30 p-6 text-sm leading-relaxed text-ink select-text">
                       {viewJobModal.description.includes("<") ? (
                         <div
                           className="prose prose-xs max-w-none [&_h2]:text-sm [&_h2]:font-bold [&_h2]:mt-3 [&_h2]:mb-1 [&_ul]:list-disc [&_ul]:pl-4 [&_p]:mb-2 text-ink-2"
@@ -5678,30 +5633,105 @@ export function AdminDashboard() {
                         <p className="whitespace-pre-line">{viewJobModal.description}</p>
                       )}
                     </div>
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const htmlDoc = `<!doctype html><html><head><meta charset="utf-8"><title>${viewJobModal.title} - Job Description</title></head><body style="font-family:Segoe UI,Arial,sans-serif;line-height:1.6;padding:32px;color:#0f172a"><h1>${viewJobModal.title}</h1><p><strong>${viewJobModal.department || "Technology"}</strong> • ${viewJobModal.location || "Remote"} • ${viewJobModal.workplaceType || "HYBRID"}${viewJobModal.experience ? ` • ${viewJobModal.experience}` : ""}</p><hr/>${viewJobModal.description.includes("<") ? viewJobModal.description : `<pre style="white-space:pre-wrap;font-family:inherit">${viewJobModal.description}</pre>`}</body></html>`;
+                          const blob = new Blob([htmlDoc], { type: "application/msword;charset=utf-8" });
+                          const url = URL.createObjectURL(blob);
+                          const a = document.createElement("a");
+                          a.href = url;
+                          a.download = `${viewJobModal.title.replace(/[^a-z0-9]+/gi, "_")}_JD.doc`;
+                          document.body.appendChild(a);
+                          a.click();
+                          document.body.removeChild(a);
+                          URL.revokeObjectURL(url);
+                          showFeedback(`Downloaded JD for "${viewJobModal.title}".`);
+                        }}
+                        className="rounded-lg border border-line bg-white px-4 py-2 text-xs font-semibold text-ink hover:bg-canvas transition cursor-pointer"
+                      >
+                        Download JD
+                      </button>
+                    </div>
                   </div>
 
-                  {/* Modal Actions */}
-                  <div className="flex items-center justify-end pt-4">
-                    <Button
-                      variant="ghost"
-                      onClick={() => {
-                        const htmlDoc = `<!doctype html><html><head><meta charset="utf-8"><title>${viewJobModal.title} - Job Description</title></head><body style="font-family:Segoe UI,Arial,sans-serif;line-height:1.6;padding:32px;color:#0f172a"><h1>${viewJobModal.title}</h1><p><strong>${viewJobModal.department || "Technology"}</strong> • ${viewJobModal.location || "Remote"} • ${viewJobModal.workplaceType || "HYBRID"}${viewJobModal.experience ? ` • ${viewJobModal.experience}` : ""}</p><hr/>${viewJobModal.description.includes("<") ? viewJobModal.description : `<pre style="white-space:pre-wrap;font-family:inherit">${viewJobModal.description}</pre>`}</body></html>`;
-                        const blob = new Blob([htmlDoc], { type: "application/msword;charset=utf-8" });
-                        const url = URL.createObjectURL(blob);
-                        const a = document.createElement("a");
-                        a.href = url;
-                        a.download = `${viewJobModal.title.replace(/[^a-z0-9]+/gi, "_")}_JD.doc`;
-                        document.body.appendChild(a);
-                        a.click();
-                        document.body.removeChild(a);
-                        URL.revokeObjectURL(url);
-                        showFeedback(`Downloaded JD for "${viewJobModal.title}".`);
-                      }}
-                      className="flex items-center gap-1.5 text-xs font-semibold"
-                    >
-                      <Download size={14} />
-                      <span>Download JD</span>
-                    </Button>
+                  {/* Right: Overview, Public Link, Keywords */}
+                  <div className="space-y-4">
+                    <div className="rounded-2xl border border-line bg-white p-5 space-y-3">
+                      <h3 className="text-[15px] font-bold text-ink">Overview</h3>
+                      <div className="space-y-2.5 text-xs">
+                        <div className="flex items-center justify-between">
+                          <span className="text-ink-muted">Status</span>
+                          <span
+                            className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
+                              viewJobModal.status === "OPEN"
+                                ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                                : "border-slate-200 bg-slate-100 text-slate-600"
+                            }`}
+                          >
+                            {viewJobModal.status === "OPEN" ? "Published" : viewJobModal.status}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between">
+                          <span className="text-ink-muted">Workplace</span>
+                          <span className="font-semibold text-ink">
+                            {viewJobModal.workplaceType === "REMOTE"
+                              ? "Remote"
+                              : viewJobModal.workplaceType === "ONSITE"
+                                ? "On-site"
+                                : "Hybrid"}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between">
+                          <span className="text-ink-muted">Experience</span>
+                          <span className="font-semibold text-ink">{viewJobModal.experience || "—"}</span>
+                        </div>
+                        <div className="flex items-center justify-between">
+                          <span className="text-ink-muted">Applicants</span>
+                          <span className="font-semibold text-ink">{viewJobModal.applicantCount}</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="rounded-2xl border border-line bg-white p-5 space-y-3">
+                      <h3 className="text-[15px] font-bold text-ink">Public application link</h3>
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="text-xs text-ink-muted font-mono truncate">
+                          /apply/{viewJobModal.externalRef}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void navigator.clipboard.writeText(`${window.location.origin}/apply/${viewJobModal.externalRef}`);
+                            showFeedback("Application link copied to clipboard.");
+                          }}
+                          className="rounded-lg border border-line bg-white px-3 py-1.5 text-xs font-semibold text-ink hover:bg-canvas transition cursor-pointer shrink-0"
+                        >
+                          Copy link
+                        </button>
+                      </div>
+                    </div>
+
+                    {viewJobModal.keywords && (
+                      <div className="rounded-2xl border border-line bg-white p-5 space-y-3">
+                        <h3 className="text-[15px] font-bold text-ink">Keywords</h3>
+                        <div className="flex flex-wrap gap-1.5">
+                          {viewJobModal.keywords
+                            .split(",")
+                            .map((k) => k.trim())
+                            .filter(Boolean)
+                            .map((kw) => (
+                              <span
+                                key={kw}
+                                className="rounded-full bg-[#E6F4F9] px-2.5 py-1 text-[11px] font-semibold text-[#007EA7]"
+                              >
+                                {kw}
+                              </span>
+                            ))}
+                        </div>
+                      </div>
+                    )}
                   </div>
                 </div>
               )}
@@ -6196,6 +6226,46 @@ export function AdminDashboard() {
             </AdminSubPage>
 
             {/* UNIVERSAL CONFIRMATION / PERMISSION DIALOG */}
+            {confirmDialog?.open && confirmDialog.actionType === "delete" && !confirmDialog.reason ? (
+              <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+                <div className="w-full max-w-[620px] bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden grid grid-cols-1 md:grid-cols-[200px_1fr]">
+                  <div className="bg-[#F0F9FB] border-b md:border-b-0 md:border-r border-slate-100 p-6 flex flex-col">
+                    <div className="w-11 h-11 rounded-full bg-white border border-sky-100 shadow-xs flex items-center justify-center mb-4">
+                      <Trash size={18} className="text-[#C81E3A]" />
+                    </div>
+                    <h3 className="text-xl font-bold text-[#0B1B48] leading-snug">{confirmDialog.title}</h3>
+                  </div>
+                  <div className="p-6 flex flex-col justify-between gap-6">
+                    <div className="flex items-start gap-3 rounded-xl border border-rose-200 bg-rose-50/70 p-4 text-xs">
+                      <Alert size={18} className="text-[#C81E3A] mt-0.5 shrink-0" />
+                      <p className="text-[#9F1239] leading-relaxed font-medium">
+                        {confirmDialog.message}
+                      </p>
+                    </div>
+                    <div className="flex items-center justify-end gap-2.5">
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDialog(null)}
+                        className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-[#0B1B48] hover:bg-slate-50 transition cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const act = confirmDialog.onConfirm;
+                          setConfirmDialog(null);
+                          act(undefined);
+                        }}
+                        className="rounded-lg bg-[#C81E3A] hover:bg-rose-800 px-4 py-2 text-xs font-semibold text-white shadow-sm transition cursor-pointer"
+                      >
+                        {confirmDialog.confirmLabel}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            ) : (
             <Modal
               open={Boolean(confirmDialog?.open)}
               onClose={() => setConfirmDialog(null)}
@@ -6259,6 +6329,7 @@ export function AdminDashboard() {
                 </div>
               )}
             </Modal>
+            )}
 
             <Modal
               open={Boolean(actionFeedback)}

@@ -2005,33 +2005,59 @@ SESSION DETAILS:
 
   return (
     <div className="assessment-rounds-studio space-y-4">
-      <div className="flex flex-wrap items-center justify-end gap-3">
-        <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="text-[26px] font-bold tracking-tight text-ink md:text-[28px]">Assessments</h1>
+          <p className="mt-0.5 text-sm text-ink-muted">
+            Build the hiring rounds that candidates complete for each role.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-line bg-white px-4 py-2 shadow-xs">
           {statusNotice && (
-            <span className="hidden items-center gap-1 text-sm font-semibold text-emerald-700 sm:flex">
+            <span className="hidden items-center gap-1 text-xs font-semibold text-emerald-700 sm:flex">
               <Check size={14} />
               {statusNotice}
             </span>
           )}
-          <select
-            aria-label="Choose assessment job"
-            value={selectedJobId}
-            onChange={(event) => {
-              setSelectedJobId(event.target.value);
-              setIsAddRoundMenuOpen(false);
-            }}
-            className="h-10 w-[270px] max-w-full rounded-xl border border-[#DDE7E2] bg-white px-4 text-sm font-semibold text-ink focus:border-brand focus:outline-none"
-          >
-            <option value="default">All new jobs (default)</option>
-            {jobs.map((job) => (
-              <option key={job.id} value={job.id}>{job.title}</option>
-            ))}
-          </select>
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-semibold text-ink">Role</span>
+            <select
+              aria-label="Choose assessment job"
+              value={selectedJobId}
+              onChange={(event) => {
+                setSelectedJobId(event.target.value);
+                setIsAddRoundMenuOpen(false);
+              }}
+              className="h-9 rounded-xl border border-line bg-white px-3 text-xs font-semibold text-ink focus:border-[#007EA7] focus:outline-none"
+            >
+              <option value="default">All new jobs (default)</option>
+              {jobs.map((job) => (
+                <option key={job.id} value={job.id}>{job.title}</option>
+              ))}
+            </select>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-semibold text-ink">Experience</span>
+            <input
+              type="text"
+              list="assessment-experience-options"
+              aria-label="Experience level"
+              defaultValue="2–5 years"
+              placeholder="e.g. 2–5 years"
+              className="h-9 w-32 rounded-xl border border-line bg-white px-3 text-xs font-medium text-ink focus:border-[#007EA7] focus:outline-none"
+            />
+            <datalist id="assessment-experience-options">
+              <option value="Fresher" />
+              <option value="0–2 years" />
+              <option value="2–5 years" />
+              <option value="5+ years" />
+            </datalist>
+          </div>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[225px_minmax(0,1fr)] 2xl:grid-cols-[310px_minmax(0,1fr)] 2xl:gap-5">
-        <aside className="space-y-3 lg:sticky lg:top-2 lg:self-start">
+      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_300px]">
+        <aside className="space-y-3 lg:order-2 lg:sticky lg:top-2 lg:self-start rounded-2xl border border-line bg-white p-5">
           <h2 className="text-lg font-semibold text-ink">Hiring rounds</h2>
           <div className="relative space-y-2">
             {rounds.length > 1 && (
@@ -2181,63 +2207,118 @@ SESSION DETAILS:
               </div>
             )}
           </div>
+          <div className="border-t border-line pt-3 space-y-2 text-xs">
+            <div className="flex items-center justify-between">
+              <span className="text-ink-muted">Hiring rounds</span>
+              <span className="font-semibold text-ink">{rounds.length}</span>
+            </div>
+            <div className="flex items-center justify-between">
+              <span className="text-ink-muted">Enabled</span>
+              <span className="font-semibold text-ink">{rounds.filter((r) => r.enabled).length}</span>
+            </div>
+            <div className="flex items-center justify-between">
+              <span className="text-ink-muted">Total candidate time</span>
+              <span className="font-semibold text-ink">
+                {rounds.filter((r) => r.enabled).reduce((sum, r) => sum + (r.durationMinutes || 0), 0)} min
+              </span>
+            </div>
+          </div>
         </aside>
 
-        <section className="overflow-hidden rounded-xl border border-line bg-white shadow-sm lg:max-h-[calc(100vh-185px)] lg:overflow-y-auto">
-          <header className="assessment-divider border-b border-line px-6 pb-8 pt-6">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <span className="text-[11px] font-bold uppercase tracking-[0.12em] text-brand">
-                {currentRound.isFinalRound ? "Final Round · HR Live Interview" : `Round ${currentRound.roundNumber}`}
-              </span>
-              {currentRound.roundNumber === 1 && currentRound.type === "TECHNICAL_MCQ" && (
-                <label className="flex items-center gap-2 text-xs font-semibold text-ink cursor-pointer">
-                  <span>{currentRound.enabled === false ? "Round disabled" : "Round enabled"}</span>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-label="Enable Round 1 MCQ"
-                    aria-checked={currentRound.enabled ?? true}
-                    onClick={() => handleUpdateRound(currentRound.id, { enabled: !(currentRound.enabled ?? true) })}
-                    className={`relative h-5 w-9 rounded-full transition-colors ${currentRound.enabled ?? true ? "bg-brand" : "bg-slate-300"}`}
-                  >
-                    <span className={`absolute left-0.5 top-0.5 h-4 w-4 rounded-full bg-white transition-transform ${currentRound.enabled ?? true ? "translate-x-4" : ""}`} />
-                  </button>
-                </label>
-              )}
+        <section className="space-y-4 lg:order-1 lg:max-h-[calc(100vh-185px)] lg:overflow-y-auto">
+          <header className="rounded-2xl border border-line bg-white px-6 py-4 shadow-xs">
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <input
+                type="text"
+                aria-label="Round title"
+                value={currentRound.name ?? getRoundDisplayName(currentRound)}
+                onChange={(event) => handleUpdateRound(currentRound.id, { name: event.target.value })}
+                placeholder="Round title"
+                className="min-w-[200px] flex-1 rounded-xl border border-transparent bg-transparent px-2 py-1 text-[18px] font-bold text-ink hover:border-[#DDE7E2] focus:border-brand focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand/10"
+              />
+              <div className="flex items-center gap-5 shrink-0">
+                <div className="text-right leading-tight">
+                  <div className="text-xs font-bold text-ink">
+                    {currentRound.isFinalRound ? "Final Round" : `Round ${currentRound.roundNumber} of ${rounds.length}`}
+                  </div>
+                  <div className="text-[11px] text-ink-muted mt-0.5">
+                    {currentRound.type === "TECHNICAL_MCQ"
+                      ? `${currentRound.mcqQuestionCount || currentRound.mcqQuestions?.length || 10} questions · ${currentRound.durationMinutes} min`
+                      : `${currentRound.durationMinutes} min`}
+                  </div>
+                </div>
+                {currentRound.roundNumber === 1 && currentRound.type === "TECHNICAL_MCQ" && (
+                  <label className="flex items-center gap-2 text-xs font-semibold text-ink cursor-pointer">
+                    <span>{currentRound.enabled === false ? "Round disabled" : "Round enabled"}</span>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-label="Enable Round 1 MCQ"
+                      aria-checked={currentRound.enabled ?? true}
+                      onClick={() => handleUpdateRound(currentRound.id, { enabled: !(currentRound.enabled ?? true) })}
+                      className={`relative h-5 w-9 rounded-full transition-colors ${currentRound.enabled ?? true ? "bg-[#007EA7]" : "bg-slate-300"}`}
+                    >
+                      <span className={`absolute left-0.5 top-0.5 h-4 w-4 rounded-full bg-white transition-transform ${currentRound.enabled ?? true ? "translate-x-4" : ""}`} />
+                    </button>
+                  </label>
+                )}
+              </div>
             </div>
-            <input
-              type="text"
-              aria-label="Round title"
-              value={currentRound.name ?? getRoundDisplayName(currentRound)}
-              onChange={(event) => handleUpdateRound(currentRound.id, { name: event.target.value })}
-              placeholder="Round title"
-              className="mt-4 w-full rounded-xl border border-transparent bg-transparent px-3 py-2 text-[22px] font-semibold text-ink hover:border-[#DDE7E2] focus:border-brand focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand/10"
-            />
           </header>
 
-          <div className="space-y-6 p-6">
+          <div className="rounded-2xl border border-line bg-white p-6 shadow-xs space-y-5">
+            <h3 className="text-[15px] font-bold text-ink">Round details</h3>
             <div className="flex items-center justify-between gap-3">
               <label htmlFor={`round-duration-${currentRound.id}`} className="text-sm font-semibold text-ink">Duration</label>
-              <div className="flex h-10 w-28 items-center rounded-xl border border-[#DDE7E2] bg-white px-2.5">
-                <input
-                  id={`round-duration-${currentRound.id}`}
-                  type="text"
-                  inputMode="numeric"
-                  value={currentRound.durationMinutes === 0 ? "" : String(currentRound.durationMinutes)}
-                  onChange={(event) => {
-                    const digits = event.target.value.replace(/\D/g, "");
-                    handleUpdateRound(currentRound.id, {
-                      durationMinutes: digits === "" ? 0 : Math.min(240, Number(digits)),
-                    });
-                  }}
-                  onBlur={() => {
-                    if (currentRound.durationMinutes < 10) {
-                      handleUpdateRound(currentRound.id, { durationMinutes: Math.max(10, currentRound.durationMinutes || 45) });
-                    }
-                  }}
-                  className="w-full border-0 bg-transparent text-center text-sm font-semibold text-ink focus:outline-none"
-                />
-                <span className="text-xs text-ink-muted">min</span>
+              <div className="flex items-center gap-2">
+                <div className="flex h-10 w-24 items-center rounded-xl border border-line bg-white px-2.5 focus-within:border-ink">
+                  <input
+                    id={`round-duration-${currentRound.id}`}
+                    type="number"
+                    min={10}
+                    max={240}
+                    value={currentRound.durationMinutes === 0 ? "" : currentRound.durationMinutes}
+                    onChange={(event) => {
+                      const val = event.target.value;
+                      handleUpdateRound(currentRound.id, {
+                        durationMinutes: val === "" ? 0 : Math.min(240, Math.max(0, Number(val))),
+                      });
+                    }}
+                    onBlur={() => {
+                      if (currentRound.durationMinutes < 10) {
+                        handleUpdateRound(currentRound.id, { durationMinutes: Math.max(10, currentRound.durationMinutes || 45) });
+                      }
+                    }}
+                    className="w-full border-0 bg-transparent text-center text-sm font-semibold text-ink focus:outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                  />
+                  <div className="flex flex-col leading-none">
+                    <button
+                      type="button"
+                      aria-label="Increase duration"
+                      onClick={() =>
+                        handleUpdateRound(currentRound.id, {
+                          durationMinutes: Math.min(240, (currentRound.durationMinutes || 0) + 1),
+                        })
+                      }
+                      className="text-[9px] text-slate-400 hover:text-ink cursor-pointer px-0.5"
+                    >
+                      ▲
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="Decrease duration"
+                      onClick={() =>
+                        handleUpdateRound(currentRound.id, {
+                          durationMinutes: Math.max(10, (currentRound.durationMinutes || 10) - 1),
+                        })
+                      }
+                      className="text-[9px] text-slate-400 hover:text-ink cursor-pointer px-0.5"
+                    >
+                      ▼
+                    </button>
+                  </div>
+                </div>
+                <span className="text-xs font-medium text-ink">min</span>
               </div>
             </div>
 
@@ -2256,28 +2337,14 @@ SESSION DETAILS:
 
             {currentRound.type === "TECHNICAL_MCQ" && (
               <div className="space-y-4">
-                <div className="rounded-2xl border border-[#E8EFEB] bg-[#F6FAF8] p-5 space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 text-sm font-semibold text-ink">
-                      <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#E7F0EC] text-brand"><Sparkle size={14} /></span>
-                      MCQ Configuration
-                    </div>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      loading={bankGenerating}
-                      onClick={() => void handleGenerate100Mcqs(currentRound.id)}
-                      className="text-xs font-semibold text-brand"
-                    >
-                      Regenerate MCQs
-                    </Button>
-                  </div>
+                <div className="rounded-2xl border border-line bg-white p-6 shadow-xs space-y-3">
+                  <h3 className="text-[15px] font-bold text-ink">MCQ configuration</h3>
 
-                  <div className="flex items-center justify-between gap-3">
-                    <label htmlFor={`round-question-count-${currentRound.id}`} className="text-sm font-medium text-ink-2">
-                      Questions
+                  <div>
+                    <label htmlFor={`round-question-count-${currentRound.id}`} className="block text-xs font-semibold text-ink mb-1.5">
+                      Number of questions
                     </label>
-                    <div className="flex h-10 w-24 items-center rounded-xl border border-[#DDE7E2] bg-white px-2.5">
+                    <div className="flex flex-wrap items-center gap-3">
                       <input
                         id={`round-question-count-${currentRound.id}`}
                         type="text"
@@ -2295,32 +2362,39 @@ SESSION DETAILS:
                             handleUpdateRound(currentRound.id, { mcqQuestionCount: 5 });
                           }
                         }}
-                        className="w-full border-0 bg-transparent text-center text-sm font-semibold text-ink focus:outline-none"
+                        className="h-10 flex-1 min-w-[180px] rounded-xl border border-line bg-white px-3.5 text-sm font-medium text-ink focus:border-[#007EA7] focus:outline-none"
                       />
+                      <button
+                        type="button"
+                        disabled={bankGenerating}
+                        onClick={() => void handleGenerate100Mcqs(currentRound.id)}
+                        className="h-10 inline-flex items-center gap-1.5 rounded-xl border border-[#007EA7] bg-white px-4 text-xs font-semibold text-[#007EA7] hover:bg-[#E6F4F9] transition disabled:opacity-50 cursor-pointer shrink-0"
+                      >
+                        <Sparkle size={14} className={bankGenerating ? "animate-spin" : undefined} />
+                        <span>{bankGenerating ? "Generating..." : "Generate questions"}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setModalQuestionSearch("");
+                          setQuestionsModalOpen(true);
+                        }}
+                        className="h-10 inline-flex items-center justify-center rounded-xl bg-[#007EA7] hover:bg-[#0B1B48] px-4 text-xs font-semibold text-white transition cursor-pointer shrink-0"
+                      >
+                        {jobs.length === 0
+                          ? "See questions"
+                          : selectionMode
+                            ? `Select & Confirm (${selectedBankIds.length}/${allBankQuestions.length || 100})`
+                            : "See all selected questions"}
+                      </button>
                     </div>
                   </div>
 
-                  <div className="assessment-divider border-t border-line pt-4 flex items-center justify-between gap-2">
-                    {jobs.length === 0 ? (
-                      <span className="text-xs font-medium text-ink-muted">No job created yet — questions will appear once a job is created.</span>
-                    ) : (
-                      <span />
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setModalQuestionSearch("");
-                        setQuestionsModalOpen(true);
-                      }}
-                      className="text-sm font-semibold text-brand hover:text-brand/80 transition-colors cursor-pointer"
-                    >
-                      {jobs.length === 0
-                        ? "See questions"
-                        : selectionMode
-                          ? `Select & Confirm (${selectedBankIds.length}/${allBankQuestions.length || 100})`
-                          : "See all selected questions"}
-                    </button>
-                  </div>
+                  <p className="text-xs text-ink-muted">
+                    {jobs.length === 0
+                      ? "No job created yet — questions will appear once a job is created."
+                      : `Generate questions first. Candidates will see only ${questionCount || 10}.`}
+                  </p>
                 </div>
 
                 {/* Modal / Popup for All Selected / Generated Questions */}
@@ -2784,29 +2858,27 @@ SESSION DETAILS:
             )}
           </div>
 
-          <footer className="flex flex-wrap items-center justify-end gap-4 border-t border-line px-6 py-4">
+          <footer className="flex flex-wrap items-center justify-end gap-3 rounded-2xl border border-line bg-white px-6 py-4 shadow-xs">
+            {dirtyRoundIds.has(currentRound.id) && (
+              <span className="mr-auto text-xs font-medium text-amber-700">Unsaved changes in this round</span>
+            )}
             {rounds.length > 1 && !currentRound.isFinalRound && (
               <button
                 type="button"
                 onClick={() => setPendingDeleteRoundId(currentRound.id)}
-                className="inline-flex items-center gap-1.5 text-sm font-semibold text-red-600 hover:text-red-700"
+                className="rounded-lg border border-line bg-white px-4 py-2 text-xs font-semibold text-[#C81E3A] hover:bg-rose-50 transition cursor-pointer"
                 title="Delete"
               >
-                <Trash size={12} />
                 Remove
               </button>
             )}
-            {dirtyRoundIds.has(currentRound.id) && (
-              <span className="text-xs font-medium text-amber-700">Unsaved changes in this round</span>
-            )}
-            <Button
+            <button
               type="button"
-              variant="primary"
               onClick={handleSaveCurrentRound}
-              className="text-xs font-bold"
+              className="rounded-lg bg-[#007EA7] hover:bg-[#0B1B48] px-5 py-2 text-xs font-semibold text-white shadow-sm transition cursor-pointer"
             >
               Save {getRoundDisplayName(currentRound)}
-            </Button>
+            </button>
           </footer>
         </section>
       </div>

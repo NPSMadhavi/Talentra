@@ -61,84 +61,79 @@ export function WordRichTextEditor({ docKey, title, value, onChange }: WordRichT
   };
 
   return (
-    <div className="rounded-xl border border-line bg-white overflow-hidden focus-within:border-brand focus-within:ring-1 focus-within:ring-brand">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-canvas px-2.5 py-1.5">
-        <div className="flex flex-wrap items-center gap-1">
-          <button
-            type="button"
-            onClick={() => exec("bold")}
-            className="rounded px-2 py-1 text-xs font-bold text-ink hover:bg-white border border-transparent hover:border-line cursor-pointer"
-            title="Bold"
-          >
-            B
-          </button>
-          <button
-            type="button"
-            onClick={() => exec("italic")}
-            className="rounded px-2 py-1 text-xs italic font-semibold text-ink hover:bg-white border border-transparent hover:border-line cursor-pointer"
-            title="Italic"
-          >
-            I
-          </button>
-          <button
-            type="button"
-            onClick={() => exec("underline")}
-            className="rounded px-2 py-1 text-xs underline font-semibold text-ink hover:bg-white border border-transparent hover:border-line cursor-pointer"
-            title="Underline"
-          >
-            U
-          </button>
-          <span className="mx-1 h-4 w-px bg-line" />
-          <button
-            type="button"
-            onClick={() => exec("formatBlock", "H2")}
-            className="rounded px-2 py-1 text-xs font-bold text-ink hover:bg-white border border-transparent hover:border-line cursor-pointer"
-            title="Heading 2"
-          >
-            H2
-          </button>
-          <button
-            type="button"
-            onClick={() => exec("formatBlock", "H3")}
-            className="rounded px-2 py-1 text-xs font-bold text-ink hover:bg-white border border-transparent hover:border-line cursor-pointer"
-            title="Heading 3"
-          >
-            H3
-          </button>
-          <button
-            type="button"
-            onClick={() => exec("formatBlock", "P")}
-            className="rounded px-2 py-1 text-xs font-medium text-ink hover:bg-white border border-transparent hover:border-line cursor-pointer"
-            title="Paragraph"
-          >
-            P
-          </button>
-          <span className="mx-1 h-4 w-px bg-line" />
-          <button
-            type="button"
-            onClick={() => exec("insertUnorderedList")}
-            className="rounded px-2 py-1 text-xs font-medium text-ink hover:bg-white border border-transparent hover:border-line cursor-pointer"
-            title="Bullet List"
-          >
-            • List
-          </button>
-          <button
-            type="button"
-            onClick={() => exec("insertOrderedList")}
-            className="rounded px-2 py-1 text-xs font-medium text-ink hover:bg-white border border-transparent hover:border-line cursor-pointer"
-            title="Numbered List"
-          >
-            1. List
-          </button>
-        </div>
-
+    <div className="rounded-xl border border-line bg-white overflow-hidden focus-within:border-brand focus-within:ring-1 focus-within:ring-brand p-3">
+      <div className="flex flex-wrap items-center gap-1.5 pb-3">
+        <button
+          type="button"
+          onClick={() => exec("bold")}
+          className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-bold text-[#0B1B48] hover:bg-slate-50 cursor-pointer"
+          title="Bold"
+        >
+          B
+        </button>
+        <button
+          type="button"
+          onClick={() => exec("italic")}
+          className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs italic font-semibold text-[#0B1B48] hover:bg-slate-50 cursor-pointer"
+          title="Italic"
+        >
+          I
+        </button>
+        <button
+          type="button"
+          onClick={() => exec("underline")}
+          className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs underline font-semibold text-[#0B1B48] hover:bg-slate-50 cursor-pointer"
+          title="Underline"
+        >
+          U
+        </button>
+        <button
+          type="button"
+          onClick={() => exec("formatBlock", "H2")}
+          className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-[#0B1B48] hover:bg-slate-50 cursor-pointer"
+          title="Heading 2"
+        >
+          H2
+        </button>
+        <button
+          type="button"
+          onClick={() => exec("formatBlock", "H3")}
+          className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-[#0B1B48] hover:bg-slate-50 cursor-pointer"
+          title="Heading 3"
+        >
+          H3
+        </button>
+        <button
+          type="button"
+          onClick={() => exec("formatBlock", "P")}
+          className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-[#0B1B48] hover:bg-slate-50 cursor-pointer"
+          title="Paragraph"
+        >
+          P
+        </button>
+        <button
+          type="button"
+          onClick={() => exec("insertUnorderedList")}
+          className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-[#0B1B48] hover:bg-slate-50 cursor-pointer"
+          title="Bullet List"
+        >
+          • List
+        </button>
+        <button
+          type="button"
+          onClick={() => exec("insertOrderedList")}
+          className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-[#0B1B48] hover:bg-slate-50 cursor-pointer"
+          title="Numbered List"
+        >
+          1. List
+        </button>
         <button
           type="button"
           onClick={() => openHtmlInWord(title || "Job Description", editorRef.current?.innerHTML || value)}
-          className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1 text-[11px] font-bold text-blue-700 hover:bg-blue-100 transition-colors cursor-pointer"
+          className="rounded-lg border border-slate-200 bg-white px-3 py-1 text-xs font-semibold text-[#0B1B48] hover:bg-slate-50 cursor-pointer"
           title="Open in Word"
         >
-          <span>📄 Open in Word (.doc)</span>
+          Open in Word (.doc)
         </button>
       </div>
 
