@@ -56,13 +56,11 @@ export function Round2ResultPanel({ result, base }: { result: Round2ResultDto | 
         )}
 
         <div className="flex flex-wrap justify-center gap-3">
-          {passed && (
-            <Link to={`${base}/interviews`} className="rounded-xl bg-[#007EA7] px-5 py-2.5 text-xs font-bold text-white no-underline hover:opacity-95">
-              Book your final round slot
-            </Link>
-          )}
-          <Link to={base} className="rounded-xl border border-line px-5 py-2.5 text-xs font-bold text-ink no-underline hover:bg-canvas">
-            Back to my application
+          <Link
+            to={base}
+            className="rounded-xl bg-[#007EA7] px-5 py-2.5 text-xs font-bold text-white no-underline hover:opacity-95"
+          >
+            {passed ? "Book your final round slot" : "Back to my application"}
           </Link>
         </div>
       </div>

@@ -1179,7 +1179,7 @@ export const decideRound2 = ah(async (req, res) => {
           template: "round2_passed",
           tenant,
           vars: { ...resultVars, prevRoundName: taskRound.name, roundName: next.name, bookBy: formatInTimeZone(bookBy, tenant.timezone) },
-          path: `/${tenant.slug}/applications/${app.id}/interviews`,
+          path: `/${tenant.slug}/applications/${app.id}`,
           buttonLabel: `Book your ${next.name} slot`,
           roundSequence: next.position,
           dedupKey: `r2-pass-${app.id}`,

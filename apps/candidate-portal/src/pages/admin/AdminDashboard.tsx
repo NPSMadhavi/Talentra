@@ -2458,8 +2458,8 @@ export function AdminDashboard() {
     // Automatically dispatch email notification for milestone stages
     if (["SHORTLISTED", "ASSESSMENT", "INTERVIEW", "OFFER", "HIRED"].includes(targetStage)) {
       let portalPath = "";
-      if (targetStage === "ASSESSMENT") portalPath = `/${tenantSlug}/applications/${app.id}/assessments`;
-      if (targetStage === "INTERVIEW") portalPath = `/${tenantSlug}/applications/${app.id}/interviews`;
+      if (targetStage === "ASSESSMENT") portalPath = `/${tenantSlug}/applications/${app.id}`;
+      if (targetStage === "INTERVIEW") portalPath = `/${tenantSlug}/applications/${app.id}`;
       if (targetStage === "OFFER") portalPath = `/${tenantSlug}/applications/${app.id}/offer`;
       if (targetStage === "HIRED") portalPath = `/${tenantSlug}/applications/${app.id}/onboarding`;
 
