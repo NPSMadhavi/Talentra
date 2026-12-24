@@ -3188,7 +3188,7 @@ export function AdminDashboard() {
         >
           <div className="space-y-5">
             {/* Brand Mark in Sidebar */}
-            <div className="flex items-center pl-1.5 pb-4 border-b border-slate-100">
+            <div className="flex items-center pl-1.5 pb-1">
               {sidebarOpen ? (
                 <div className="flex items-center gap-3 min-w-0">
                   <svg className="h-9 w-9 shrink-0" viewBox="0 0 64 64" fill="none" aria-hidden="true">
@@ -3214,6 +3214,8 @@ export function AdminDashboard() {
               )}
             </div>
 
+            <div className="h-px bg-slate-200 -mx-4 !mt-2.5 shrink-0" />
+
             {/* Primary Nav */}
             <nav className="space-y-0.5">
               {[
@@ -3222,8 +3224,8 @@ export function AdminDashboard() {
                 { id: "jobs", label: "Jobs", icon: <Briefcase size={17} />, badge: jobs.length },
                 { id: "assessments", label: "Assessments", icon: <Shield size={17} />, badge: 0 },
                 { id: "brutallyScore", label: "Talentra Score", icon: <Sparkle size={17} />, badge: 0 },
-                { id: "interviews", label: "Interviews", icon: <Video size={17} />, badge: interviews.length },
                 { id: "interviewSlots", label: "Interview Slots", icon: <Calendar size={17} />, badge: 0 },
+                { id: "interviews", label: "Interviews", icon: <Video size={17} />, badge: interviews.length },
                 { id: "offers", label: "Offers & Onboarding", icon: <File size={17} />, badge: 0 },
                 { id: "documents", label: "Document Checklist", icon: <Shield size={17} />, badge: 0 },
                 { id: "onboarding", label: "Onboarding Tracker", icon: <Check size={17} />, badge: 0 },
@@ -3239,7 +3241,7 @@ export function AdminDashboard() {
                     title={!sidebarOpen ? (tab.badge > 0 ? `${tab.label} (${tab.badge})` : tab.label) : undefined}
                     aria-label={tab.label}
                     onClick={() => switchTab(tab.id as any)}
-                    className={`relative w-full flex items-center justify-between rounded-xl px-2 py-1.5 text-[13px] transition cursor-pointer ${
+                    className={`relative w-full flex items-center justify-between rounded-xl px-2 py-1.5 text-[14px] transition cursor-pointer ${
                       isActive
                         ? "bg-[linear-gradient(90deg,#E2F4FC_0%,#F4FAFE_100%)] text-[#0B1B48] font-semibold"
                         : "text-slate-600 font-medium hover:bg-slate-50 hover:text-[#0B1B48]"
@@ -3283,12 +3285,12 @@ export function AdminDashboard() {
           {/* Sidebar Footer */}
           <div className="pt-4">
             {sidebarOpen ? (
-              <div className="rounded-2xl border border-slate-200/80 bg-[#F8FAFC] p-3.5 space-y-3">
-                <div className="flex items-center gap-3">
-                  <div className="shrink-0">
-                    <Avatar name={loggedInAdmin.name} size={38} />
+              <div className="rounded-2xl border border-slate-200/80 bg-[#F8FAFC] p-2.5 flex items-center justify-between gap-2.5">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="h-9 w-9 shrink-0 rounded-xl bg-[#0B1B48] text-white font-bold text-sm grid place-items-center">
+                    {loggedInAdmin.name.charAt(0).toUpperCase()}
                   </div>
-                  <div className="min-w-0 flex-1 leading-tight">
+                  <div className="min-w-0 leading-tight">
                     <div className="truncate text-[13.5px] font-semibold text-[#0B1B48]" title={loggedInAdmin.email}>
                       {loggedInAdmin.name}
                     </div>
@@ -3300,7 +3302,7 @@ export function AdminDashboard() {
                 <button
                   type="button"
                   onClick={handleSignOut}
-                  className="w-full inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white py-2.5 text-[14px] font-semibold text-[#007EA7] hover:border-[#007EA7] transition cursor-pointer"
+                  className="shrink-0 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-[12.5px] font-semibold text-[#007EA7] hover:border-[#007EA7] transition cursor-pointer whitespace-nowrap"
                 >
                   Sign out
                 </button>
@@ -3791,9 +3793,12 @@ export function AdminDashboard() {
                       <div className="space-y-6">
                         {/* Header Banner */}
                         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-                          <h1 className="text-2xl font-bold tracking-tight text-ink md:text-[28px]">
-                            Hiring overview
-                          </h1>
+                          <div>
+                            <h1 className="text-2xl font-bold tracking-tight text-ink md:text-[26px]">
+                              Hiring overview
+                            </h1>
+                            <p className="text-sm text-ink-muted mt-0.5">What needs your attention today</p>
+                          </div>
 
                           <Button icon={<Plus size={16} />} onClick={() => setNewJobOpen(true)} className="shadow-sm">
                             Create role
@@ -3805,19 +3810,12 @@ export function AdminDashboard() {
                           <button
                             type="button"
                             onClick={() => setActiveTab("candidates")}
-                            className="card card-hover group flex flex-col gap-2 p-5 text-left cursor-pointer"
+                            className="card card-hover flex flex-col gap-2 p-5 text-left cursor-pointer"
                           >
-                            <div className="flex items-start justify-between">
-                              <span className="label-caps">Total Applications</span>
-                              <span className="rounded-lg p-1.5 text-ink-muted transition-colors group-hover:bg-[#E2F5EF] group-hover:text-brand">
-                                <Users size={18} />
-                              </span>
-                            </div>
-                            <div className="flex items-end justify-between gap-2">
-                              <span className="font-display text-[30px] font-extrabold leading-none tracking-tight text-ink">
-                                <CountUp value={applications.length} />
-                              </span>
-                            </div>
+                            <span className="text-xs font-medium text-ink-muted">Total applications</span>
+                            <span className="font-display text-[28px] font-bold leading-none tracking-tight text-ink">
+                              <CountUp value={applications.length} />
+                            </span>
                           </button>
 
                           <button
@@ -3826,184 +3824,126 @@ export function AdminDashboard() {
                               setStageFilter("IN_REVIEW");
                               setActiveTab("candidates");
                             }}
-                            className="card card-hover group flex flex-col gap-2 p-5 text-left cursor-pointer"
+                            className="card card-hover flex flex-col gap-2 p-5 text-left cursor-pointer"
                           >
-                            <div className="flex items-start justify-between">
-                              <span className="label-caps">In Active Review</span>
-                              <span className="rounded-lg p-1.5 text-ink-muted transition-colors group-hover:bg-[#E2F5EF] group-hover:text-brand">
-                                <Alert size={18} />
-                              </span>
-                            </div>
-                            <div className="flex items-end justify-between gap-2">
-                              <span className="font-display text-[30px] font-extrabold leading-none tracking-tight text-ink">
-                                <CountUp value={applications.filter((a) => a.stage === "IN_REVIEW" || a.stage === "SUBMITTED").length} />
-                              </span>
-                            </div>
+                            <span className="text-xs font-medium text-ink-muted">In active review</span>
+                            <span className="font-display text-[28px] font-bold leading-none tracking-tight text-ink">
+                              <CountUp value={applications.filter((a) => a.stage === "IN_REVIEW" || a.stage === "SUBMITTED").length} />
+                            </span>
                           </button>
 
                           <button
                             type="button"
                             onClick={() => setActiveTab("jobs")}
-                            className="card card-hover group flex flex-col gap-2 p-5 text-left cursor-pointer"
+                            className="card card-hover flex flex-col gap-2 p-5 text-left cursor-pointer"
                           >
-                            <div className="flex items-start justify-between">
-                              <span className="label-caps">Active Job Listings</span>
-                              <span className="rounded-lg p-1.5 text-ink-muted transition-colors group-hover:bg-[#E2F5EF] group-hover:text-brand">
-                                <Briefcase size={18} />
-                              </span>
-                            </div>
-                            <div className="flex items-end justify-between gap-2">
-                              <span className="font-display text-[30px] font-extrabold leading-none tracking-tight text-ink">
-                                <CountUp value={jobs.filter((j) => j.status === "OPEN").length} />
-                              </span>
-                            </div>
+                            <span className="text-xs font-medium text-ink-muted">Active job listings</span>
+                            <span className="font-display text-[28px] font-bold leading-none tracking-tight text-ink">
+                              <CountUp value={jobs.filter((j) => j.status === "OPEN").length} />
+                            </span>
                           </button>
 
                           <button
                             type="button"
                             onClick={() => setActiveTab("interviews")}
-                            className="card card-hover group flex flex-col gap-2 p-5 text-left cursor-pointer"
+                            className="card card-hover flex flex-col gap-2 p-5 text-left cursor-pointer"
                           >
-                            <div className="flex items-start justify-between">
-                              <span className="label-caps">Scheduled Interviews</span>
-                              <span className="rounded-lg p-1.5 text-ink-muted transition-colors group-hover:bg-[#E2F5EF] group-hover:text-brand">
-                                <Video size={18} />
-                              </span>
-                            </div>
-                            <div className="flex items-end justify-between gap-2">
-                              <span className="font-display text-[30px] font-extrabold leading-none tracking-tight text-ink">
-                                <CountUp value={interviews.length} />
-                              </span>
-                            </div>
+                            <span className="text-xs font-medium text-ink-muted">Scheduled interviews</span>
+                            <span className="font-display text-[28px] font-bold leading-none tracking-tight text-ink">
+                              <CountUp value={interviews.length} />
+                            </span>
                           </button>
                         </div>
 
-                        {/* Full-Width Recent Candidates Table */}
-                        <div className="space-y-3">
-                          <h3 className="text-[17px] font-bold text-ink">Recent candidates</h3>
+                        {/* Recent Candidates & Upcoming Interviews */}
+                        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_340px] items-start">
                           <Card className="p-0 overflow-hidden">
-                            <div className="overflow-x-auto">
-                              <table className="w-full text-left text-xs">
-                                <thead>
-                                  <tr className="border-b border-line bg-canvas/50 text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
-                                    <th className="py-3.5 pl-6 pr-4">Candidate</th>
-                                    <th className="py-3.5 px-4">Role</th>
-                                    <th className="py-3.5 px-4">AI Score</th>
-                                    <th className="py-3.5 px-4">Stage</th>
-                                    <th className="py-3.5 pl-4 pr-6">Applied</th>
-                                  </tr>
-                                </thead>
-                                <tbody className="divide-y divide-line-soft stagger">
-                                  {applications.length === 0 ? (
-                                    <tr>
-                                      <td colSpan={5} className="py-8 text-center text-xs text-ink-muted">
-                                        No candidates yet. Applicants will appear here once they apply.
-                                      </td>
-                                    </tr>
-                                  ) : (
-                                    applications.slice(0, 5).map((app) => (
-                                      <tr
-                                        key={app.id}
-                                        onClick={() => {
-                                          setActiveReviewApp(app);
-                                          setActiveTab("candidates");
-                                        }}
-                                        className="hover:bg-canvas/50 transition-colors cursor-pointer group"
-                                      >
-                                        <td className="py-3.5 pl-6 pr-4">
-                                          <div className="flex items-center gap-3">
-                                            <Avatar name={app.candidateName || app.email} size={34} />
-                                            <div className="min-w-0">
-                                              <span className="font-bold text-ink block truncate group-hover:text-brand transition-colors">
-                                                {app.candidateName || app.email.split("@")[0]}
-                                              </span>
-                                              <span className="text-[11px] text-ink-muted truncate block">
-                                                {app.email}
-                                              </span>
-                                            </div>
-                                          </div>
-                                        </td>
-                                        <td className="py-3.5 px-4 font-medium text-ink">
-                                          {app.jobTitle}
-                                        </td>
-                                        <td className="py-3.5 px-4">
-                                          <ScoreBadge score={app.score} threshold={threshold} />
-                                        </td>
-                                        <td className="py-3.5 px-4">
-                                          {isProfileOnlyApp(app) ? <RegisteredOnlyBadge /> : <CandidateStageCell
-                                            stage={app.stage}
-                                            overview={computeCandidateRoundStatuses(app as unknown as RoundSourceApp)}
-                                            rejectionReason={app.rejectionReason}
-                                            holdReason={app.holdReason}
-                                          />}
-                                        </td>
-                                        <td className="py-3.5 pl-4 pr-6 text-ink-muted whitespace-nowrap">
-                                          {formatAppliedTime(app.submittedAt)}
-                                        </td>
-                                      </tr>
-                                    ))
-                                  )}
-                                </tbody>
-                              </table>
-                            </div>
-
-                            <div className="flex justify-end border-t border-line px-6 py-3">
+                            <div className="flex items-center justify-between border-b border-line px-6 py-4">
+                              <h3 className="text-[15px] font-bold text-ink">Recent candidates</h3>
                               <button
                                 type="button"
                                 onClick={() => setActiveTab("candidates")}
-                                className="text-xs font-semibold text-brand hover:underline cursor-pointer"
+                                className="text-xs font-semibold text-[#007EA7] hover:underline cursor-pointer"
                               >
                                 See all candidates →
                               </button>
                             </div>
+
+                            <div className="divide-y divide-line-soft">
+                              {applications.length === 0 ? (
+                                <div className="px-6 py-8 text-center text-xs text-ink-muted">
+                                  No candidates yet. Applicants will appear here once they apply.
+                                </div>
+                              ) : (
+                                applications.slice(0, 5).map((app) => (
+                                  <div
+                                    key={app.id}
+                                    className="flex items-center justify-between gap-4 px-6 py-3.5 hover:bg-canvas/40 transition-colors"
+                                  >
+                                    <div className="min-w-0 flex-1">
+                                      <div className="text-sm font-semibold text-ink truncate">
+                                        {app.candidateName || app.email.split("@")[0]}
+                                      </div>
+                                      <div className="text-xs text-ink-muted truncate mt-0.5">
+                                        {app.jobTitle} · AI score {app.score ?? 0}/100
+                                      </div>
+                                    </div>
+                                    <div className="hidden sm:block text-xs font-medium text-ink-muted whitespace-nowrap">
+                                      {app.stage?.replace(/_/g, " ") || "Applied"}
+                                    </div>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setActiveReviewApp(app);
+                                        setActiveTab("candidates");
+                                      }}
+                                      className="rounded-lg border border-line bg-white px-3 py-1.5 text-xs font-semibold text-ink hover:bg-canvas transition cursor-pointer shrink-0"
+                                    >
+                                      View profile
+                                    </button>
+                                  </div>
+                                ))
+                              )}
+                            </div>
+                          </Card>
+
+                          <Card className="p-0 overflow-hidden">
+                            <div className="border-b border-line px-5 py-4">
+                              <h3 className="text-[15px] font-bold text-ink">Upcoming interviews</h3>
+                            </div>
+
+                            <div className="divide-y divide-line-soft">
+                              {interviews.length === 0 ? (
+                                <div className="px-5 py-8 text-center text-xs text-ink-muted">
+                                  No upcoming interviews scheduled yet.
+                                </div>
+                              ) : (
+                                interviews.slice(0, 6).map((int) => (
+                                  <div
+                                    key={int.id}
+                                    className="flex items-center justify-between gap-3 px-5 py-3.5 hover:bg-canvas/40 transition-colors"
+                                  >
+                                    <div className="min-w-0">
+                                      <div className="text-sm font-semibold text-ink truncate">
+                                        {int.candidateName}
+                                      </div>
+                                      <div className="text-xs text-ink-muted truncate mt-0.5">
+                                        {int.roundName || "Interview"} · {int.scheduledAt || "Time not set"}
+                                      </div>
+                                    </div>
+                                    <button
+                                      type="button"
+                                      onClick={() => setActiveTab("interviews")}
+                                      className="rounded-lg border border-line bg-white px-3 py-1.5 text-xs font-semibold text-ink hover:bg-canvas transition cursor-pointer shrink-0"
+                                    >
+                                      Open
+                                    </button>
+                                  </div>
+                                ))
+                              )}
+                            </div>
                           </Card>
                         </div>
-
-                        {/* Upcoming Interviews Card */}
-                        <Card className="space-y-4">
-                          <div className="flex items-center justify-between">
-                            <h3 className="text-[17px] font-bold text-ink">Upcoming interviews</h3>
-                            <span className="rounded-full bg-indigo-50 border border-indigo-200 px-2.5 py-1 text-[11px] font-semibold text-indigo-700 tabular-nums">
-                              {interviews.length} Scheduled
-                            </span>
-                          </div>
-
-                          {interviews.length === 0 ? (
-                            <div className="rounded-xl border border-dashed border-line bg-canvas/40 p-5 text-center text-xs text-ink-muted">
-                              No upcoming interviews scheduled yet.
-                            </div>
-                          ) : (
-                            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                              {interviews.slice(0, 6).map((int) => (
-                                <div
-                                  key={int.id}
-                                  onClick={() => setActiveTab("interviews")}
-                                  className="flex items-center justify-between gap-3 rounded-xl border border-line bg-white p-3.5 hover:border-brand/50 hover:shadow-xs transition-all cursor-pointer"
-                                >
-                                  <div className="flex items-center gap-3 min-w-0">
-                                    <div className="flex h-11 w-11 shrink-0 flex-col items-center justify-center rounded-xl bg-canvas border border-line text-center">
-                                      <span className="text-[9px] font-bold uppercase text-ink-muted leading-none">
-                                        INT
-                                      </span>
-                                      <span className="text-sm font-extrabold text-ink leading-tight mt-0.5">
-                                        R{int.roundName?.match(/Round\s*(\d+)/i)?.[1] || "1"}
-                                      </span>
-                                    </div>
-                                    <div className="min-w-0">
-                                      <span className="font-bold text-xs text-ink block truncate">
-                                        {int.candidateName}
-                                      </span>
-                                      <span className="text-[11px] text-ink-muted block truncate">
-                                        {int.roundName} • {int.scheduledAt}
-                                      </span>
-                                    </div>
-                                  </div>
-                                  <Calendar size={15} className="text-ink-muted shrink-0" />
-                                </div>
-                              ))}
-                            </div>
-                          )}
-                        </Card>
                       </div>
                     )}
 

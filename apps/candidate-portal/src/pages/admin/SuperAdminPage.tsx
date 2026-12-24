@@ -1509,190 +1509,178 @@ export function SuperAdminPage() {
       {/* Create Company + First Admin Modal */}
       {showCreateCompanyModal && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="w-full max-w-xl bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden max-h-[92vh] flex flex-col">
-            <div className="px-6 py-4 bg-[#0B1B48] text-white flex items-center justify-between shrink-0">
-              <div>
-                <h3 className="text-base font-bold">Create Company &amp; First Admin</h3>
-                <p className="text-xs text-slate-300">
-                  Provisions an isolated PostgreSQL DB, pushes schema, and creates the initial COMPANY_OWNER.
-                </p>
+          <div className="w-full max-w-[780px] bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden max-h-[92vh] grid grid-cols-1 md:grid-cols-[240px_1fr]">
+            <div className="bg-[#F0F9FB] border-b md:border-b-0 md:border-r border-slate-100 p-7 flex flex-col">
+              <div className="w-12 h-12 rounded-full bg-white border border-sky-100 shadow-xs flex items-center justify-center mb-5">
+                <Building2 className="w-5 h-5 text-[#007EA7]" />
               </div>
+              <h3 className="text-xl font-bold text-[#0B1B48] leading-snug">Create company</h3>
+              <p className="mt-2 text-xs leading-relaxed text-slate-500">
+                Set up the company, its limits and its owner.
+              </p>
+            </div>
+
+            <div className="relative p-7 overflow-y-auto">
               <button
                 type="button"
                 onClick={() => setShowCreateCompanyModal(false)}
-                className="text-slate-300 hover:text-white"
+                aria-label="Close"
+                className="absolute top-4 right-4 w-8 h-8 rounded-full border border-slate-200 flex items-center justify-center text-slate-500 hover:text-slate-700 hover:bg-slate-50 transition"
               >
-                <X className="w-5 h-5" />
+                <X className="w-4 h-4" />
               </button>
-            </div>
 
-            <form onSubmit={handleCreateCompany} className="p-6 space-y-5 overflow-y-auto">
-              <div className="space-y-3">
-                <div className="text-xs font-bold uppercase tracking-wider text-[#007EA7]">
-                  1. Company &amp; Database Setup
+              <form onSubmit={handleCreateCompany} className="mt-2 space-y-4">
+                <div>
+                  <label className="block text-xs font-semibold text-[#0B1B48] mb-1.5">Company name</label>
+                  <input
+                    type="text"
+                    required
+                    value={formName}
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      setFormName(next);
+                      if (!slugEdited) setFormSlug(slugify(next));
+                    }}
+                    className="w-full px-3.5 py-2.5 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-[#0099C8] focus:border-[#0099C8]"
+                  />
                 </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-[#0B1B48] mb-1.5">
+                    URL slug (lowercase letters, numbers and hyphens)
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={formSlug}
+                    onChange={(e) => {
+                      setSlugEdited(true);
+                      setFormSlug(slugify(e.target.value));
+                    }}
+                    className="w-full px-3.5 py-2.5 rounded-lg border border-slate-200 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-[#0099C8] focus:border-[#0099C8]"
+                  />
+                </div>
+
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-xs font-semibold text-slate-600 mb-1">Company Name</label>
-                    <input
-                      type="text"
-                      required
-                      value={formName}
-                      onChange={(e) => {
-                        const next = e.target.value;
-                        setFormName(next);
-                        if (!slugEdited) setFormSlug(slugify(next));
-                      }}
-                      placeholder="Acme Corp"
-                      className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-[#007EA7]"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-600 mb-1">URL Slug</label>
-                    <input
-                      type="text"
-                      required
-                      value={formSlug}
-                      onChange={(e) => {
-                        setSlugEdited(true);
-                        setFormSlug(slugify(e.target.value));
-                      }}
-                      placeholder="acme-corp"
-                      className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-[#007EA7]"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-600 mb-1">Plan</label>
+                    <label className="block text-xs font-semibold text-[#0B1B48] mb-1.5">Plan</label>
                     <select
                       value={formPlan}
                       onChange={(e) => setFormPlan(e.target.value)}
-                      className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm bg-white"
+                      className="w-full px-3.5 py-2.5 rounded-lg border border-slate-200 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[#0099C8] focus:border-[#0099C8]"
                     >
-                      <option value="ENTERPRISE">ENTERPRISE</option>
-                      <option value="GROWTH">GROWTH</option>
-                      <option value="TRIAL">TRIAL</option>
+                      <option value="ENTERPRISE">Enterprise</option>
+                      <option value="GROWTH">Growth</option>
+                      <option value="TRIAL">Trial</option>
                     </select>
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-slate-600 mb-1">Status</label>
+                    <label className="block text-xs font-semibold text-[#0B1B48] mb-1.5">Status</label>
                     <select
                       value={formStatus}
                       onChange={(e) => setFormStatus(e.target.value as "ACTIVE" | "TRIAL")}
-                      className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm bg-white"
+                      className="w-full px-3.5 py-2.5 rounded-lg border border-slate-200 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[#0099C8] focus:border-[#0099C8]"
                     >
-                      <option value="ACTIVE">ACTIVE</option>
-                      <option value="TRIAL">TRIAL</option>
+                      <option value="ACTIVE">Active</option>
+                      <option value="TRIAL">Trial</option>
                     </select>
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-slate-600 mb-1">Max Admins</label>
+                    <label className="block text-xs font-semibold text-[#0B1B48] mb-1.5">Maximum admins</label>
                     <input
                       type="number"
                       min={1}
                       value={formMaxAdmins}
                       onChange={(e) => setFormMaxAdmins(Number(e.target.value))}
-                      className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm"
+                      className="w-full px-3.5 py-2.5 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-[#0099C8] focus:border-[#0099C8]"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-slate-600 mb-1">Max Jobs</label>
+                    <label className="block text-xs font-semibold text-[#0B1B48] mb-1.5">Maximum jobs</label>
                     <input
                       type="number"
                       min={1}
                       value={formMaxJobs}
                       onChange={(e) => setFormMaxJobs(Number(e.target.value))}
-                      className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm"
+                      className="w-full px-3.5 py-2.5 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-[#0099C8] focus:border-[#0099C8]"
                     />
                   </div>
                 </div>
-              </div>
 
-              <div className="pt-3 border-t border-slate-100 space-y-3">
-                <div>
-                  <div className="text-xs font-bold uppercase tracking-wider text-[#007EA7]">
-                    2. First Company Admin (COMPANY_OWNER)
+                <div className="pt-1 space-y-3">
+                  <div className="text-sm font-bold text-[#0B1B48]">Company owner</div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-xs font-semibold text-[#0B1B48] mb-1.5">Full name</label>
+                      <input
+                        type="text"
+                        required
+                        value={formAdminName}
+                        onChange={(e) => setFormAdminName(e.target.value)}
+                        className="w-full px-3.5 py-2.5 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-[#0099C8] focus:border-[#0099C8]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-[#0B1B48] mb-1.5">Email</label>
+                      <input
+                        type="email"
+                        required
+                        value={formAdminEmail}
+                        onChange={(e) => setFormAdminEmail(e.target.value)}
+                        className="w-full px-3.5 py-2.5 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-[#0099C8] focus:border-[#0099C8]"
+                      />
+                    </div>
                   </div>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    Seeded inside the new company&apos;s <code className="font-mono">admins</code> table for immediate login at{" "}
-                    <code className="font-mono">/admin</code>.
-                  </p>
-                </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-xs font-semibold text-slate-600 mb-1">Admin Full Name</label>
-                    <input
-                      type="text"
-                      required
-                      value={formAdminName}
-                      onChange={(e) => setFormAdminName(e.target.value)}
-                      placeholder="Jane Doe"
-                      className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-[#007EA7]"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-600 mb-1">Admin Email</label>
-                    <input
-                      type="email"
-                      required
-                      value={formAdminEmail}
-                      onChange={(e) => setFormAdminEmail(e.target.value)}
-                      placeholder="admin@acme.com"
-                      className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-[#007EA7]"
-                    />
+                    <label className="block text-xs font-semibold text-[#0B1B48] mb-1.5">
+                      Password (at least 8 characters)
+                    </label>
+                    <div className="relative">
+                      <input
+                        type={showFormTempPassword ? "text" : "password"}
+                        required
+                        minLength={8}
+                        value={formTempPassword}
+                        onChange={(e) => setFormTempPassword(e.target.value)}
+                        className="w-full px-3.5 py-2.5 pr-14 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-[#0099C8] focus:border-[#0099C8]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowFormTempPassword((v) => !v)}
+                        className="absolute inset-y-0 right-3.5 text-xs font-semibold text-[#007EA7] hover:text-[#0B1B48]"
+                      >
+                        {showFormTempPassword ? "Hide" : "Show"}
+                      </button>
+                    </div>
                   </div>
                 </div>
 
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">
-                    Initial Admin Password (min 8 characters)
-                  </label>
-                  <div className="relative">
-                    <input
-                      type={showFormTempPassword ? "text" : "password"}
-                      required
-                      minLength={8}
-                      value={formTempPassword}
-                      onChange={(e) => setFormTempPassword(e.target.value)}
-                      className="w-full px-3 py-2 pr-14 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-[#007EA7]"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowFormTempPassword((v) => !v)}
-                      className="absolute inset-y-0 right-3 text-xs font-semibold text-slate-500 hover:text-[#007EA7]"
-                    >
-                      {showFormTempPassword ? "Hide" : "Show"}
-                    </button>
+                {createCompanyError && (
+                  <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">
+                    {createCompanyError}
                   </div>
-                </div>
-              </div>
+                )}
 
-              {createCompanyError && (
-                <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">
-                  {createCompanyError}
+                <div className="pt-3 flex items-center justify-end gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setShowCreateCompanyModal(false)}
+                    className="px-4 py-2 rounded-lg border border-slate-200 text-sm font-semibold text-[#0B1B48] hover:bg-slate-50 transition"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={creatingCompany}
+                    className="px-5 py-2 rounded-lg bg-[#007EA7] hover:bg-[#0B1B48] text-white text-sm font-semibold disabled:opacity-60 transition"
+                  >
+                    {creatingCompany ? "Creating..." : "Create company"}
+                  </button>
                 </div>
-              )}
-
-              <div className="pt-2 flex items-center justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setShowCreateCompanyModal(false)}
-                  className="px-4 py-2 rounded-lg border border-slate-200 text-sm font-medium text-slate-600 hover:bg-slate-50"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={creatingCompany}
-                  className="px-4 py-2 rounded-lg bg-[#007EA7] hover:bg-[#0B1B48] text-white text-sm font-semibold disabled:opacity-60 transition"
-                >
-                  {creatingCompany ? "Provisioning DB & Admin..." : "Create Company & Admin"}
-                </button>
-              </div>
-            </form>
+              </form>
+            </div>
           </div>
         </div>
       )}
@@ -1700,89 +1688,93 @@ export function SuperAdminPage() {
       {/* Add Super Admin Modal */}
       {showAddSuperAdminModal && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="w-full max-w-md bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden">
-            <div className="px-6 py-4 bg-[#0B1B48] text-white flex items-center justify-between">
-              <div>
-                <h3 className="text-base font-bold">Add New Super Admin</h3>
-                <p className="text-xs text-slate-300">Creates an active control plane administrator.</p>
+          <div className="w-full max-w-[700px] bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden grid grid-cols-1 md:grid-cols-[230px_1fr]">
+            <div className="bg-[#F0F9FB] border-b md:border-b-0 md:border-r border-slate-100 p-7 flex flex-col">
+              <div className="w-12 h-12 rounded-full bg-white border border-sky-100 shadow-xs flex items-center justify-center mb-5">
+                <ShieldCheck className="w-5 h-5 text-[#007EA7]" />
               </div>
+              <h3 className="text-xl font-bold text-[#0B1B48] leading-snug whitespace-nowrap">Add administrator</h3>
+              <p className="mt-2 text-xs leading-relaxed text-slate-500">
+                Administrators have full control of the platform.
+              </p>
+            </div>
+
+            <div className="relative p-7">
               <button
                 type="button"
                 onClick={() => setShowAddSuperAdminModal(false)}
-                className="text-slate-300 hover:text-white"
+                aria-label="Close"
+                className="absolute top-4 right-4 w-8 h-8 rounded-full border border-slate-200 flex items-center justify-center text-slate-500 hover:text-slate-700 hover:bg-slate-50 transition"
               >
-                <X className="w-5 h-5" />
+                <X className="w-4 h-4" />
               </button>
-            </div>
 
-            <form onSubmit={handleCreateSuperAdmin} className="p-6 space-y-4">
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">Full Name</label>
-                <input
-                  type="text"
-                  required
-                  value={saName}
-                  onChange={(e) => setSaName(e.target.value)}
-                  placeholder="Alex Rivera"
-                  className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-[#007EA7]"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">Super Admin Email</label>
-                <input
-                  type="email"
-                  required
-                  value={saEmail}
-                  onChange={(e) => setSaEmail(e.target.value)}
-                  placeholder="alex@talentra.sg"
-                  className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-[#007EA7]"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">Password (min 8 characters)</label>
-                <div className="relative">
+              <form onSubmit={handleCreateSuperAdmin} className="mt-2 space-y-4">
+                <div>
+                  <label className="block text-xs font-semibold text-[#0B1B48] mb-1.5">Full name</label>
                   <input
-                    type={showSaPassword ? "text" : "password"}
+                    type="text"
                     required
-                    minLength={8}
-                    value={saPassword}
-                    onChange={(e) => setSaPassword(e.target.value)}
-                    placeholder="Enter strong password"
-                    className="w-full px-3 py-2 pr-14 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-[#007EA7]"
+                    value={saName}
+                    onChange={(e) => setSaName(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-[#0099C8] focus:border-[#0099C8]"
                   />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#0B1B48] mb-1.5">Email</label>
+                  <input
+                    type="email"
+                    required
+                    value={saEmail}
+                    onChange={(e) => setSaEmail(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-[#0099C8] focus:border-[#0099C8]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#0B1B48] mb-1.5">Password (at least 8 characters)</label>
+                  <div className="relative">
+                    <input
+                      type={showSaPassword ? "text" : "password"}
+                      required
+                      minLength={8}
+                      value={saPassword}
+                      onChange={(e) => setSaPassword(e.target.value)}
+                      className="w-full px-3.5 py-2.5 pr-14 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-[#0099C8] focus:border-[#0099C8]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowSaPassword((v) => !v)}
+                      className="absolute inset-y-0 right-3.5 text-xs font-semibold text-[#007EA7] hover:text-[#0B1B48]"
+                    >
+                      {showSaPassword ? "Hide" : "Show"}
+                    </button>
+                  </div>
+                </div>
+
+                {addSaError && (
+                  <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">
+                    {addSaError}
+                  </div>
+                )}
+
+                <div className="pt-3 flex items-center justify-end gap-2.5">
                   <button
                     type="button"
-                    onClick={() => setShowSaPassword((v) => !v)}
-                    className="absolute inset-y-0 right-3 text-xs font-semibold text-slate-500 hover:text-[#007EA7]"
+                    onClick={() => setShowAddSuperAdminModal(false)}
+                    className="px-4 py-2 rounded-lg border border-slate-200 text-sm font-semibold text-[#0B1B48] hover:bg-slate-50 transition"
                   >
-                    {showSaPassword ? "Hide" : "Show"}
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={creatingSuperAdmin}
+                    className="px-5 py-2 rounded-lg bg-[#007EA7] hover:bg-[#0B1B48] text-white text-sm font-semibold disabled:opacity-60 transition"
+                  >
+                    {creatingSuperAdmin ? "Adding..." : "Add administrator"}
                   </button>
                 </div>
-              </div>
-
-              {addSaError && (
-                <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">
-                  {addSaError}
-                </div>
-              )}
-
-              <div className="pt-2 flex items-center justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setShowAddSuperAdminModal(false)}
-                  className="px-4 py-2 rounded-lg border border-slate-200 text-sm font-medium text-slate-600 hover:bg-slate-50"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={creatingSuperAdmin}
-                  className="px-4 py-2 rounded-lg bg-[#007EA7] hover:bg-[#0B1B48] text-white text-sm font-semibold disabled:opacity-60 transition"
-                >
-                  {creatingSuperAdmin ? "Creating..." : "Create Super Admin"}
-                </button>
-              </div>
-            </form>
+              </form>
+            </div>
           </div>
         </div>
       )}

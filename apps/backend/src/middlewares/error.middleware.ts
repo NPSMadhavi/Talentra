@@ -16,7 +16,7 @@ export const errorHandler: ErrorRequestHandler = (err, req, res, _next) => {
     res.status(status).json({ error: { code: err.code === "LIMIT_FILE_SIZE" ? "file_too_large" : "upload_invalid" } });
     return;
   }
-  if (err instanceof Prisma.PrismaClientKnownRequestError) {
+  if (Prisma?.PrismaClientKnownRequestError && err instanceof Prisma.PrismaClientKnownRequestError) {
     if (err.code === "P2002") {
       res.status(409).json({ error: { code: "already_exists" } });
       return;
@@ -42,7 +42,7 @@ export const errorHandler: ErrorRequestHandler = (err, req, res, _next) => {
       return;
     }
   }
-  if (err instanceof Prisma.PrismaClientInitializationError) {
+  if (Prisma?.PrismaClientInitializationError && err instanceof Prisma.PrismaClientInitializationError) {
     logger.error({ errorCode: err.errorCode, path: req.path }, "database initialization error");
     res.status(503).json({
       error: {
