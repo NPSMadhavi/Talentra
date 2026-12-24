@@ -683,8 +683,14 @@ TERMS & CONDITIONS OF EMPLOYMENT
       continue;
     }
 
-    // Skip legacy ASCII pipe-separated CTC table lines if present in older saved offer text
-    if (trimmed.includes("|") && (trimmed.match(/\|/g)?.length ?? 0) >= 2 && /Basic|HRA|Gross|CTC|Component|PF|Net/i.test(trimmed)) {
+    // Replace tab- or pipe-separated CTC table lines in saved offer text with the styled PDF table once.
+    const isTableSepLine =
+      (trimmed.includes("|") && (trimmed.match(/\|/g)?.length ?? 0) >= 2) ||
+      (trimmed.includes("\t") && (trimmed.match(/\t/g)?.length ?? 0) >= 2);
+    if (
+      isTableSepLine &&
+      /Component|Basic|HRA|Special Allowance|Gross|Gratuity|Employer PF|Employee PF|Professional Tax|TDS|Total Deductions|Total Annual CTC|Net Take-Home/i.test(trimmed)
+    ) {
       if (!renderedTable) {
         renderCompensationTable();
         renderedTable = true;

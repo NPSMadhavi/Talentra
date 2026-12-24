@@ -2,6 +2,12 @@ import { prisma } from "@verity/db";
 import { ACCEPTED_RESUME_MIME, profileSchema } from "@verity/shared";
 import { candidateProfileData, candidateProfileDto } from "../services/candidateProfile.service.js";
 import { storeUpload } from "../services/file.service.js";
+import {
+  extractResumeDetailedFromBuffer,
+  parseStructuredResumeWithAi,
+  syncStructuredResumeToCandidate,
+} from "../services/resumeParser.service.js";
+import { logger } from "../utils/logger.js";
 import { z } from "zod";
 import { ah, HttpError, parse } from "../utils/errors.js";
 import { tenantOf, userOf } from "../utils/request.js";
@@ -66,16 +72,34 @@ export const saveProfile = ah(async (req, res) => {
   res.json({ profile: toDto(profile), email: user.email, displayName: fullName });
 });
 
-/** POST /profile/resume — upload (or replace) the resume kept on the profile. */
+/** POST /profile/resume — upload (or replace) the resume kept on the profile and auto-fill empty profile fields via AI. */
 export const uploadProfileResume = ah(async (req, res) => {
   const user = userOf(req);
   const tenant = tenantOf(req);
   const file = await storeUpload({ file: req.file, tenantId: tenant.id, ownerUserId: user.id, purpose: "RESUME", accept: ACCEPTED_RESUME_MIME });
-  await prisma.candidate.upsert({
+  const candidate = await prisma.candidate.upsert({
     where: { userId_tenantId: { userId: user.id, tenantId: tenant.id } },
     create: { userId: user.id, tenantId: tenant.id, email: user.email, displayName: user.displayName, resumeFileId: file.id },
     update: { resumeFileId: file.id },
   });
+
+  let autoFilledFields: string[] = [];
+  if (req.file?.buffer) {
+    try {
+      const extracted = await extractResumeDetailedFromBuffer(req.file.buffer, req.file.mimetype || file.mimeType);
+      if (extracted.text && extracted.text.trim().length > 20) {
+        const structured = await parseStructuredResumeWithAi(extracted.text);
+        autoFilledFields = await syncStructuredResumeToCandidate(candidate.id, structured, false);
+      }
+    } catch (err) {
+      logger.warn({ err, candidateId: candidate.id }, "Profile resume AI auto-fill skipped");
+    }
+  }
+
+  const updated = autoFilledFields.length > 0
+    ? await prisma.candidate.findUnique({ where: { id: candidate.id } })
+    : candidate;
+
   res.status(201).json({
     latestResume: {
       id: file.id,
@@ -86,6 +110,8 @@ export const uploadProfileResume = ah(async (req, res) => {
       url: `/api/files/${file.id}`,
       source: "profile",
     },
+    autoFilledFields,
+    profile: toDto(updated),
   });
 });
 

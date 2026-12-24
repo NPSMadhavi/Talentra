@@ -128,6 +128,7 @@ export async function generateOfferDraft(input: {
   const breakdown = computeCtcBreakdown(ctc);
   const candidateName = candidateNameOf(app);
   const parsedTpl = (template.parsedStructure as { normalizedTemplate?: string } | null)?.normalizedTemplate;
+  const employerSig = await getEmployerSignature(tenant.id);
   const respondBy = new Date(Date.now() + OFFER_RESPONSE_DAYS * 86_400_000);
   const generatedText = await generateOfferLetterWithAi({
     templateText: parsedTpl || template.rawText,
@@ -142,6 +143,8 @@ export async function generateOfferDraft(input: {
     employmentType: meta.employmentType,
     candidateAddress: app.candidate?.city || meta.location,
     offerExpiryDate: dateToYmd(respondBy),
+    hrManagerName: employerSig?.name || undefined,
+    hrDesignation: employerSig?.title || undefined,
     breakdown,
   });
 

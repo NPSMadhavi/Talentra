@@ -75,6 +75,7 @@ import {
 } from "@/lib/emailService";
 import { AdminLoginPage } from "./AdminLoginPage";
 import { CandidateEditPanel } from "./CandidateEditPanel";
+import { CandidateProfileViewModal } from "./CandidateProfileViewModal";
 import { RoundSlotsModule } from "./RoundSlotsModule";
 import type { ProfileDto, RoundsOverviewDto } from "@verity/shared";
 
@@ -1713,6 +1714,7 @@ export function AdminDashboard() {
   const [candScore, setCandScore] = useState(85);
 
   const [editingCandidate, setEditingCandidate] = useState<ApplicationItem | null>(null);
+  const [viewingProfileCandidate, setViewingProfileCandidate] = useState<ApplicationItem | null>(null);
 
   // Job CRUD States
   const [editingJob, setEditingJob] = useState<JobItem | null>(null);
@@ -4054,6 +4056,9 @@ export function AdminDashboard() {
                                   stage={activeReviewApp.stage}
                                   overview={computeCandidateRoundStatuses(activeReviewApp as unknown as RoundSourceApp)}
                                 />}
+                                <Button size="sm" variant="ghost" onClick={() => setViewingProfileCandidate(activeReviewApp)}>
+                                  <Eye size={13} /> View profile
+                                </Button>
                                 <Button size="sm" variant="ghost" onClick={() => handleOpenEditCandidate(activeReviewApp)}>
                                   <Pencil size={13} /> Edit candidate
                                 </Button>
@@ -6065,6 +6070,15 @@ export function AdminDashboard() {
                 </div>
               </form>
             </AdminSubPage>
+
+            {/* MODAL: View Candidate Profile (filled fields only) */}
+            <CandidateProfileViewModal
+              open={Boolean(viewingProfileCandidate)}
+              tenantSlug={tenant.slug}
+              applicationId={viewingProfileCandidate?.id ?? ""}
+              candidateName={viewingProfileCandidate?.candidateName || viewingProfileCandidate?.email || ""}
+              onClose={() => setViewingProfileCandidate(null)}
+            />
 
             {/* MODAL: Edit Candidate Details */}
             <AdminSubPage

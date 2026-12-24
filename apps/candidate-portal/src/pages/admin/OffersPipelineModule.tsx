@@ -196,7 +196,6 @@ function OfferTermsForm({
 
 export function OffersPipelineModule({
   tenant,
-  onNavigateToDocuments,
 }: {
   tenant: { slug: string; name: string };
   onNavigateToDocuments?: () => void;
@@ -328,11 +327,6 @@ export function OffersPipelineModule({
           <Button variant="ghost" size="sm" onClick={() => setSigModalOpen(true)}>
             {data?.employerSignature ? `E-signature: ${data.employerSignature.name}` : "Add e-signature"}
           </Button>
-          {onNavigateToDocuments && (
-            <Button variant="ghost" size="sm" onClick={onNavigateToDocuments}>
-              Documents to request ({data?.documentConfigs.length ?? 0})
-            </Button>
-          )}
         </div>
       </div>
 
@@ -412,7 +406,15 @@ export function OffersPipelineModule({
             <FinalRoundSection item={selected} busy={busy} run={run} post={post} openRoom={openRoom} hasTemplate={Boolean(data?.template)} />
 
             {selected.finalRound.decision === "HIRED" && (
-              <OfferSection item={selected} busy={busy} run={run} post={post} tenantSlug={tenant.slug} hasTemplate={Boolean(data?.template)} />
+              <OfferSection
+                item={selected}
+                busy={busy}
+                run={run}
+                post={post}
+                tenantSlug={tenant.slug}
+                hasTemplate={Boolean(data?.template)}
+                employerSignature={data?.employerSignature ?? null}
+              />
             )}
 
             {selected.offer && selected.offer.status !== "DRAFT" && selected.documents.length > 0 && (
@@ -565,6 +567,7 @@ function OfferSection({
   post,
   tenantSlug,
   hasTemplate,
+  employerSignature,
 }: {
   item: PipelineItem;
   busy: string | null;
@@ -572,11 +575,15 @@ function OfferSection({
   post: Poster;
   tenantSlug: string;
   hasTemplate: boolean;
+  employerSignature: EmployerSignatureDto | null;
 }) {
   const o = item.offer;
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(o?.generatedText ?? "");
   const [regenerate, setRegenerate] = useState(false);
+  useEffect(() => {
+    setText(o?.generatedText ?? "");
+  }, [o?.id, o?.generatedText]);
   const pdf = o ? `${API_BASE_URL}${tp(tenantSlug, `/lifecycle/offers/${o.id}/pdf`)}` : "";
 
   const generate = (v: { annualCtc: string; joiningDate: string; location: string; department: string }) =>
@@ -661,9 +668,27 @@ function OfferSection({
             <details className="rounded-xl bg-[#F7F9FC] p-3">
               <summary className="cursor-pointer text-sm font-semibold">Preview letter text</summary>
               <p className="mt-2 max-h-80 overflow-y-auto whitespace-pre-line text-xs leading-relaxed">{o.generatedText}</p>
-              <Button size="sm" variant="text" onClick={() => setEditing(true)}>
-                Edit text
-              </Button>
+              {employerSignature && (
+                <div className="mt-4 inline-flex min-w-[200px] flex-col gap-1 border-t border-line pt-3">
+                  {employerSignature.imageDataUrl ? (
+                    <img
+                      src={employerSignature.imageDataUrl}
+                      alt={`${employerSignature.name} signature`}
+                      className="h-12 w-auto max-w-[220px] object-contain object-left"
+                    />
+                  ) : (
+                    <p className="font-serif text-xl italic text-ink">{employerSignature.name}</p>
+                  )}
+                  <p className="text-xs font-semibold text-ink">{employerSignature.name}</p>
+                  {employerSignature.title && <p className="text-[11px] text-ink-muted">{employerSignature.title}</p>}
+                  <p className="text-[10px] uppercase tracking-wide text-ink-muted">Authorized Signatory</p>
+                </div>
+              )}
+              <div className="mt-2">
+                <Button size="sm" variant="text" onClick={() => { setText(o.generatedText ?? ""); setEditing(true); }}>
+                  Edit text
+                </Button>
+              </div>
             </details>
           )}
           <div className="flex flex-wrap items-center gap-3 border-t border-line pt-3">

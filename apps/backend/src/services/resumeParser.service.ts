@@ -741,6 +741,116 @@ export function toLegacyResumeSummary(structured: StructuredResume, extractionMe
   };
 }
 
+function mapNoticePeriodDays(days?: number | null): "IMMEDIATE" | "D15" | "D30" | "D60" | "D90" | "OVER_90" | undefined {
+  if (days === null || days === undefined || !Number.isFinite(days)) return undefined;
+  if (days <= 0) return "IMMEDIATE";
+  if (days <= 15) return "D15";
+  if (days <= 30) return "D30";
+  if (days <= 60) return "D60";
+  if (days <= 90) return "D90";
+  return "OVER_90";
+}
+
+function inferEducationLevel(degree: string): "HIGH_SCHOOL" | "DIPLOMA" | "BACHELORS" | "MASTERS" | "DOCTORATE" | "OTHER" {
+  const d = degree.toLowerCase();
+  if (/\b(ph\.?d|doctorate|d\.?phil)\b/.test(d)) return "DOCTORATE";
+  if (/\b(m\.?tech|m\.?sc|m\.?e|m\.?s|mba|mca|m\.?com|m\.?a|master|post\s*grad)/i.test(d)) return "MASTERS";
+  if (/\b(b\.?tech|b\.?e|b\.?sc|b\.?com|b\.?a|bca|bba|bachelor|under\s*grad|b\.?pharm)/i.test(d)) return "BACHELORS";
+  if (/\b(diploma|polytechnic)\b/.test(d)) return "DIPLOMA";
+  if (/\b(10th|12th|hsc|ssc|cbse|icse|high school|intermediate)\b/.test(d)) return "HIGH_SCHOOL";
+  return "OTHER";
+}
+
+/**
+ * Fills empty Candidate profile columns from a parsed StructuredResume.
+ * Never overwrites explicitly populated human fields unless overwriteExisting is true.
+ */
+export async function syncStructuredResumeToCandidate(
+  candidateId: string,
+  structured: StructuredResume,
+  overwriteExisting = false,
+): Promise<string[]> {
+  const c = await prisma.candidate.findUnique({ where: { id: candidateId } });
+  if (!c) return [];
+
+  const updateData: Prisma.CandidateUpdateInput = {};
+  const updatedFields: string[] = [];
+
+  if (structured.fullName && (overwriteExisting || !c.displayName || c.displayName === c.email.split("@")[0])) {
+    updateData.displayName = structured.fullName;
+    const parts = structured.fullName.trim().split(/\s+/);
+    if (parts[0] && (overwriteExisting || !c.firstName)) updateData.firstName = parts[0];
+    if (parts.length > 1 && (overwriteExisting || !c.lastName)) updateData.lastName = parts.slice(1).join(" ");
+    updatedFields.push("name");
+  }
+  if (structured.phone && (overwriteExisting || !c.phone)) {
+    updateData.phone = structured.phone;
+    updatedFields.push("phone");
+  }
+  if (structured.location && (overwriteExisting || !c.city)) {
+    updateData.city = structured.location;
+    updatedFields.push("city");
+  }
+  if (structured.totalExperienceYears > 0 && (overwriteExisting || !c.experience)) {
+    const yrs = structured.totalExperienceYears;
+    updateData.experience = yrs < 2 ? "LT_2" : yrs <= 5 ? "Y2_5" : yrs <= 10 ? "Y6_10" : "GT_10";
+    updatedFields.push("experience");
+  }
+  const noticeEnum = mapNoticePeriodDays(structured.noticePeriodDays);
+  if (noticeEnum && (overwriteExisting || !c.noticePeriod)) {
+    updateData.noticePeriod = noticeEnum;
+    updatedFields.push("noticePeriod");
+  }
+  if (structured.currentCompany?.trim() && (overwriteExisting || !c.currentCompany)) {
+    updateData.currentCompany = structured.currentCompany.trim();
+    updatedFields.push("currentCompany");
+  }
+  if (structured.currentTitle?.trim() && (overwriteExisting || !c.currentDesignation)) {
+    updateData.currentDesignation = structured.currentTitle.trim();
+    updatedFields.push("currentDesignation");
+  }
+  const cleanSkills = normalizeSkillList(structured.skills ?? []);
+  if (cleanSkills.length > 0 && (overwriteExisting || (c.skills?.length ?? 0) === 0)) {
+    updateData.skills = cleanSkills;
+    updatedFields.push("skills");
+  }
+  if (structured.linkedinUrl?.trim() && (overwriteExisting || !c.linkedinUrl)) {
+    updateData.linkedinUrl = structured.linkedinUrl.trim();
+    updatedFields.push("linkedinUrl");
+  }
+  const portfolio = structured.portfolioUrl?.trim() || structured.githubUrl?.trim();
+  if (portfolio && (overwriteExisting || !c.portfolioUrl)) {
+    updateData.portfolioUrl = portfolio;
+    updatedFields.push("portfolioUrl");
+  }
+  const existingEdu = Array.isArray(c.education) ? c.education : [];
+  const parsedEdu = (structured.education ?? [])
+    .filter((e) => e.degree?.trim() || e.institution?.trim())
+    .map((e) => ({
+      level: inferEducationLevel(e.degree || ""),
+      degree: (e.degree || "").trim(),
+      fieldOfStudy: e.fieldOfStudy?.trim() || null,
+      institution: (e.institution || "").trim(),
+      location: null,
+      startYear: e.startYear?.trim() || "",
+      endYear: e.endYear?.trim() || "",
+      score: e.gpaOrPercentage?.trim() || null,
+    }));
+  if (parsedEdu.length > 0 && (overwriteExisting || existingEdu.length === 0)) {
+    updateData.education = parsedEdu as unknown as Prisma.InputJsonValue;
+    updatedFields.push("education");
+  }
+
+  if (Object.keys(updateData).length > 0) {
+    await prisma.candidate.update({
+      where: { id: c.id },
+      data: updateData,
+    });
+  }
+
+  return updatedFields;
+}
+
 /**
  * Syncs extracted structured resume fields to Application and Candidate profile
  * without overwriting explicitly populated human fields unless overwriteExisting is true.
@@ -771,30 +881,6 @@ export async function syncParsedResumeToProfileAndApplication(params: {
   });
 
   if (app.candidate) {
-    const c = app.candidate;
-    const updateData: Prisma.CandidateUpdateInput = {};
-    if (structured.fullName && (overwriteExisting || !c.displayName || c.displayName === c.email.split("@")[0])) {
-      updateData.displayName = structured.fullName;
-      const parts = structured.fullName.trim().split(/\s+/);
-      if (parts[0] && (overwriteExisting || !c.firstName)) updateData.firstName = parts[0];
-      if (parts.length > 1 && (overwriteExisting || !c.lastName)) updateData.lastName = parts.slice(1).join(" ");
-    }
-    if (structured.phone && (overwriteExisting || !c.phone)) {
-      updateData.phone = structured.phone;
-    }
-    if (structured.location && (overwriteExisting || !c.city)) {
-      updateData.city = structured.location;
-    }
-    if (structured.totalExperienceYears > 0 && (overwriteExisting || !c.experience)) {
-      const yrs = structured.totalExperienceYears;
-      updateData.experience = yrs < 2 ? "LT_2" : yrs <= 5 ? "Y2_5" : yrs <= 10 ? "Y6_10" : "GT_10";
-    }
-
-    if (Object.keys(updateData).length > 0) {
-      await prisma.candidate.update({
-        where: { id: c.id },
-        data: updateData,
-      });
-    }
+    await syncStructuredResumeToCandidate(app.candidate.id, structured, overwriteExisting);
   }
 }

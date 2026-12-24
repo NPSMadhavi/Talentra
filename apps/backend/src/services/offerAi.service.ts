@@ -167,28 +167,35 @@ TERMS OF EMPLOYMENT
 
 export function formatCtcTableText(b: CtcBreakdown): string {
   const fmt = (v: number) => formatInr(v, false);
-  return [
+  const rows = [
     `Component\tMonthly (INR)\tAnnual (INR)`,
     `Basic Salary (50% Gross)\t${fmt(b.basicMonthly)}\t${fmt(b.basicAnnual)}`,
     `House Rent Allowance (HRA)\t${fmt(b.hraMonthly)}\t${fmt(b.hraAnnual)}`,
     `Special Allowance\t${fmt(b.specialAllowanceMonthly)}\t${fmt(b.specialAllowanceAnnual)}`,
     `Gross Salary\t${fmt(b.grossMonthly)}\t${fmt(b.grossAnnual)}`,
     `Employer PF Contribution\t${fmt(b.employerPfMonthly)}\t${fmt(b.employerPfAnnual)}`,
+  ];
+  if (b.gratuityAnnual && b.gratuityAnnual > 0) {
+    rows.push(`Employer Gratuity Provision\t${fmt(b.gratuityMonthly ?? Math.round(b.gratuityAnnual / 12))}\t${fmt(b.gratuityAnnual)}`);
+  }
+  rows.push(
+    `Total Annual CTC\t${fmt(Math.round(b.annualCtc / 12))}\t${fmt(b.annualCtc)}`,
     `Employee PF Deduction\t${fmt(b.employeePfMonthly)}\t${fmt(b.employeePfAnnual)}`,
     `Professional Tax\t${fmt(b.professionalTaxMonthly)}\t${fmt(b.professionalTaxAnnual)}`,
     `Estimated Income Tax (TDS)\t${fmt(b.estimatedTaxMonthly)}\t${fmt(b.estimatedTaxAnnual)}`,
     `Total Deductions\t${fmt(b.totalDeductionsMonthly)}\t${fmt(b.totalDeductionsAnnual)}`,
-    `Total Annual CTC\t${fmt(Math.round(b.annualCtc / 12))}\t${fmt(b.annualCtc)}`,
     `Net Take-Home Pay\t${fmt(b.netMonthly)}\t${fmt(b.netAnnual)}`,
-  ].join("\n");
+  );
+  return rows.join("\n");
 }
 
 function hasUnlabeledBlanks(text: string): boolean {
   return (
-    /^date\s*:\s*(?:\[[^\]]*\]|_{2,})?\s*$/im.test(text) ||
-    /^to\s*:?\s*$/im.test(text) ||
-    /^dear\s*(?:mr\.?\/ms\.?)?\s*,?\s*(?:\[[^\]]*\]|_{2,})?\s*$/im.test(text) ||
-    /^subject\s*:.*[-–—]\s*(?:\[[^\]]*\]|_{2,})?\s*$/im.test(text) ||
+    /^date[ \t\u00a0]*:[ \t\u00a0]*(?:\[[^\]]*\]|_{2,})?[ \t\u00a0]*$/im.test(text) ||
+    /^to[ \t\u00a0]*:?[ \t\u00a0]*$/im.test(text) ||
+    /^dear[ \t\u00a0]*(?:mr\.?\/ms\.?|mr\.|ms\.)?[ \t\u00a0]*,?[ \t\u00a0]*(?:\[[^\]]*\]|_{2,})?[ \t\u00a0]*$/im.test(text) ||
+    /^subject[ \t\u00a0]*:.*[-–—][ \t\u00a0]*(?:\[[^\]]*\]|_{2,})?[ \t\u00a0]*$/im.test(text) ||
+    /\band you,[ \t\u00a0]*(?:mr\.?\/ms\.?|mr\.|ms\.|mrs\.)?[ \t\u00a0]*(?:\(|,|$)/im.test(text) ||
     /_{3,}/.test(text)
   );
 }
@@ -212,35 +219,52 @@ function fillUnlabeledOfferBlanks(
 ): string {
   const ctcStr = formatInr(data.annualCtc);
   const ctcWords = numberToIndianWords(data.annualCtc);
+  const h = "[ \\t\\u00a0]*";
   let out = text.replace(/\r\n/g, "\n");
 
-  out = out.replace(/^(date\s*:\s*)(?:\[[^\]]*\]|_{2,})?\s*$/gim, `$1${data.offerDate}`);
+  out = out.replace(new RegExp(`^(date${h}:${h})(?:\\[[^\\]]*\\]|_{2,})?${h}$`, "gim"), `$1${data.offerDate}`);
+  out = out.replace(new RegExp(`^(effective date${h}:${h})(?:\\[[^\\]]*\\]|_{2,})?${h}$`, "gim"), `$1${data.offerDate}`);
 
   out = out.replace(
-    /^(to\s*:?)\s*\n+(?=(?:subject|dear|re)\s*:?)/gim,
+    new RegExp(`^(to${h}:?)${h}\\n+(?:[ \\t\\u00a0]*\\n)*(?=(?:subject|dear|re)${h}:?)`, "gim"),
     `$1\n${data.candidateName}\n${data.candidateAddress}\n${data.candidateEmail}\n\n`,
   );
 
   out = out.replace(
-    /^(subject\s*:.*?[-–—:]\s*)(?:\[[^\]]*\]|_{2,})?\s*$/gim,
+    new RegExp(`^(subject${h}:.*?[-–—:]${h})(?:\\[[^\\]]*\\]|_{2,})?${h}$`, "gim"),
     `$1${data.jobTitle}`,
   );
 
   out = out.replace(
-    /^(dear\s*)(?:mr\.?\/ms\.?\s*)?(?:\[[^\]]*\]|_{2,})?,?\s*$/gim,
+    new RegExp(`^(dear${h})(?:(?:mr\\.?\\/ms\\.?|mr\\.|ms\\.|mrs\\.)${h})?(?:\\[[^\\]]*\\]|_{2,})?,?${h}$`, "gim"),
     `$1${data.candidateName},`,
   );
 
-  out = out.replace(/^(designation|position|role|job title)(\s*:\s*)(?:\[[^\]]*\]|_{2,})?\s*$/gim, `$1$2${data.jobTitle}`);
-  out = out.replace(/^(department)(\s*:\s*)(?:\[[^\]]*\]|_{2,})?\s*$/gim, `$1$2${data.department}`);
-  out = out.replace(/^(employment type)(\s*:\s*)(?:\[[^\]]*\]|_{2,})?\s*$/gim, `$1$2${data.employmentType}`);
-  out = out.replace(/^(work location|location)(\s*:\s*)(?:\[[^\]]*\]|_{2,})?\s*$/gim, `$1$2${data.location}`);
-  out = out.replace(/^(date of joining|joining date|start date)(\s*:\s*)(?:\[[^\]]*\]|_{2,})?\s*$/gim, `$1$2${data.joiningDate}`);
-  out = out.replace(/^(reference|ref(?:erence)?\s*(?:no|number)?)(\s*:\s*)(?:\[[^\]]*\]|_{2,})?\s*$/gim, `$1$2${data.referenceNo}`);
-  out = out.replace(/^(offer validity|valid until|acceptance due|respond by)(\s*:\s*)(?:\[[^\]]*\]|_{2,})?\s*$/gim, `$1$2${data.offerExpiryDate}`);
-  out = out.replace(/^(annual ctc|total ctc|ctc)(\s*:\s*)(?:\[[^\]]*\]|_{2,})?\s*$/gim, `$1$2${ctcStr} (${ctcWords})`);
+  out = out.replace(
+    new RegExp(`(\\band you,${h}(?:mr\\.?\\/ms\\.?|mr\\.|ms\\.|mrs\\.)${h})(?:\\[[^\\]]*\\]|_{2,})?(?=${h}(?:\\(|,|\\.|\\n|$))`, "gim"),
+    `$1${data.candidateName}`,
+  );
+
+  out = out.replace(
+    new RegExp(`(\\band you,${h})(?:\\[[^\\]]*\\]|_{2,})?(?=${h}(?:\\(|,|\\.|\\n|$))`, "gim"),
+    `$1${data.candidateName}`,
+  );
+
+  out = out.replace(new RegExp(`^(designation|position|role|job title)(${h}:${h})(?:\\[[^\\]]*\\]|_{2,})?${h}$`, "gim"), `$1$2${data.jobTitle}`);
+  out = out.replace(new RegExp(`^(department)(${h}:${h})(?:\\[[^\\]]*\\]|_{2,})?${h}$`, "gim"), `$1$2${data.department}`);
+  out = out.replace(new RegExp(`^(employment type)(${h}:${h})(?:\\[[^\\]]*\\]|_{2,})?${h}$`, "gim"), `$1$2${data.employmentType}`);
+  out = out.replace(new RegExp(`^(work location|location)(${h}:${h})(?:\\[[^\\]]*\\]|_{2,})?${h}$`, "gim"), `$1$2${data.location}`);
+  out = out.replace(new RegExp(`^(date of joining|joining date|start date)(${h}:${h})(?:\\[[^\\]]*\\]|_{2,})?${h}$`, "gim"), `$1$2${data.joiningDate}`);
+  out = out.replace(new RegExp(`^(reference|ref(?:erence)?${h}(?:no|number)?)(${h}:${h})(?:\\[[^\\]]*\\]|_{2,})?${h}$`, "gim"), `$1$2${data.referenceNo}`);
+  out = out.replace(new RegExp(`^(offer validity|valid until|acceptance due|respond by|offer expiry)(${h}:${h})(?:\\[[^\\]]*\\]|_{2,})?${h}$`, "gim"), `$1$2${data.offerExpiryDate}`);
+  out = out.replace(new RegExp(`^(annual ctc|total ctc|ctc|annual salary|remuneration)(${h}:${h})(?:\\[[^\\]]*\\]|_{2,})?${h}$`, "gim"), `$1$2${ctcStr} (${ctcWords})`);
+  out = out.replace(new RegExp(`^(name|candidate name|employee name)(${h}:${h})(?:\\[[^\\]]*\\]|_{2,})?${h}$`, "gim"), `$1$2${data.candidateName}`);
+  out = out.replace(new RegExp(`^(email|email address)(${h}:${h})(?:\\[[^\\]]*\\]|_{2,})?${h}$`, "gim"), `$1$2${data.candidateEmail}`);
+  out = out.replace(new RegExp(`^(address|city)(${h}:${h})(?:\\[[^\\]]*\\]|_{2,})?${h}$`, "gim"), `$1$2${data.candidateAddress}`);
 
   out = out.replace(/\b(I,\s*)_{2,}(\s*,?\s*(?:hereby\s+)?accept)/gi, `$1${data.candidateName}$2`);
+  out = out.replace(/\b(for the (?:position|role) of\s+)_{2,}/gi, `$1${data.jobTitle}`);
+  out = out.replace(/\b(residing at\s+)_{2,}/gi, `$1${data.candidateAddress}`);
 
   return out;
 }
@@ -258,6 +282,8 @@ export async function generateOfferLetterWithAi(input: {
   employmentType?: string;
   candidateAddress?: string;
   offerExpiryDate?: string;
+  hrManagerName?: string;
+  hrDesignation?: string;
   breakdown: CtcBreakdown;
 }): Promise<string> {
   const location = titleCaseLocation(input.location);
@@ -280,6 +306,8 @@ export async function generateOfferLetterWithAi(input: {
     employmentType,
     workLocation: location,
     annualCtc: input.breakdown.annualCtc,
+    hrManagerName: input.hrManagerName,
+    hrDesignation: input.hrDesignation,
     bodyText: input.templateText || defaultOfferTemplateText(),
   };
 
@@ -325,10 +353,18 @@ Do NOT output ASCII dashed lines (----), pipe tables (|), [DD/MM/YYYY], or [Page
   });
 
   const ctcTable = formatCtcTableText(input.breakdown);
+  const ctcFmt = formatInr(input.breakdown.annualCtc, false);
+  const basicFmt = formatInr(input.breakdown.basicMonthly, false);
+  const hasComputedTable = filled.includes(basicFmt) && filled.includes(ctcFmt);
   if (/\{\{\s*COMPENSATION_TABLE\s*\}\}/i.test(filled)) {
     filled = filled.replace(/\{\{\s*COMPENSATION_TABLE\s*\}\}/gi, ctcTable);
-  } else if (!/Basic Salary/i.test(filled) && !/Gross Salary/i.test(filled)) {
+  } else if (!hasComputedTable) {
     filled = `${filled.trim()}\n\nCOMPENSATION STRUCTURE\nAnnual CTC: ${formatInr(input.breakdown.annualCtc)} (${numberToIndianWords(input.breakdown.annualCtc)})\n\n${ctcTable}`;
+  }
+
+  if (input.hrManagerName && !filled.toLowerCase().includes(input.hrManagerName.toLowerCase())) {
+    const sigTitle = input.hrDesignation ? `\n${input.hrDesignation}` : "";
+    filled = `${filled.trim()}\n\nFor ${input.companyName},\n${input.hrManagerName}${sigTitle}\nAuthorized Signatory`;
   }
 
   return filled;
