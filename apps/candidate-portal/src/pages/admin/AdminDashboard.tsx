@@ -4051,14 +4051,14 @@ export function AdminDashboard() {
                                   </div>
                                 </div>
                               </div>
-                              <div className="flex items-center gap-2">
-                                {isProfileOnlyApp(activeReviewApp) ? <RegisteredOnlyBadge /> : <CandidateStageCell
-                                  stage={activeReviewApp.stage}
-                                  overview={computeCandidateRoundStatuses(activeReviewApp as unknown as RoundSourceApp)}
-                                />}
-                                <Button size="sm" variant="ghost" onClick={() => setViewingProfileCandidate(activeReviewApp)}>
-                                  <Eye size={13} /> View profile
-                                </Button>
+                              <div className="flex items-center gap-3">
+                                <button
+                                  type="button"
+                                  onClick={() => setViewingProfileCandidate(activeReviewApp)}
+                                  className="text-sm font-semibold text-brand hover:underline cursor-pointer transition-colors"
+                                >
+                                  View more
+                                </button>
                                 <Button size="sm" variant="ghost" onClick={() => handleOpenEditCandidate(activeReviewApp)}>
                                   <Pencil size={13} /> Edit candidate
                                 </Button>

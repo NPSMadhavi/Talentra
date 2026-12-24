@@ -91,6 +91,22 @@ export async function buildOverview(applicationId: string, now = new Date()): Pr
   // "HIRED" is only ever recorded on the last round of the pipeline (the hire decision).
   const finalSelected = app.interviewRounds.some((r) => r.hrDecision === "HIRED");
 
+  const pastRound1 = [
+    "ROUND2_PENDING_HR_APPROVAL",
+    "INTERVIEW",
+    "ROUND3_PENDING_FINAL_HR_APPROVAL",
+    "OFFER",
+    "ONBOARDING",
+    "HIRED",
+  ].includes(app.stage);
+  const pastRound2 = [
+    "INTERVIEW",
+    "ROUND3_PENDING_FINAL_HR_APPROVAL",
+    "OFFER",
+    "ONBOARDING",
+    "HIRED",
+  ].includes(app.stage);
+
   let nextAction: NextAction;
   if (app.stage === "DRAFT") nextAction = { type: "COMPLETE_APPLICATION" };
   else if (app.stage === "WITHDRAWN") nextAction = { type: "CLOSED", reason: "WITHDRAWN" };
@@ -107,7 +123,7 @@ export async function buildOverview(applicationId: string, now = new Date()): Pr
   } else if (app.offer?.status === "SENT")
     nextAction = { type: "RESPOND_TO_OFFER", respondBy: app.offer.respondBy.toISOString(), missingDocuments: requiredOpenTasks.length };
   else if (finalSelected && (!app.offer || app.offer.status === "DRAFT")) nextAction = { type: "AWAIT_OFFER" };
-  else if (pendingInvite)
+  else if (pendingInvite && !pastRound1)
     nextAction = {
       type: "TAKE_ASSESSMENT",
       inviteId: pendingInvite.id,
@@ -115,7 +131,7 @@ export async function buildOverview(applicationId: string, now = new Date()): Pr
       title: pendingInvite.template.title,
       durationMinutes: pendingInvite.template.durationMinutes,
     };
-  else if (liveTaskOpen)
+  else if (liveTaskOpen && !pastRound2)
     nextAction = {
       type: "TAKE_LIVE_TASK",
       ready: liveTask.status !== "PENDING_GENERATION",
