@@ -186,16 +186,76 @@ export async function generateOfferDraft(input: {
   });
 }
 
-/** The offer letter PDF, including the candidate's signature once accepted. */
-export async function offerPdfFor(offerId: string, tenant: OfferTenant) {
-  const offer = await prisma.offer.findFirst({
-    where: { id: offerId, application: { tenantId: tenant.id } },
-    include: { application: { include: { user: true, candidate: true, job: true } } },
+/** Company authorized e-signature embedded into generated offer letter PDFs. */
+export interface EmployerSignature {
+  name: string;
+  title: string;
+  imageDataUrl?: string | null;
+  updatedAt: string;
+}
+
+/** Reads JPEG pixel dimensions (SOF0/SOF1/SOF2) from a base64 JPEG data URL. */
+export function decodeSignatureJpegDataUrl(dataUrl?: string | null): { bytes: Uint8Array; width: number; height: number } | undefined {
+  if (!dataUrl || typeof dataUrl !== "string") return undefined;
+  const m = /^data:image\/jpe?g;base64,([A-Za-z0-9+/=]+)$/i.exec(dataUrl.trim());
+  if (!m?.[1]) return undefined;
+  const buf = Buffer.from(m[1], "base64");
+  if (buf.length < 4 || buf[0] !== 0xff || buf[1] !== 0xd8) return undefined;
+  let offset = 2;
+  while (offset + 9 < buf.length) {
+    if (buf[offset] !== 0xff) {
+      offset += 1;
+      continue;
+    }
+    const marker = buf[offset + 1]!;
+    if (marker === 0xc0 || marker === 0xc1 || marker === 0xc2) {
+      const height = buf.readUInt16BE(offset + 5);
+      const width = buf.readUInt16BE(offset + 7);
+      if (width > 0 && height > 0) return { bytes: new Uint8Array(buf), width, height };
+      return undefined;
+    }
+    if (marker === 0xd8 || marker === 0xd9) {
+      offset += 2;
+      continue;
+    }
+    const segLen = buf.readUInt16BE(offset + 2);
+    if (segLen < 2) break;
+    offset += 2 + segLen;
+  }
+  return undefined;
+}
+
+/** Returns the saved authorized e-signature for a company (persists across template replacements). */
+export async function getEmployerSignature(tenantId: string): Promise<EmployerSignature | null> {
+  const templates = await prisma.offerTemplate.findMany({
+    where: { tenantId },
+    orderBy: [{ isActive: "desc" }, { updatedAt: "desc" }],
+    select: { parsedStructure: true },
+    take: 10,
   });
+  for (const t of templates) {
+    const ps = t.parsedStructure as { employerSignature?: EmployerSignature } | null;
+    if (ps?.employerSignature && (ps.employerSignature.name || ps.employerSignature.imageDataUrl)) {
+      return ps.employerSignature;
+    }
+  }
+  return null;
+}
+
+/** The offer letter PDF, including the company's e-signature and the candidate's signature once accepted. */
+export async function offerPdfFor(offerId: string, tenant: OfferTenant) {
+  const [offer, employerSig] = await Promise.all([
+    prisma.offer.findFirst({
+      where: { id: offerId, application: { tenantId: tenant.id } },
+      include: { application: { include: { user: true, candidate: true, job: true } } },
+    }),
+    getEmployerSignature(tenant.id),
+  ]);
   if (!offer) throw notFound("offer");
   const app = offer.application;
   const meta = offerMeta(offer);
   const candidateName = candidateNameOf(app);
+  const employerSigJpeg = decodeSignatureJpegDataUrl(employerSig?.imageDataUrl);
   const bytes = buildExecutiveOfferPdfBytes({
     companyName: tenant.name,
     companyEmail: tenant.supportEmail || undefined,
@@ -211,6 +271,11 @@ export async function offerPdfFor(offerId: string, tenant: OfferTenant) {
     employmentType: meta?.employmentType || app.job.employmentType,
     workLocation: titleCaseLocation(meta?.location || app.job.location),
     annualCtc: offer.annualCtc || 0,
+    hrManagerName: employerSig?.name || undefined,
+    hrDesignation: employerSig?.title || undefined,
+    employerSignatureName: employerSig?.name || undefined,
+    employerSignatureTitle: employerSig?.title || undefined,
+    employerSignatureJpeg: employerSigJpeg,
     bodyText: offer.generatedText || undefined,
     acceptedSignature: offer.status === "ACCEPTED" ? offer.signatureName || undefined : undefined,
     acceptedAt: offer.status === "ACCEPTED" ? offer.respondedAt?.toISOString() : undefined,

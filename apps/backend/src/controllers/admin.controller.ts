@@ -1220,11 +1220,31 @@ export const createStaffJoinToken = ah(async (req, res) => {
   const round = await tenantRound(req, req.params.id!);
   if (round.status !== "SCHEDULED" || !round.scheduledEnd) throw conflict("interview_not_scheduled");
   const user = userOf(req);
+  const tenant = tenantOf(req);
+  const staff = await prisma.admin.findUnique({
+    where: { userId_tenantId: { userId: user.id, tenantId: tenant.id } },
+    select: { displayName: true, title: true, role: true },
+  });
+  const joinName = staff?.displayName || user.displayName || user.email;
+  const alreadyPanelist = await prisma.interviewPanelist.findFirst({
+    where: { roundId: round.id, staffUserId: user.id },
+    select: { id: true },
+  });
+  if (!alreadyPanelist) {
+    await prisma.interviewPanelist.create({
+      data: {
+        roundId: round.id,
+        name: joinName,
+        title: staff?.title || (staff?.role === "INTERVIEWER" ? "Interviewer" : "Recruiter"),
+        staffUserId: user.id,
+      },
+    });
+  }
   res.json(
     await interviewToken({
       roomName: round.roomName,
       identity: `staff:${user.id}`,
-      name: user.displayName ?? user.email,
+      name: joinName,
       ttlSeconds: (round.scheduledEnd.getTime() + minutes(env.INTERVIEW_JOIN_LATE_MINUTES) - Date.now()) / 1000,
       canModerate: true,
     }),

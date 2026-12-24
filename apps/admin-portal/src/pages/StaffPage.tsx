@@ -39,7 +39,7 @@ export function StaffPage() {
             Team & Staff Members
           </h1>
           <p className="text-sm text-ink-muted">
-            Manage recruiters, hiring managers, and interviewers for{" "}
+            Manage recruiters, hiring managers and interviewers for{" "}
             <span className="font-semibold text-ink-2">{tenant.name}</span>.
           </p>
         </div>

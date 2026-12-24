@@ -13,7 +13,6 @@ import {
   timezoneOptions,
   tzShortName,
 } from "@/lib/timezones";
-import { RoundScheduleOverview } from "./RoundScheduleOverview";
 
 // Only the final round (a live interview) uses recruiter slots; Rounds 1 and 2 are run by the AI.
 /** A live-interview round of the hiring pipeline, by position (2 onwards). */
@@ -28,6 +27,7 @@ interface Booking {
   email: string;
   jobTitle: string;
   bookedAt: string | null;
+  assignedInterviewer?: string | null;
 }
 
 interface SlotRow {
@@ -105,18 +105,26 @@ export function RoundSlotsModule({ tenantSlug }: { tenantSlug: string }) {
   const [slotTimeZone, setSlotTimeZone] = useState<string>(() => getStoredTimeZone() || browserTimeZone());
   const [viewMode, setViewMode] = useState<"mine" | "company">("mine");
   const [savingCompanyTz, setSavingCompanyTz] = useState(false);
-  const [staffIds, setStaffIds] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState<string | null>(null);
   const updateTimezone = useUpdateTimezone("admin");
 
   const tzList = useMemo(
-    () => timezoneOptions([slotTimeZone, data?.myTimezone, data?.timezone]),
+    () => timezoneOptions([browserTimeZone(), slotTimeZone, data?.myTimezone, data?.timezone]),
     [slotTimeZone, data?.myTimezone, data?.timezone],
   );
+  const [explicitCompanyTz, setExplicitCompanyTz] = useState<string | null>(null);
+  const effectiveCompanyZone = useMemo(
+    () =>
+      explicitCompanyTz ||
+      (data?.timezone && data.timezone !== "UTC"
+        ? data.timezone
+        : resolveTimeZone(data?.myTimezone, browserTimeZone(), data?.timezone)),
+    [explicitCompanyTz, data?.timezone, data?.myTimezone],
+  );
   const activeViewZone = useMemo(
-    () => (viewMode === "company" ? resolveTimeZone(data?.timezone) : resolveTimeZone(slotTimeZone, data?.myTimezone, data?.timezone)),
-    [viewMode, data?.timezone, data?.myTimezone, slotTimeZone],
+    () => (viewMode === "company" ? effectiveCompanyZone : resolveTimeZone(slotTimeZone, data?.myTimezone, effectiveCompanyZone)),
+    [viewMode, effectiveCompanyZone, data?.myTimezone, slotTimeZone],
   );
 
   const load = useCallback(
@@ -130,7 +138,6 @@ export function RoundSlotsModule({ tenantSlug }: { tenantSlug: string }) {
         const preferredTz = resolveTimeZone(res.myTimezone, getStoredTimeZone(), browserTimeZone(), res.timezone);
         setSlotTimeZone((prev) => (res.myTimezone ? res.myTimezone : prev || preferredTz));
         setSlotMinutes((prev) => (prev === "" ? res.defaultSlotMinutes : prev));
-        setStaffIds((prev) => (prev.length ? prev : [res.me]));
         setDate((prev) => prev || todayYmd(preferredTz));
       } catch (e) {
         setError(e);
@@ -173,6 +180,7 @@ export function RoundSlotsModule({ tenantSlug }: { tenantSlug: string }) {
   };
 
   const handleChangeCompanyTimeZone = async (nextTz: string) => {
+    setExplicitCompanyTz(nextTz);
     setSavingCompanyTz(true);
     setNotice(null);
     try {
@@ -190,13 +198,28 @@ export function RoundSlotsModule({ tenantSlug }: { tenantSlug: string }) {
   };
 
   const byDay = useMemo(() => {
-    const out = new Map<string, SlotTimeGroup[]>();
-    for (const t of data?.times ?? []) {
-      const key = fmtDay(t.startsAt);
-      out.set(key, [...(out.get(key) ?? []), t]);
+    const dayMap = new Map<string, { label: string; items: SlotTimeGroup[] }>();
+    const sorted = [...(data?.times ?? [])].sort(
+      (a, b) => new Date(a.startsAt).getTime() - new Date(b.startsAt).getTime(),
+    );
+    for (const t of sorted) {
+      const dateKey = new Intl.DateTimeFormat("en-CA", {
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        timeZone: activeViewZone,
+      }).format(new Date(t.startsAt));
+      const existing = dayMap.get(dateKey);
+      if (existing) {
+        existing.items.push(t);
+      } else {
+        dayMap.set(dateKey, { label: fmtDay(t.startsAt), items: [t] });
+      }
     }
-    return [...out.entries()];
-  }, [data?.times, fmtDay]);
+    return [...dayMap.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([, group]) => [group.label, group.items] as const);
+  }, [data?.times, activeViewZone, fmtDay]);
 
   const totals = useMemo(() => {
     const times = data?.times ?? [];
@@ -224,7 +247,9 @@ export function RoundSlotsModule({ tenantSlug }: { tenantSlug: string }) {
           slotMinutes: slotMinutes === "" ? undefined : slotMinutes,
           gapMinutes,
           timeZone: slotTimeZone,
-          ...(data?.canManageOthers ? { staffUserIds: staffIds } : {}),
+          ...(data?.canManageOthers && data.staff.length > 0
+            ? { staffUserIds: data.staff.map((s) => s.userId) }
+            : {}),
         },
       });
       setNotice({
@@ -254,19 +279,11 @@ export function RoundSlotsModule({ tenantSlug }: { tenantSlug: string }) {
     }
   };
 
-  const toggleStaff = (id: string) =>
-    setStaffIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
-
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 className="text-xl font-bold text-ink">Interview slots by round</h2>
-          <p className="text-sm text-ink-muted">
-            Slots are only needed for the live interview (Final Round). Recruiters offer their own times; each recruiter at a time is one
-            seat, candidates book first come, first served, and a full time shows as unavailable. The First Round (AI assessment) and the
-            Second Round (AI live task) need no slots: candidates take them on their own.
-          </p>
         </div>
       </div>
 
@@ -317,23 +334,12 @@ export function RoundSlotsModule({ tenantSlug }: { tenantSlug: string }) {
                 <Plus size={16} className="text-brand" />
                 <h3 className="text-sm font-bold text-ink">Add {data.roundName} slots</h3>
               </div>
-              {data.canManageOthers ? (
-                <Field label="Recruiters" hint="Each selected recruiter adds one seat at every time">
-                  <div className="max-h-40 overflow-y-auto rounded-xl border border-line p-2 space-y-1">
-                    {data.staff.map((s) => (
-                      <label key={s.userId} className="flex items-center gap-2 rounded-lg px-2 py-1 text-sm hover:bg-canvas cursor-pointer">
-                        <input type="checkbox" checked={staffIds.includes(s.userId)} onChange={() => toggleStaff(s.userId)} />
-                        <span className="font-medium text-ink">{s.name}</span>
-                        {s.userId === data.me && <span className="text-[10px] text-ink-muted">(you)</span>}
-                        <span className="ml-auto text-[10px] uppercase tracking-wide text-ink-muted">{s.role.toLowerCase()}</span>
-                      </label>
-                    ))}
-                  </div>
-                </Field>
-              ) : (
-                <p className="text-xs text-ink-muted">Slots are added under your name.</p>
-              )}
-              <Field label="Your timezone" hint="Saved to your account for creating and viewing slots">
+              <p className="text-xs text-ink-muted">
+                {data.canManageOthers
+                  ? `${data.staff.length} seat${data.staff.length === 1 ? "" : "s"} per time slot (automatically matches your active team).`
+                  : "Slots are added under your name."}
+              </p>
+              <Field label="Your timezone">
                 <Select value={slotTimeZone} onChange={(e) => handleChangeSlotTimeZone(e.target.value)}>
                   {tzList.map((tz) => (
                     <option key={tz} value={tz}>
@@ -373,7 +379,7 @@ export function RoundSlotsModule({ tenantSlug }: { tenantSlug: string }) {
                   </Select>
                 </Field>
               </div>
-              <Button type="submit" block loading={saving} disabled={saving || (data.canManageOthers && staffIds.length === 0)}>
+              <Button type="submit" block loading={saving} disabled={saving}>
                 Add slots
               </Button>
             </form>
@@ -434,7 +440,7 @@ export function RoundSlotsModule({ tenantSlug }: { tenantSlug: string }) {
                       viewMode === "company" ? "bg-white text-brand shadow-xs" : "text-ink-muted hover:text-ink"
                     }`}
                   >
-                    Company ({tzShortName(data.timezone)})
+                    Company ({tzShortName(effectiveCompanyZone)})
                   </button>
                 </div>
                 <span className="rounded-full bg-slate-100 px-2.5 py-0.5 font-semibold text-slate-700">{totals.capacity} seats</span>
@@ -447,7 +453,7 @@ export function RoundSlotsModule({ tenantSlug }: { tenantSlug: string }) {
                 <span>Company default timezone:</span>
                 <select
                   aria-label="Company default timezone"
-                  value={data.timezone}
+                  value={effectiveCompanyZone}
                   disabled={savingCompanyTz}
                   onChange={(e) => void handleChangeCompanyTimeZone(e.target.value)}
                   className="rounded-lg border border-line bg-white px-2 py-1 text-[11px] font-semibold text-ink focus:border-brand focus:outline-none disabled:opacity-60"
@@ -497,16 +503,17 @@ export function RoundSlotsModule({ tenantSlug }: { tenantSlug: string }) {
                           </div>
 
                           <div className="mt-2 flex flex-wrap gap-1.5">
-                            {t.slots.map((s) => (
+                            {t.slots.map((s, seatIdx) => (
                               <span
                                 key={s.id}
                                 className={`inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 text-[11px] ${
                                   s.booked ? "border-brand/30 bg-brand/5 text-ink" : "border-line bg-canvas/40 text-ink-muted"
                                 }`}
                               >
-                                <span className="font-semibold">{s.staffName}</span>
+                                <span className="font-semibold">Seat {seatIdx + 1}</span>
+                                <span className="text-ink-muted">({s.staffName})</span>
                                 {s.booked ? (
-                                  <span>→ {s.booked.candidateName}</span>
+                                  <span className="font-medium text-brand">· Booked</span>
                                 ) : (
                                   !past &&
                                   (data.canManageOthers || s.staffUserId === data.me) && (
@@ -533,7 +540,11 @@ export function RoundSlotsModule({ tenantSlug }: { tenantSlug: string }) {
                                   <span className="font-bold text-ink">#{i + 1}</span>
                                   <span className="font-semibold text-ink">{s.booked!.candidateName}</span>
                                   <span>{s.booked!.jobTitle}</span>
-                                  <span>with {s.staffName}</span>
+                                  {s.booked!.assignedInterviewer ? (
+                                    <span className="text-emerald-700 font-medium">· Joined by {s.booked!.assignedInterviewer}</span>
+                                  ) : (
+                                    <span className="text-amber-700 font-medium">· Open to join in Interviews</span>
+                                  )}
                                   {s.booked!.bookedAt && <span>· booked {fmtStamp(s.booked!.bookedAt)}</span>}
                                   {s.booked!.roundStatus !== "SCHEDULED" && <span>· {s.booked!.roundStatus.toLowerCase().replace(/_/g, " ")}</span>}
                                 </li>
@@ -550,8 +561,6 @@ export function RoundSlotsModule({ tenantSlug }: { tenantSlug: string }) {
           </div>
         </div>
       ) : null}
-
-      <RoundScheduleOverview tenantSlug={tenantSlug} displayTimeZone={activeViewZone} />
     </div>
   );
 }

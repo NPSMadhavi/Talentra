@@ -242,9 +242,6 @@ export function CandidateRoundStatusesCard({
           );
         })}
       </div>
-      <p className="text-[11px] text-ink-muted">
-        Selecting moves the candidate to the next round; Rejected closes the application; On Hold pauses it. The candidate gets an email for every change except Pending.
-      </p>
     </div>
   );
 }

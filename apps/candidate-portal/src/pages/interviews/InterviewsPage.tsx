@@ -79,7 +79,7 @@ export function InterviewsPage() {
                 )}
                 {r.status === "AWAITING_BOOKING" && (
                   <p className="text-sm text-ink-muted">
-                    Pick a time that suits you{r.bookByAt ? ` by ${when(r.bookByAt)}` : ""}. Times are first come, first served.
+                    Pick a time that suits you{r.bookByAt ? ` by ${when(r.bookByAt)}` : ""}.
                   </p>
                 )}
 

@@ -84,7 +84,6 @@ export function RoundScheduleOverview({ tenantSlug, displayTimeZone }: { tenantS
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h3 className="text-base font-bold text-ink">Schedule by round</h3>
-          <p className="text-xs text-ink-muted">Who has booked or taken each round (last 14 days and upcoming).</p>
         </div>
         <span className="rounded-full bg-canvas border border-line px-2 py-0.5 text-[10px] font-semibold text-ink-muted">
           {tzShortName(activeZone)} · {activeZone}
@@ -105,7 +104,6 @@ export function RoundScheduleOverview({ tenantSlug, displayTimeZone }: { tenantS
             <span className="block font-bold">
               {r.name} ({r.items.length})
             </span>
-            <span className="block text-[11px] text-ink-muted">{r.booking}</span>
           </button>
         ))}
       </div>

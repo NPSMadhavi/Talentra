@@ -768,10 +768,58 @@ export function AdminDashboard() {
   };
 
   // Active navigation tab
-  const [activeTab, setActiveTab] = useState<
-    "dashboard" | "candidates" | "jobs" | "assessments" | "interviews" | "interviewSlots" | "brutallyScore" | "offers" | "documents" | "onboarding" | "payroll" | "integrations" | "staff" | "settings"
-  >("dashboard");
-  const [visitedTabs, setVisitedTabs] = useState<Set<string>>(() => new Set(["dashboard"]));
+  type AdminTabId =
+    | "dashboard"
+    | "candidates"
+    | "jobs"
+    | "assessments"
+    | "interviews"
+    | "interviewSlots"
+    | "brutallyScore"
+    | "offers"
+    | "documents"
+    | "onboarding"
+    | "payroll"
+    | "integrations"
+    | "staff"
+    | "settings";
+  const validAdminTabs = new Set<AdminTabId>([
+    "dashboard",
+    "candidates",
+    "jobs",
+    "assessments",
+    "interviews",
+    "interviewSlots",
+    "brutallyScore",
+    "offers",
+    "documents",
+    "onboarding",
+    "payroll",
+    "integrations",
+    "staff",
+    "settings",
+  ]);
+  const readInitialAdminTab = (): AdminTabId => {
+    try {
+      const fromUrl = new URLSearchParams(window.location.search).get("tab") as AdminTabId | null;
+      if (fromUrl && validAdminTabs.has(fromUrl)) return fromUrl;
+      const fromStorage = sessionStorage.getItem("talentra_admin_active_tab") as AdminTabId | null;
+      if (fromStorage && validAdminTabs.has(fromStorage)) return fromStorage;
+    } catch { }
+    return "dashboard";
+  };
+  const [activeTab, setActiveTab] = useState<AdminTabId>(readInitialAdminTab);
+  const [visitedTabs, setVisitedTabs] = useState<Set<string>>(() => new Set([readInitialAdminTab()]));
+
+  useEffect(() => {
+    try {
+      sessionStorage.setItem("talentra_admin_active_tab", activeTab);
+      const url = new URL(window.location.href);
+      if (activeTab === "dashboard") url.searchParams.delete("tab");
+      else url.searchParams.set("tab", activeTab);
+      window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+    } catch { }
+  }, [activeTab]);
   const [sidebarOpen, setSidebarOpen] = useState(true);
 
   const [jobs, setJobs] = useState<JobItem[]>([]);
@@ -4224,7 +4272,6 @@ export function AdminDashboard() {
                           <div className="rounded-2xl border border-line bg-white px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 shadow-xs">
                             <div>
                               <h3 className="text-sm font-bold text-ink">Next step</h3>
-                              <p className="text-[11px] text-ink-muted">Every change is confirmed first, logged, and emailed to the candidate where it affects them.</p>
                             </div>
                             <CandidateActionMenu
                               result={actionsFor(activeReviewApp)}
@@ -5474,6 +5521,7 @@ export function AdminDashboard() {
                         <InterviewsModule
                           jobs={jobs}
                           applications={applications}
+                          interviews={interviews}
                           onUpdateApplications={setApplications}
                           tenant={tenant}
                           currentAdmin={loggedInAdmin}

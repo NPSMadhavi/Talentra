@@ -3,6 +3,7 @@ import { Button } from "@/components/ui/Button";
 import { Pill, type Tone } from "@/components/ui/Card";
 import { API_BASE_URL } from "@/config/apiConfig";
 import { api, ApiError, fileUrl, tp } from "@/lib/api";
+import { OfferSignatureModal, type EmployerSignatureDto } from "./OfferSignatureModal";
 
 type Phase =
   | "AWAITING_BOOKING"
@@ -92,6 +93,7 @@ interface PipelineItem {
 interface PipelineResponse {
   today: string;
   template: { id: string; name: string; fileName: string; createdAt: string } | null;
+  employerSignature?: EmployerSignatureDto | null;
   documentConfigs: { id: string; title: string; required: boolean }[];
   items: PipelineItem[];
 }
@@ -205,7 +207,27 @@ export function OffersPipelineModule({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ tone: "ok" | "err"; text: string } | null>(null);
+  const [sigModalOpen, setSigModalOpen] = useState(false);
   const templateInput = useRef<HTMLInputElement>(null);
+
+  const saveSignature = async (payload: { name: string; title: string; imageDataUrl: string | null }) => {
+    setBusy("signature");
+    setNotice(null);
+    try {
+      await api(tp(tenant.slug, "/lifecycle/offer-signature"), {
+        method: "PUT",
+        json: payload,
+        portal: "admin",
+      });
+      setSigModalOpen(false);
+      setNotice({ tone: "ok", text: "E-signature saved. It will appear on offer letters sent to candidates." });
+      await load();
+    } catch (e) {
+      setNotice({ tone: "err", text: errText(e) });
+    } finally {
+      setBusy(null);
+    }
+  };
 
   const load = useCallback(async () => {
     try {
@@ -305,6 +327,9 @@ export function OffersPipelineModule({
           <Button variant="ghost" size="sm" loading={busy === "template"} onClick={() => templateInput.current?.click()}>
             {data?.template ? "Replace template" : "Upload offer template"}
           </Button>
+          <Button variant="ghost" size="sm" onClick={() => setSigModalOpen(true)}>
+            {data?.employerSignature ? `E-signature: ${data.employerSignature.name}` : "Add e-signature"}
+          </Button>
           {onNavigateToDocuments && (
             <Button variant="ghost" size="sm" onClick={onNavigateToDocuments}>
               Documents to request ({data?.documentConfigs.length ?? 0})
@@ -312,6 +337,14 @@ export function OffersPipelineModule({
           )}
         </div>
       </div>
+
+      <OfferSignatureModal
+        open={sigModalOpen}
+        initial={data?.employerSignature ?? null}
+        saving={busy === "signature"}
+        onClose={() => setSigModalOpen(false)}
+        onSave={(payload) => void saveSignature(payload)}
+      />
 
       {notice && (
         <p

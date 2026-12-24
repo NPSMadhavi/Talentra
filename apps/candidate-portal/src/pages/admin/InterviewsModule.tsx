@@ -118,6 +118,7 @@ function getInterviewScheduleDetails(value?: string | null) {
 interface InterviewsModuleProps {
   jobs: any[];
   applications: any[];
+  interviews?: InterviewItem[];
   onUpdateApplications?: (apps: any[]) => void;
   tenant: { slug: string; name: string };
   currentAdmin?: AdminInterviewerInfo;
@@ -137,6 +138,7 @@ function isFaceToFaceFinalRound(item: { roundName?: string; roundNumber?: number
 export function InterviewsModule({
   jobs,
   applications,
+  interviews: serverInterviews,
   onUpdateApplications,
   tenant,
   currentAdmin,
@@ -165,6 +167,9 @@ export function InterviewsModule({
   const [holdReasonInput, setHoldReasonInput] = useState<string>("");
 
   const [interviews, setInterviews] = useState<InterviewItem[]>(() => {
+    if (Array.isArray(serverInterviews) && serverInterviews.length > 0) {
+      return serverInterviews;
+    }
     const saved = localStorage.getItem("bh_admin_interviews");
     if (saved) {
       try {
@@ -176,6 +181,16 @@ export function InterviewsModule({
     }
     return [];
   });
+
+  // Keep in sync with interviews fetched from the server by AdminDashboard.
+  useEffect(() => {
+    if (!Array.isArray(serverInterviews)) return;
+    setInterviews((prev) => {
+      const serverIds = new Set(serverInterviews.map((i) => i.id));
+      const localOnly = prev.filter((i) => i.id.startsWith("int-") && !serverIds.has(i.id));
+      return [...serverInterviews, ...localOnly];
+    });
+  }, [serverInterviews]);
 
   // Save changes to localStorage whenever interviews change
   useEffect(() => {

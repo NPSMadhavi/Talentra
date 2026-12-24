@@ -2603,11 +2603,7 @@ SESSION DETAILS:
                       <span className={`absolute left-0.5 top-0.5 h-4 w-4 rounded-full bg-white transition-transform ${currentRound.proctored ?? true ? "translate-x-4" : ""}`} />
                     </button>
                   </div>
-                  {proctoringInfoOpen && (
-                    <p className="mt-2 text-xs leading-relaxed text-ink-muted">
-                      Proctored rounds check camera and screen readiness before candidates begin.
-                    </p>
-                  )}
+                  {proctoringInfoOpen && null}
                 </div>
 
                 <div className="assessment-divider mt-4 border-t border-line pt-4 flex items-center justify-between gap-2">
@@ -2783,7 +2779,6 @@ SESSION DETAILS:
                 <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#EAF2EE] text-brand"><Video size={18} /></span>
                 <div>
                   <p className="text-sm font-semibold text-ink">Live video interview with HR or the hiring manager</p>
-                  <p className="mt-1 text-xs leading-relaxed text-ink-muted">After approval, HR sets the CTC and sends the offer letter.</p>
                 </div>
               </div>
             )}

@@ -52,6 +52,10 @@ export interface ExecutiveOfferData {
   currency?: string;
   hrManagerName?: string;
   hrDesignation?: string;
+  employerSignatureName?: string;
+  employerSignatureTitle?: string;
+  /** Optional baseline JPEG bytes for the company's authorized e-signature. */
+  employerSignatureJpeg?: { bytes: Uint8Array; width: number; height: number };
   bodyText?: string;
   acceptedSignature?: string;
   acceptedAt?: string;
@@ -413,7 +417,7 @@ interface TextCmd {
   y: number;
   text: string;
   size: number;
-  font: "/F1" | "/F2";
+  font: "/F1" | "/F2" | "/F3";
   color?: string;
   align?: "left" | "right" | "center";
   boxW?: number;
@@ -586,11 +590,25 @@ export function buildExecutiveOfferPdfBytes(data: ExecutiveOfferData): Uint8Arra
     drawLine(cmds, MARGIN_X + halfW, sy, MARGIN_X + halfW, sy + boxH, RGB.line, 0.7);
 
     // Left: Authorized Signatory
+    const sigName = data.employerSignatureName || data.hrManagerName || "Authorized Signatory";
+    const sigTitle = data.employerSignatureTitle || data.hrDesignation || "Head of People & HR";
     drawText(cmds, { x: MARGIN_X + 12, y: y - 16, text: "FOR & ON BEHALF OF COMPANY", size: 7.5, font: "/F1", color: RGB.teal });
     drawText(cmds, { x: MARGIN_X + 12, y: y - 29, text: companyName, size: 9.5, font: "/F1", color: RGB.navy });
-    drawLine(cmds, MARGIN_X + 12, sy + 36, MARGIN_X + halfW - 18, sy + 36, RGB.ink, 0.6);
-    drawText(cmds, { x: MARGIN_X + 12, y: sy + 23, text: data.hrManagerName || "Authorized Signatory", size: 8.5, font: "/F1", color: RGB.ink });
-    drawText(cmds, { x: MARGIN_X + 12, y: sy + 11, text: data.hrDesignation || "Head of People & HR", size: 7.8, font: "/F2", color: RGB.mute });
+    const sigLineY = sy + 36;
+    const sigMaxW = halfW - 36;
+    const sigMaxH = 30;
+    if (data.employerSignatureJpeg && data.employerSignatureJpeg.bytes.length > 0) {
+      const { width, height } = data.employerSignatureJpeg;
+      const scale = Math.min(sigMaxW / Math.max(1, width), sigMaxH / Math.max(1, height));
+      const drawW = Math.max(1, width * scale);
+      const drawH = Math.max(1, height * scale);
+      cmds.push(`q ${drawW.toFixed(2)} 0 0 ${drawH.toFixed(2)} ${(MARGIN_X + 12).toFixed(2)} ${(sigLineY + 3).toFixed(2)} cm /SigImg Do Q`);
+    } else if (data.employerSignatureName) {
+      drawText(cmds, { x: MARGIN_X + 12, y: sigLineY + 10, text: data.employerSignatureName, size: 13.5, font: "/F3", color: RGB.navy });
+    }
+    drawLine(cmds, MARGIN_X + 12, sigLineY, MARGIN_X + halfW - 18, sigLineY, RGB.ink, 0.6);
+    drawText(cmds, { x: MARGIN_X + 12, y: sy + 23, text: sigName, size: 8.5, font: "/F1", color: RGB.ink });
+    drawText(cmds, { x: MARGIN_X + 12, y: sy + 11, text: sigTitle, size: 7.8, font: "/F2", color: RGB.mute });
 
     // Right: Candidate Acknowledgment
     const rx = MARGIN_X + halfW + 12;
@@ -733,41 +751,78 @@ TERMS & CONDITIONS OF EMPLOYMENT
     });
   });
 
-  // Assemble valid PDF-1.4 binary with exact byte offsets
+  // Assemble valid PDF-1.4 binary with exact byte offsets (binary-safe for JPEG e-signature)
   const enc = new TextEncoder();
   const pageCount = pages.length;
+  const sigImg = data.employerSignatureJpeg && data.employerSignatureJpeg.bytes.length > 0 ? data.employerSignatureJpeg : null;
   const fontBoldObj = 3 + pageCount;
   const fontRegObj = 4 + pageCount;
-  const firstStreamObj = 5 + pageCount;
+  const fontItalicObj = 5 + pageCount;
+  const sigImgObj = sigImg ? 6 + pageCount : 0;
+  const firstStreamObj = (sigImg ? 7 : 6) + pageCount;
 
-  const objects: string[] = [];
+  const parts: Uint8Array[] = [];
+  let cursor = 0;
+  const pushStr = (s: string) => {
+    const b = enc.encode(s);
+    parts.push(b);
+    cursor += b.byteLength;
+  };
+  const pushBytes = (b: Uint8Array) => {
+    parts.push(b);
+    cursor += b.byteLength;
+  };
+
+  pushStr("%PDF-1.4\n");
+  const offsets: number[] = [0];
   const kids = Array.from({ length: pageCount }, (_, i) => `${3 + i} 0 R`).join(" ");
-  objects.push(`1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n`);
-  objects.push(`2 0 obj\n<< /Type /Pages /Kids [${kids}] /Count ${pageCount} >>\nendobj\n`);
+  const xObjRes = sigImg ? ` /XObject << /SigImg ${sigImgObj} 0 R >>` : "";
+
+  offsets.push(cursor);
+  pushStr(`1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n`);
+  offsets.push(cursor);
+  pushStr(`2 0 obj\n<< /Type /Pages /Kids [${kids}] /Count ${pageCount} >>\nendobj\n`);
   for (let i = 0; i < pageCount; i++) {
-    objects.push(
-      `${3 + i} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PAGE_W.toFixed(2)} ${PAGE_H.toFixed(2)}] /Resources << /Font << /F1 ${fontBoldObj} 0 R /F2 ${fontRegObj} 0 R >> >> /Contents ${firstStreamObj + i} 0 R >>\nendobj\n`,
+    offsets.push(cursor);
+    pushStr(
+      `${3 + i} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PAGE_W.toFixed(2)} ${PAGE_H.toFixed(2)}] /Resources << /Font << /F1 ${fontBoldObj} 0 R /F2 ${fontRegObj} 0 R /F3 ${fontItalicObj} 0 R >>${xObjRes} >> /Contents ${firstStreamObj + i} 0 R >>\nendobj\n`,
     );
   }
-  objects.push(`${fontBoldObj} 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>\nendobj\n`);
-  objects.push(`${fontRegObj} 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n`);
+  offsets.push(cursor);
+  pushStr(`${fontBoldObj} 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>\nendobj\n`);
+  offsets.push(cursor);
+  pushStr(`${fontRegObj} 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n`);
+  offsets.push(cursor);
+  pushStr(`${fontItalicObj} 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Times-BoldItalic >>\nendobj\n`);
+  if (sigImg) {
+    offsets.push(cursor);
+    pushStr(
+      `${sigImgObj} 0 obj\n<< /Type /XObject /Subtype /Image /Width ${sigImg.width} /Height ${sigImg.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${sigImg.bytes.byteLength} >>\nstream\n`,
+    );
+    pushBytes(sigImg.bytes);
+    pushStr(`\nendstream\nendobj\n`);
+  }
   for (let i = 0; i < pageCount; i++) {
-    const stream = pages[i]!.join("\n");
-    objects.push(`${firstStreamObj + i} 0 obj\n<< /Length ${enc.encode(stream).byteLength} >>\nstream\n${stream}\nendstream\nendobj\n`);
+    const streamBytes = enc.encode(pages[i]!.join("\n"));
+    offsets.push(cursor);
+    pushStr(`${firstStreamObj + i} 0 obj\n<< /Length ${streamBytes.byteLength} >>\nstream\n`);
+    pushBytes(streamBytes);
+    pushStr(`\nendstream\nendobj\n`);
   }
 
-  let pdf = "%PDF-1.4\n";
-  const offsets: number[] = [0];
-  for (const obj of objects) {
-    offsets.push(enc.encode(pdf).byteLength);
-    pdf += obj;
+  const totalObjs = offsets.length - 1;
+  const xrefStart = cursor;
+  pushStr(`xref\n0 ${totalObjs + 1}\n0000000000 65535 f \n`);
+  for (let i = 1; i <= totalObjs; i++) {
+    pushStr(`${String(offsets[i]).padStart(10, "0")} 00000 n \n`);
   }
-  const xrefStart = enc.encode(pdf).byteLength;
-  pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
-  for (let i = 1; i <= objects.length; i++) {
-    pdf += `${String(offsets[i]).padStart(10, "0")} 00000 n \n`;
-  }
-  pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefStart}\n%%EOF`;
+  pushStr(`trailer\n<< /Size ${totalObjs + 1} /Root 1 0 R >>\nstartxref\n${xrefStart}\n%%EOF`);
 
-  return enc.encode(pdf);
+  const out = new Uint8Array(cursor);
+  let writePos = 0;
+  for (const part of parts) {
+    out.set(part, writePos);
+    writePos += part.byteLength;
+  }
+  return out;
 }

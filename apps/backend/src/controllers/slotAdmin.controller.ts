@@ -39,6 +39,7 @@ export const listSlots = ah(async (req, res) => {
             id: true,
             status: true,
             hrDecision: true,
+            panelists: { select: { name: true, staffUserId: true } },
             application: {
               select: {
                 id: true,
@@ -97,6 +98,7 @@ export const listSlots = ah(async (req, res) => {
             email: r.bookedRound.application.user.email,
             jobTitle: r.bookedRound.application.job.title,
             bookedAt: r.bookedAt?.toISOString() ?? null,
+            assignedInterviewer: r.bookedRound.panelists[0]?.name ?? null,
           }
         : null,
     });
@@ -113,7 +115,9 @@ export const listSlots = ah(async (req, res) => {
     staff,
     me,
     canManageOthers: req.staff?.role === "ADMIN",
-    times: [...groups.values()],
+    times: [...groups.entries()]
+      .sort(([a], [b]) => a - b)
+      .map(([, g]) => g),
     waiting: waiting.map((w) => ({
       roundId: w.id,
       applicationId: w.application.id,
@@ -173,13 +177,18 @@ export const createSlots = ah(async (req, res) => {
     input.slotMinutes ?? (await interviewRoundOptions(tenant.id)).find((o) => o.round === input.round)?.durationMinutes ?? 45;
   const meUser = await prisma.user.findUnique({ where: { id: me }, select: { timezone: true } });
   const effectiveZone = input.timeZone ?? meUser?.timezone ?? tenant.timezone;
+  const nowMs = Date.now();
   const from = zonedDateTime(input.date, input.startTime, effectiveZone);
   const to = zonedDateTime(input.date, input.endTime, effectiveZone);
-  if (from.getTime() <= Date.now()) throw new HttpError(400, "slot_in_past", "Slots must start in the future.");
-  if (from.getTime() > Date.now() + days(60)) throw new HttpError(400, "slot_too_far", "Add slots up to 60 days ahead.");
-  const starts = slotStarts(from, to, slotMinutes, input.gapMinutes);
-  if (starts.length === 0) {
+  if (to.getTime() <= nowMs) throw new HttpError(400, "slot_in_past", "Pick an end time in the future.");
+  if (from.getTime() > nowMs + days(60)) throw new HttpError(400, "slot_too_far", "Add slots up to 60 days ahead.");
+  const allStarts = slotStarts(from, to, slotMinutes, input.gapMinutes);
+  if (allStarts.length === 0) {
     throw new HttpError(400, "window_too_short", `The window is shorter than one ${slotMinutes}-minute slot.`);
+  }
+  const starts = allStarts.filter((s) => s.getTime() > nowMs);
+  if (starts.length === 0) {
+    throw new HttpError(400, "slot_in_past", "No upcoming slots left in that time window. Pick a later end time.");
   }
 
   let created = 0;
@@ -264,6 +273,7 @@ export const listRoundSchedule = ah(async (req, res) => {
       },
       select: {
         id: true, sequence: true, roomName: true, title: true, status: true, scheduledStart: true, scheduledEnd: true, bookByAt: true,
+        panelists: { select: { name: true, staffUserId: true } },
         recruiterSlot: { select: { staffUserId: true, bookedAt: true } },
         application: { select: appSelect },
       },
@@ -324,7 +334,7 @@ export const listRoundSchedule = ah(async (req, res) => {
           .map((r) => ({
             id: r.id, ...who(r.application), status: r.status, title: r.title,
             startsAt: iso(r.scheduledStart), endsAt: iso(r.scheduledEnd), dueAt: iso(r.bookByAt),
-            interviewer: r.recruiterSlot ? staffName.get(r.recruiterSlot.staffUserId) ?? "Former team member" : null,
+            interviewer: r.panelists[0]?.name ?? null,
           })),
       })),
     ],

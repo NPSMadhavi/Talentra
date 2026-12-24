@@ -157,17 +157,14 @@ export async function bookRecruiterTime(round: RoundLite, startsAt: Date, now = 
       const claimed = await tx.recruiterSlot.updateMany({ where: { id: offer.id, bookedRoundId: null }, data: { bookedRoundId: round.id, bookedAt: now } });
       if (claimed.count !== 1) continue;
 
-      const staff = offer.staff.admins[0];
-      const name = staff?.displayName || offer.staff.displayName || offer.staff.email;
+      // Claim this seat for the candidate WITHOUT pre-assigning a specific recruiter.
+      // Recruiters pick which interview to join in the Interviews tab at the time of the slot.
       await tx.interviewPanelist.deleteMany({ where: { roundId: round.id } });
-      await tx.interviewPanelist.create({
-        data: { roundId: round.id, name, title: staff?.title || (staff?.role === "INTERVIEWER" ? "Interviewer" : "Recruiter"), staffUserId: offer.staffUserId },
-      });
       await tx.interviewRound.update({
         where: { id: round.id },
         data: { status: "SCHEDULED", scheduledStart: startsAt, scheduledEnd: endsAt },
       });
-      return { startsAt, endsAt, staffUserId: offer.staffUserId, staffName: name };
+      return { startsAt, endsAt, staffUserId: null, staffName: null };
     }
     throw new HttpError(409, "slot_full", "That time was just taken by another candidate. Please pick another time.");
   });

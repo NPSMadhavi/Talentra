@@ -20,6 +20,7 @@ import {
   finalRoundOf,
   formatYmd,
   generateOfferDraft,
+  getEmployerSignature,
   OFFER_RESPONSE_DAYS,
   offerMeta,
   offerPdfFor,
@@ -214,6 +215,7 @@ export const uploadOfferTemplate = ah(async (req, res) => {
     rawText = defaultOfferTemplateText();
   }
 
+  const existingSig = await getEmployerSignature(tenant.id);
   const parsedStructure = await parseOfferTemplateWithAi(rawText, fileName);
 
   await prisma.offerTemplate.updateMany({
@@ -227,12 +229,68 @@ export const uploadOfferTemplate = ah(async (req, res) => {
       name,
       fileName,
       rawText,
-      parsedStructure: parsedStructure as unknown as Prisma.InputJsonValue,
+      parsedStructure: {
+        ...(parsedStructure as unknown as Record<string, unknown>),
+        ...(existingSig ? { employerSignature: existingSig } : {}),
+      } as Prisma.InputJsonValue,
       isActive: true,
     },
   });
 
   res.json({ ok: true, template });
+});
+
+/**
+ * PUT /api/t/:slug/lifecycle/offer-signature
+ * Saves the company's authorized e-signature (name, designation, and optional JPEG data URL)
+ * to be embedded automatically into every offer letter PDF sent to candidates.
+ */
+export const saveOfferSignature = ah(async (req, res) => {
+  const tenant = tenantOf(req);
+  const name = String(req.body?.name ?? "").trim().slice(0, 120);
+  const title = String(req.body?.title ?? "").trim().slice(0, 120) || "Authorized Signatory";
+  const rawImg = typeof req.body?.imageDataUrl === "string" ? req.body.imageDataUrl.trim() : "";
+
+  if (!name && !rawImg) {
+    throw badRequest("Enter a signatory name or draw/upload an e-signature.");
+  }
+  if (rawImg && (!/^data:image\/jpe?g;base64,[A-Za-z0-9+/=]+$/i.test(rawImg) || rawImg.length > 500_000)) {
+    throw badRequest("Signature image must be a valid JPEG under 350 KB.");
+  }
+
+  const employerSignature = {
+    name: name || "Authorized Signatory",
+    title,
+    imageDataUrl: rawImg || null,
+    updatedAt: new Date().toISOString(),
+  };
+
+  const target = await prisma.offerTemplate.findFirst({
+    where: { tenantId: tenant.id },
+    orderBy: [{ isActive: "desc" }, { updatedAt: "desc" }],
+  });
+  if (target) {
+    const prev = (target.parsedStructure && typeof target.parsedStructure === "object"
+      ? target.parsedStructure
+      : {}) as Record<string, unknown>;
+    await prisma.offerTemplate.update({
+      where: { id: target.id },
+      data: { parsedStructure: { ...prev, employerSignature } as Prisma.InputJsonValue },
+    });
+  } else {
+    await prisma.offerTemplate.create({
+      data: {
+        tenantId: tenant.id,
+        name: "Default Offer Template",
+        fileName: "default-signature-store.txt",
+        rawText: defaultOfferTemplateText(),
+        parsedStructure: { employerSignature } as Prisma.InputJsonValue,
+        isActive: false,
+      },
+    });
+  }
+
+  res.json({ ok: true, employerSignature });
 });
 
 /**
@@ -812,10 +870,12 @@ export const getOfferPipeline = ah(async (req, res) => {
     };
   });
 
+  const employerSignature = await getEmployerSignature(tenant.id);
   res.json({
     ok: true,
     today,
     template: template ? { id: template.id, name: template.name, fileName: template.fileName, createdAt: template.createdAt } : null,
+    employerSignature,
     documentConfigs: docConfigs,
     items,
   });

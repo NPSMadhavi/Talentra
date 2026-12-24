@@ -428,7 +428,7 @@ export function OverviewPage() {
       pillTone = "primary";
       nextTitle = "Choose a time for your interview";
     }
-    nextSub = "Round 3. A conversation with the hiring team about your experience, the role and your questions.";
+    nextSub = "";
     chips = ["60 min", "Video call", `with ${tenant.name || "Hiring Team"}`];
     const rId = action?.type === "BOOK_INTERVIEW" || action?.type === "ATTEND_INTERVIEW" ? action.roundId : "round-3";
     nextHref = `${base}/interviews/${rId}`;
@@ -834,9 +834,6 @@ export function OverviewPage() {
                           </button>
                         ))}
                       </div>
-                      <p className="mt-2 text-[12px] text-[#5d6985]">
-                        Times are first come, first served. Greyed-out times are already taken or clash with another round you booked.
-                      </p>
                     </div>
                   )}
                 </div>

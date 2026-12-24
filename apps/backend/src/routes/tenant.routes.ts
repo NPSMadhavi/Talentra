@@ -83,6 +83,7 @@ tenantRoutes.post("/workflow/applications/:appId/screening/override-score", ...s
 
 tenantRoutes.get("/lifecycle/state", ...staff, lc.getLifecycleState);
 tenantRoutes.post("/lifecycle/offer-template", ...staff, documentUpload.single("file"), lc.uploadOfferTemplate);
+tenantRoutes.put("/lifecycle/offer-signature", ...staff, lc.saveOfferSignature);
 tenantRoutes.post("/lifecycle/offers/generate", ...staff, lc.generateOfferForCandidate);
 tenantRoutes.post("/lifecycle/offers/:offerId/approve-send", ...staff, lc.approveAndSendOffer);
 tenantRoutes.put("/lifecycle/offers/:offerId/letter", ...staff, lc.updateOfferLetterText);

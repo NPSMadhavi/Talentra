@@ -110,7 +110,7 @@ export const bookSlot = ah(async (req, res) => {
   if (rescheduling && round.scheduledStart && round.scheduledStart.getTime() - now.getTime() < CHANGE_CUTOFF) {
     throw conflict("too_late_to_change");
   }
-  let slot: { startsAt: Date; staffUserId?: string };
+  let slot: { startsAt: Date; staffUserId?: string | null };
   if (usesRecruiterSlots(round)) {
     // Recruiter-offered times: first come, first served; never two rounds at once for one candidate.
     const startsAt = parseTimeId(slotId);

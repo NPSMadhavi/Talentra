@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Check, File, Plus, Shield, Sparkle, Trash, X } from "@/components/ui/icons";
+import { api, tp } from "@/lib/api";
 
 interface DocConfigItem {
   id?: string;
@@ -60,22 +61,22 @@ export function DocumentChecklistModule({
 
   const loadState = async () => {
     try {
-      const res = await fetch(`/api/t/${tenant.slug}/lifecycle/state`, { credentials: "include" });
-      if (res.ok) {
-        const data = await res.json();
-        setConfigs(Array.isArray(data.documentConfigs) ? data.documentConfigs : []);
-        const eligible = (Array.isArray(data.applications) ? data.applications : []).filter(
-          (a: LifecycleApp) =>
-            a.onboardingTasks?.length > 0 ||
-            a.offer?.status === "ACCEPTED" ||
-            a.offer?.status === "SENT" ||
-            a.stage === "OFFER" ||
-            a.stage === "HIRED",
-        );
-        setApps(eligible);
-      }
+      const data = await api<{ documentConfigs?: DocConfigItem[]; applications?: LifecycleApp[] }>(
+        tp(tenant.slug, "/lifecycle/state"),
+        { portal: "admin" },
+      );
+      setConfigs(Array.isArray(data.documentConfigs) ? data.documentConfigs : []);
+      const eligible = (Array.isArray(data.applications) ? data.applications : []).filter(
+        (a: LifecycleApp) =>
+          a.onboardingTasks?.length > 0 ||
+          a.offer?.status === "ACCEPTED" ||
+          a.offer?.status === "SENT" ||
+          a.stage === "OFFER" ||
+          a.stage === "HIRED",
+      );
+      setApps(eligible);
     } catch {
-      // ignore transient fetch error
+      setNotice("Could not load document checklist. Please refresh.");
     } finally {
       setLoading(false);
     }
@@ -88,18 +89,16 @@ export function DocumentChecklistModule({
   const handleSaveConfigs = async (nextConfigs: DocConfigItem[]) => {
     setSaving(true);
     try {
-      const res = await fetch(`/api/t/${tenant.slug}/lifecycle/document-configs`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json", "x-verity-csrf": "1" },
-        credentials: "include",
-        body: JSON.stringify({ items: nextConfigs }),
-      });
-      if (res.ok) {
-        const data = await res.json();
-        setConfigs(data.items || nextConfigs);
-        setNotice("Checklist updated.");
-        window.setTimeout(() => setNotice(null), 3000);
-      }
+      const data = await api<{ items?: DocConfigItem[] }>(
+        tp(tenant.slug, "/lifecycle/document-configs"),
+        { method: "PUT", json: { items: nextConfigs }, portal: "admin" },
+      );
+      setConfigs(data.items || nextConfigs);
+      setNotice("Checklist updated.");
+      window.setTimeout(() => setNotice(null), 3000);
+    } catch {
+      setNotice("Could not save document. Please try again.");
+      window.setTimeout(() => setNotice(null), 3500);
     } finally {
       setSaving(false);
     }
@@ -135,14 +134,11 @@ export function DocumentChecklistModule({
       : window.prompt("Reason for rejection:", "Please re-upload a clearer document.");
     if (!verified && reviewerNote === null) return;
 
-    const res = await fetch(`/api/t/${tenant.slug}/lifecycle/documents/${taskId}/verify`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "x-verity-csrf": "1" },
-      credentials: "include",
-      body: JSON.stringify({ verified, reviewerNote }),
-    });
-    if (res.ok) {
-      const data = await res.json();
+    try {
+      const data = await api<{ allMandatoryVerified?: boolean }>(
+        tp(tenant.slug, `/lifecycle/documents/${taskId}/verify`),
+        { method: "POST", json: { verified, reviewerNote }, portal: "admin" },
+      );
       setNotice(
         data.allMandatoryVerified
           ? "All mandatory documents verified! Candidate moved to Onboarding."
@@ -152,6 +148,9 @@ export function DocumentChecklistModule({
       );
       window.setTimeout(() => setNotice(null), 3500);
       void loadState();
+    } catch {
+      setNotice("Could not update document status. Please try again.");
+      window.setTimeout(() => setNotice(null), 3500);
     }
   };
 
