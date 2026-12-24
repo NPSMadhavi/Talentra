@@ -1,5 +1,6 @@
 import { LiveKitRoom as Room, RoomAudioRenderer, VideoConference, type LocalUserChoices } from "@livekit/components-react";
 import type { JoinTokenDto } from "@verity/shared";
+import "./LiveKitRoom.css";
 
 /** The live interview: connects to LiveKit with a server-minted token and the devices chosen in the lobby. */
 export function LiveKitRoom({
@@ -14,7 +15,7 @@ export function LiveKitRoom({
   onError: (e: unknown) => void;
 }) {
   return (
-    <div data-lk-theme="default" className="h-[min(78vh,760px)] overflow-hidden rounded-3xl">
+    <div data-lk-theme="default" className="talentra-interview-room h-[min(78vh,760px)] overflow-hidden rounded-3xl">
       <Room
         serverUrl={conn.url}
         token={conn.token}

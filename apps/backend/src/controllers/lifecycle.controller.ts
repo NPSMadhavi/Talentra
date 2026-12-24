@@ -810,23 +810,23 @@ export const getOfferPipeline = ah(async (req, res) => {
       },
       offer: offer
         ? {
-            id: offer.id,
-            status: offerStatus,
-            annualCtc: offer.annualCtc,
-            ctc: offer.ctcBreakdown,
-            joiningDate: meta?.joiningDate ?? null,
-            location: meta?.location ?? null,
-            department: meta?.department ?? null,
-            templateName: meta?.templateName ?? null,
-            generatedText: offer.generatedText,
-            terms: offer.terms,
-            approvedBy: offer.approvedBy,
-            sentAt: offer.sentAt,
-            respondBy: offer.respondBy,
-            respondedAt: offer.respondedAt,
-            signatureName: offer.signatureName,
-            declineReason: offer.declineReason,
-          }
+          id: offer.id,
+          status: offerStatus,
+          annualCtc: offer.annualCtc,
+          ctc: offer.ctcBreakdown,
+          joiningDate: meta?.joiningDate ?? null,
+          location: meta?.location ?? null,
+          department: meta?.department ?? null,
+          templateName: meta?.templateName ?? null,
+          generatedText: offer.generatedText,
+          terms: offer.terms,
+          approvedBy: offer.approvedBy,
+          sentAt: offer.sentAt,
+          respondBy: offer.respondBy,
+          respondedAt: offer.respondedAt,
+          signatureName: offer.signatureName,
+          declineReason: offer.declineReason,
+        }
         : null,
       documents: app.onboardingTasks.map((t) => ({
         id: t.id,
@@ -844,16 +844,16 @@ export const getOfferPipeline = ah(async (req, res) => {
       })),
       joining: joining
         ? {
-            status: joining.negotiationStatus,
-            proposedDate: joining.proposedDate ? dateToYmd(joining.proposedDate) : null,
-            candidateRequestedDate: joining.candidateRequestedDate ? dateToYmd(joining.candidateRequestedDate) : null,
-            candidateReason: joining.candidateReason,
-            confirmedDate: confirmedYmd,
-            location: joining.location,
-            arrivalTime: joining.arrivalTime,
-            notes: joining.notes,
-            onboardedAt: joining.onboardedAt,
-          }
+          status: joining.negotiationStatus,
+          proposedDate: joining.proposedDate ? dateToYmd(joining.proposedDate) : null,
+          candidateRequestedDate: joining.candidateRequestedDate ? dateToYmd(joining.candidateRequestedDate) : null,
+          candidateReason: joining.candidateReason,
+          confirmedDate: confirmedYmd,
+          location: joining.location,
+          arrivalTime: joining.arrivalTime,
+          notes: joining.notes,
+          onboardedAt: joining.onboardedAt,
+        }
         : null,
       negotiations: app.negotiations.map((n) => ({
         id: n.id,
@@ -904,11 +904,11 @@ export const updatePayrollEmployee = ah(async (req, res) => {
 
   const salaryNorm = hasSalaryChange
     ? normalizeSalaryFigures({
-        annualSalary: body.annualSalary !== undefined ? Number(body.annualSalary) : existing.annualSalary,
-        monthlySalary: body.monthlySalary !== undefined ? Number(body.monthlySalary) : undefined,
-        perHourCharge: body.perHourCharge !== undefined ? Number(body.perHourCharge) : undefined,
-        salaryType: body.salaryType || existing.salaryType,
-      })
+      annualSalary: body.annualSalary !== undefined ? Number(body.annualSalary) : existing.annualSalary,
+      monthlySalary: body.monthlySalary !== undefined ? Number(body.monthlySalary) : undefined,
+      perHourCharge: body.perHourCharge !== undefined ? Number(body.perHourCharge) : undefined,
+      salaryType: body.salaryType || existing.salaryType,
+    })
     : null;
 
   const nextBreakdown = salaryNorm
@@ -931,13 +931,13 @@ export const updatePayrollEmployee = ah(async (req, res) => {
       ...(body.employmentType ? { employmentType: String(body.employmentType).trim() } : {}),
       ...(salaryNorm
         ? {
-            salaryType: salaryNorm.salaryType,
-            perHourCharge: salaryNorm.perHourCharge,
-            monthlySalary: salaryNorm.monthlySalary,
-            annualSalary: salaryNorm.annualSalary,
-            annualCtc: salaryNorm.annualSalary,
-            ctcBreakdown: nextBreakdown as unknown as Prisma.InputJsonValue,
-          }
+          salaryType: salaryNorm.salaryType,
+          perHourCharge: salaryNorm.perHourCharge,
+          monthlySalary: salaryNorm.monthlySalary,
+          annualSalary: salaryNorm.annualSalary,
+          annualCtc: salaryNorm.annualSalary,
+          ctcBreakdown: nextBreakdown as unknown as Prisma.InputJsonValue,
+        }
         : {}),
       ...(body.status ? { status: String(body.status).trim() } : {}),
     },

@@ -1,3 +1,4 @@
+import { useInterviewFullscreen } from "@/hooks/useInterviewFullscreen";
 import { useState, useEffect } from "react";
 import { PreJoin, type LocalUserChoices } from "@livekit/components-react";
 import "@livekit/components-styles";
@@ -24,7 +25,7 @@ interface AdminInterviewRoomModalProps {
   scheduledTimeLabel?: string;
   interviewer: AdminInterviewerInfo;
   onJoinStarted?: (interviewer: AdminInterviewerInfo) => void;
-  onMarkCompleted?: (interviewer: AdminInterviewerInfo, notes: string) => void;
+  onMarkCompleted?: (interviewer: AdminInterviewerInfo, notes: string) => Promise<void> | void;
 }
 
 export function AdminInterviewRoomModal({
@@ -41,12 +42,15 @@ export function AdminInterviewRoomModal({
   onJoinStarted,
   onMarkCompleted,
 }: AdminInterviewRoomModalProps) {
+  const { enterFullscreen, exitFullscreen } = useInterviewFullscreen();
+  useEffect(() => { if (!open) exitFullscreen(); }, [open, exitFullscreen]);
   const [choices, setChoices] = useState<LocalUserChoices | null>(null);
   const [conn, setConn] = useState<JoinTokenDto | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [joining, setJoining] = useState(false);
   const [notes, setNotes] = useState("");
   const [completedSaved, setCompletedSaved] = useState(false);
+  const [completing, setCompleting] = useState(false);
 
   useEffect(() => {
     if (!open) {
@@ -61,6 +65,7 @@ export function AdminInterviewRoomModal({
   if (!open) return null;
 
   const handleJoin = async (userChoices: LocalUserChoices) => {
+    enterFullscreen();
     setError(null);
     setJoining(true);
     try {
@@ -78,20 +83,27 @@ export function AdminInterviewRoomModal({
       setChoices(userChoices);
       onJoinStarted?.(interviewer);
     } catch (err: any) {
+      exitFullscreen();
       setError(err?.message || "Could not connect to LiveKit server. Check LIVEKIT_URL configuration.");
     } finally {
       setJoining(false);
     }
   };
 
-  const handleComplete = () => {
-    onMarkCompleted?.(interviewer, notes);
-    setCompletedSaved(true);
-    setTimeout(() => {
-      onClose();
-    }, 800);
+  const handleComplete = async () => {
+    if (completing || completedSaved) return;
+    setCompleting(true);
+    setError(null);
+    try {
+      await onMarkCompleted?.(interviewer, notes);
+      setCompletedSaved(true);
+      setTimeout(onClose, 800);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not complete interview");
+    } finally {
+      setCompleting(false);
+    }
   };
-
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 backdrop-blur-sm p-4">
       <div className="w-full max-w-5xl rounded-2xl border border-line bg-white shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
@@ -187,6 +199,7 @@ export function AdminInterviewRoomModal({
                 conn={conn}
                 choices={choices}
                 onLeave={() => {
+                  exitFullscreen();
                   setChoices(null);
                   setConn(null);
                 }}
@@ -213,7 +226,7 @@ export function AdminInterviewRoomModal({
               <button
                 type="button"
                 onClick={handleComplete}
-                disabled={completedSaved}
+                disabled={completedSaved || completing}
                 className="shrink-0 flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white px-4 py-2.5 text-xs font-bold shadow-xs transition-colors cursor-pointer"
               >
                 <Check size={14} />

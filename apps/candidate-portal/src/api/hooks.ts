@@ -296,7 +296,8 @@ export const useOverview = (slug: string, id: string) =>
       if (d?.screening === "CHECKING") return 3000;
       // The live task is being generated: show its button as soon as it is ready.
       if (d?.nextAction.type === "TAKE_LIVE_TASK" && !d.nextAction.ready) return 5000;
-      return false;
+      // Keep interview status current while the page stays open.
+      return 60_000;
     },
   });
 
@@ -398,6 +399,7 @@ export const useInterviews = (slug: string, appId: string) =>
     queryKey: qk.interviews(slug, appId),
     queryFn: () => api<{ items: InterviewRoundDto[] }>(tp(slug, `/applications/${appId}/interviews`)).then((r) => r.items),
     enabled: Boolean(slug && appId),
+    refetchInterval: 60_000,
   });
 
 export const useInterview = (slug: string, id: string) =>

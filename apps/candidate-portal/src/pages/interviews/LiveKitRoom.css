@@ -1,0 +1,26 @@
+.talentra-interview-room[data-lk-theme="default"] {
+    color-scheme: light;
+    --lk-bg: #F4F8FC;
+    --lk-bg2: #FFFFFF;
+    --lk-bg3: #EDF3F9;
+    --lk-bg4: #E2EAF3;
+    --lk-bg5: #CFDCEB;
+    --lk-fg: #0B1F4D;
+    --lk-fg2: #1E325C;
+    --lk-fg3: #334B73;
+    --lk-fg4: #5B6B88;
+    --lk-fg5: #5B6B88;
+    --lk-border-color: #E2EAF3;
+    --lk-accent-bg: rgb(var(--brand, 79 70 229));
+    --lk-accent-fg: rgb(var(--brand-fg, 255 255 255));
+    --lk-control-fg: #0B1F4D;
+    --lk-control-bg: #FFFFFF;
+    --lk-control-hover-bg: #EDF3F9;
+    --lk-control-active-bg: #E2EAF3;
+    --lk-control-active-hover-bg: #CFDCEB;
+}
+
+.talentra-interview-room .lk-participant-metadata-item {
+    background-color: rgba(255, 255, 255, 0.94);
+    color: #0B1F4D;
+}

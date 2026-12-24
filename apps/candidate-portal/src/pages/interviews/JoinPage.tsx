@@ -1,3 +1,4 @@
+import { useInterviewFullscreen } from "@/hooks/useInterviewFullscreen";
 import { fetchJoinToken, useInterview, useMe, useCandidateContext } from "@/api/hooks";
 import { useTenantCtx } from "@/components/layout/TenantContext";
 import { Button } from "@/components/ui/Button";
@@ -19,6 +20,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { LiveKitRoom } from "./LiveKitRoom";
 
 export function JoinPage() {
+  const { enterFullscreen, exitFullscreen } = useInterviewFullscreen();
   const tenant = useTenantCtx();
   const { t } = useTranslation();
   const f = useFormat();
@@ -46,6 +48,7 @@ export function JoinPage() {
   const isRound3 = sequence >= 3 && !isRound1 && !isRound2;
 
   const [left, setLeft] = useState(false);
+  useEffect(() => { if (left) exitFullscreen(); }, [left, exitFullscreen]);
   const [passingRound, setPassingRound] = useState(false);
   const proctor = useProctoring(tenant.slug);
   const [r3Violations, setR3Violations] = useState<Array<{ id: string; eventType: string; description: string; timestamp: string }>>([]);
@@ -83,7 +86,7 @@ export function JoinPage() {
               displaysCount: r3PortMonitor.displaysCount,
             },
           }),
-        }).catch(() => {});
+        }).catch(() => { });
         return next;
       });
     },
@@ -136,7 +139,7 @@ export function JoinPage() {
           portMonitorConnected: r3PortMonitor.connected,
         },
       }),
-    }).catch(() => {});
+    }).catch(() => { });
   }, [isRound3, choices, left, tenant.slug, appId]);
 
   // Round 3 tab focus & Port Monitor 4899 proctoring
@@ -165,7 +168,7 @@ export function JoinPage() {
               displaysCount: r3PortMonitor.displaysCount,
             },
           }),
-        }).catch(() => {});
+        }).catch(() => { });
         return next;
       });
     };
@@ -232,7 +235,7 @@ export function JoinPage() {
           }
           broadcast.close();
         }
-      } catch {}
+      } catch { }
     }, 4000);
 
     return () => {
@@ -266,7 +269,7 @@ export function JoinPage() {
             navigate(u.pathname + u.search + u.hash, { replace: true });
             return;
           }
-        } catch {}
+        } catch { }
         window.location.href = assessmentUrl;
       } else {
         navigate(assessmentUrl, { replace: true });
@@ -285,8 +288,8 @@ export function JoinPage() {
   const roundTitle = isRound1
     ? "Round 1: Technical & Architecture Practical Assignment"
     : isRound2
-    ? "Round 2: Live Technical & System Deep-Dive"
-    : "Round 3: Leadership, Product Strategy & Culture Alignment";
+      ? "Round 2: Live Technical & System Deep-Dive"
+      : "Round 3: Leadership, Product Strategy & Culture Alignment";
 
   const panelName = (round.data?.panelists ?? []).map((p) => p.name).join(" & ") || "Hiring team";
 
@@ -317,6 +320,7 @@ export function JoinPage() {
   if (round.isPending && !round.data) return <PageLoader />;
 
   const join = async (c: LocalUserChoices) => {
+    enterFullscreen();
     setError(null);
     try {
       const tokenDto = await fetchJoinToken(tenant.slug, roundId);
@@ -324,6 +328,7 @@ export function JoinPage() {
       setChoices(c);
       setLeft(false);
     } catch (e) {
+      exitFullscreen();
       setError(e);
     }
   };
@@ -345,7 +350,7 @@ export function JoinPage() {
               completedAt: new Date().toISOString(),
             },
           }),
-        }).catch(() => {});
+        }).catch(() => { });
       }
       setConn(null);
       setLeft(true);
@@ -647,8 +652,8 @@ export function JoinPage() {
                       s.done
                         ? "bg-emerald-50 border-emerald-200 text-emerald-800"
                         : precheckStep === s.n
-                        ? "bg-ink text-white border-ink"
-                        : "bg-canvas border-line text-ink-muted"
+                          ? "bg-ink text-white border-ink"
+                          : "bg-canvas border-line text-ink-muted"
                     )}
                   >
                     {s.done ? "✓ " : `${s.n}. `}

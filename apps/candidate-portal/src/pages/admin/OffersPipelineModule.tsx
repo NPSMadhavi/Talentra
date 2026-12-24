@@ -284,6 +284,7 @@ export function OffersPipelineModule({
   const openRoom = (item: PipelineItem) => {
     const params = new URLSearchParams({
       tenant: tenant.slug,
+      interviewId: item.finalRound.id,
       roomName: item.finalRound.roomName,
       candidateId: item.id,
       candidateName: item.candidate.name,
@@ -448,7 +449,7 @@ function FinalRoundSection({
   hasTemplate: boolean;
 }) {
   const r = item.finalRound;
-  const [score, setScore] = useState(r.score !== null ? String(r.score) : "");
+  const score = r.score !== null ? String(r.score) : "";
   const [feedback, setFeedback] = useState(r.feedback ?? "");
   const [decision, setDecision] = useState<"SELECTED" | "REJECTED">("SELECTED");
   const [ctc, setCtc] = useState("");
@@ -477,12 +478,13 @@ function FinalRoundSection({
           <p className="font-semibold">{r.attendedAt ? dateTime(r.attendedAt) : "—"}</p>
         </div>
         <div>
-          <p className="text-xs text-ink-muted">Outcome</p>
+          <p className="text-xs text-ink-muted">Hiring decision</p>
           <p className="font-semibold">
             {r.decision === "HIRED" ? "Selected" : r.decision === "REJECTED" ? "Not selected" : "Pending"}
             {r.decidedBy ? ` · ${r.decidedBy}` : ""}
           </p>
         </div>
+        <div><p className="text-xs text-ink-muted">Interview status</p><p className="font-semibold capitalize">{r.status ? r.status.replace(/_/g, " ").toLowerCase() : "Not available"}</p></div>
       </div>
       {decided && r.feedback && <p className="whitespace-pre-line rounded-xl bg-[#F7F9FC] p-3 text-sm">{r.feedback}</p>}
 
@@ -496,11 +498,7 @@ function FinalRoundSection({
 
       {!decided && r.held && (
         <div className="flex flex-col gap-3 border-t border-line pt-3">
-          <div className="grid gap-3 sm:grid-cols-[140px_1fr]">
-            <label className="flex flex-col gap-1 text-xs font-semibold text-ink-muted">
-              Score (0–100)
-              <input className={inputCls} inputMode="numeric" value={score} onChange={(e) => setScore(e.target.value.replace(/[^\d]/g, "").slice(0, 3))} />
-            </label>
+          <div className="grid gap-3">
             <label className="flex flex-col gap-1 text-xs font-semibold text-ink-muted">
               Interview feedback
               <textarea className={inputCls} rows={3} value={feedback} onChange={(e) => setFeedback(e.target.value)} />

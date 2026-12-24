@@ -1,3 +1,4 @@
+import { api, tp } from "@/lib/api";
 import { useState, useMemo, useEffect } from "react";
 import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/Button";
@@ -199,6 +200,17 @@ export function InterviewsModule({
       localStorage.setItem("bh_admin_interviews", JSON.stringify(interviews));
     } catch {}
   }, [interviews]);
+  useEffect(() => {
+    const syncLocalInterviews = (event: StorageEvent) => {
+      if (event.key !== "bh_admin_interviews" || !event.newValue) return;
+      try {
+        const stored = JSON.parse(event.newValue) as InterviewItem[];
+        if (Array.isArray(stored)) setInterviews((prev) => [...prev.filter((item) => !item.id.startsWith("int-")), ...stored.filter((item) => typeof item.id === "string" && item.id.startsWith("int-"))]);
+      } catch {}
+    };
+    window.addEventListener("storage", syncLocalInterviews);
+    return () => window.removeEventListener("storage", syncLocalInterviews);
+  }, []);
 
   // 3. INTERVIEW LIST STATE
   const [interviewTab, setInterviewTab] = useState<"UPCOMING" | "PAST">("UPCOMING");
@@ -461,6 +473,7 @@ export function InterviewsModule({
 
     const params = new URLSearchParams({
       tenant: tenant.slug,
+      interviewId: interview.id,
       roomName: interview.roomName || `bh-int-${interview.id}`,
       candidateId: interview.candidateId || "",
       candidateName: interview.candidateName,
@@ -1252,7 +1265,12 @@ export function InterviewsModule({
               )
             );
           }}
-          onMarkCompleted={(interviewer) => {
+          onMarkCompleted={async (interviewer) => {
+            if (!joiningInterview.id.startsWith("int-")) {
+              await api(tp(tenant.slug, `/admin/interviews/${encodeURIComponent(joiningInterview.id)}/complete?notify=false`), { method: "POST" });
+              window.dispatchEvent(new Event("bh_application_updated"));
+            }
+
             setInterviews((prev) =>
               prev.map((item) =>
                 item.id === joiningInterview.id

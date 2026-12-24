@@ -305,12 +305,12 @@ export const updateStaff = ah(async (req, res) => {
       : []),
     ...(passwordHash
       ? [
-          prisma.passwordCredential.upsert({
-            where: { userId: admin.userId },
-            create: { userId: admin.userId, passwordHash },
-            update: { passwordHash },
-          }),
-        ]
+        prisma.passwordCredential.upsert({
+          where: { userId: admin.userId },
+          create: { userId: admin.userId, passwordHash },
+          update: { passwordHash },
+        }),
+      ]
       : []),
   ]);
   res.json(updated);
@@ -345,12 +345,12 @@ export const updateMyProfile = ah(async (req, res) => {
     }),
     ...(passwordHash
       ? [
-          prisma.passwordCredential.upsert({
-            where: { userId: user.id },
-            create: { userId: user.id, passwordHash },
-            update: { passwordHash },
-          }),
-        ]
+        prisma.passwordCredential.upsert({
+          where: { userId: user.id },
+          create: { userId: user.id, passwordHash },
+          update: { passwordHash },
+        }),
+      ]
       : []),
   ]);
 
@@ -549,9 +549,9 @@ export const listApplications = ah(async (req, res) => {
   const fileIds = Array.from(new Set(items.map(wantedFile).filter((id): id is string => Boolean(id))));
   const files = fileIds.length > 0
     ? await prisma.fileObject.findMany({
-        where: { id: { in: fileIds }, tenantId: tenantOf(req).id },
-        select: { id: true, originalName: true, mimeType: true, ownerUserId: true },
-      })
+      where: { id: { in: fileIds }, tenantId: tenantOf(req).id },
+      select: { id: true, originalName: true, mimeType: true, ownerUserId: true },
+    })
     : [];
   const fileMap = new Map(files.map((f) => [f.id, f]));
   const rounds = await roundStatusesFor(items.map((a) => a.id));
@@ -851,11 +851,11 @@ export const changeApplicationStage = ah(async (req, res) => {
         holdReason: nextStage === "ON_HOLD" ? note ?? null : null,
         ...(nextStage === "ASSESSMENT"
           ? {
-              screeningResult: {
-                ...existingResult,
-                proctoringReports: [],
-              } as Prisma.InputJsonValue,
-            }
+            screeningResult: {
+              ...existingResult,
+              proctoringReports: [],
+            } as Prisma.InputJsonValue,
+          }
           : {}),
       },
     });
@@ -1198,9 +1198,10 @@ export const createInterviewRound = ah(async (req, res) => {
 
 export const completeInterview = ah(async (req, res) => {
   const round = await tenantRound(req, req.params.id!);
+  if (round.status === "COMPLETED") { res.json(round); return; }
   if (round.status !== "SCHEDULED") throw conflict("interview_not_scheduled");
   const updated = await prisma.interviewRound.update({ where: { id: round.id }, data: { status: "COMPLETED" } });
-  await publishMilestone({
+  if (req.query.notify !== "false") await publishMilestone({
     applicationId: round.applicationId,
     type: "interview_completed",
     data: { roundId: round.id, title: round.title },

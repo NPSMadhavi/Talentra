@@ -1,3 +1,4 @@
+import { useInterviewFullscreen } from "@/hooks/useInterviewFullscreen";
 import { useEffect, useMemo, useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
 import {
@@ -38,6 +39,7 @@ function CustomInterviewerStage({
   taskSubmitted,
   onCompleteInterview,
   completedSaved,
+  completing,
   notes,
   onChangeNotes,
   onRoomAlert,
@@ -54,6 +56,7 @@ function CustomInterviewerStage({
   taskSubmitted: boolean;
   onCompleteInterview: () => void;
   completedSaved: boolean;
+  completing: boolean;
   notes: string;
   onChangeNotes: (v: string) => void;
   onRoomAlert?: (item: ProctorAlertItem) => void;
@@ -95,12 +98,12 @@ function CustomInterviewerStage({
 
   useEffect(() => {
     if (!localParticipant) return;
-    localParticipant.setMicrophoneEnabled(!micMuted).catch(() => {});
+    localParticipant.setMicrophoneEnabled(!micMuted).catch(() => { });
   }, [localParticipant, micMuted]);
 
   useEffect(() => {
     if (!localParticipant) return;
-    localParticipant.setCameraEnabled(!camOff).catch(() => {});
+    localParticipant.setCameraEnabled(!camOff).catch(() => { });
   }, [localParticipant, camOff]);
 
   const screenTracks = useTracks([{ source: Track.Source.ScreenShare, withPlaceholder: false }]);
@@ -131,11 +134,10 @@ function CustomInterviewerStage({
             </div>
             <div className="flex items-center gap-2">
               <span
-                className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold ${
-                  taskSubmitted
-                    ? "border-emerald-200 bg-emerald-50 text-emerald-700"
-                    : "border-slate-200 bg-slate-50 text-slate-600"
-                }`}
+                className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold ${taskSubmitted
+                  ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                  : "border-slate-200 bg-slate-50 text-slate-600"
+                  }`}
               >
                 {taskSubmitted ? "Task submitted" : "Task not submitted"}
               </span>
@@ -176,11 +178,10 @@ function CustomInterviewerStage({
                 Face: {candidateCam ? "Verified" : "Waiting"}
               </span>
               <span
-                className={`rounded-lg px-2.5 py-0.5 text-[11px] font-semibold ${
-                  hardwareStatus.displaysCount > 1 || hardwareStatus.usbCount > 0
-                    ? "bg-rose-100 text-rose-800"
-                    : "bg-emerald-50 text-emerald-700"
-                }`}
+                className={`rounded-lg px-2.5 py-0.5 text-[11px] font-semibold ${hardwareStatus.displaysCount > 1 || hardwareStatus.usbCount > 0
+                  ? "bg-rose-100 text-rose-800"
+                  : "bg-emerald-50 text-emerald-700"
+                  }`}
               >
                 Displays: {hardwareStatus.displaysCount > 1 ? `${hardwareStatus.displaysCount} (External)` : "One"}
                 {hardwareStatus.usbCount > 0 ? ` • USB: ${hardwareStatus.usbCount}` : ""}
@@ -192,11 +193,10 @@ function CustomInterviewerStage({
                 Audit log · {auditLogs.length}
               </span>
               <span
-                className={`rounded-lg border px-2 py-0.5 font-semibold ${
-                  flagCount > 0
-                    ? "border-rose-200 bg-rose-50 text-rose-700"
-                    : "border-slate-200 bg-slate-50 text-slate-700"
-                }`}
+                className={`rounded-lg border px-2 py-0.5 font-semibold ${flagCount > 0
+                  ? "border-rose-200 bg-rose-50 text-rose-700"
+                  : "border-slate-200 bg-slate-50 text-slate-700"
+                  }`}
               >
                 Flags · {flagCount}
               </span>
@@ -209,13 +209,12 @@ function CustomInterviewerStage({
                 <div className="flex items-center gap-3 min-w-0">
                   <span className="text-[11px] font-mono text-slate-400 shrink-0">{log.timestamp}</span>
                   <span
-                    className={`h-2 w-2 rounded-full shrink-0 ${
-                      log.severity === "CRITICAL" || log.severity === "HIGH"
-                        ? "bg-rose-500"
-                        : log.severity === "MEDIUM"
+                    className={`h-2 w-2 rounded-full shrink-0 ${log.severity === "CRITICAL" || log.severity === "HIGH"
+                      ? "bg-rose-500"
+                      : log.severity === "MEDIUM"
                         ? "bg-amber-400"
                         : "bg-slate-400"
-                    }`}
+                      }`}
                   />
                   <span className="text-slate-700 truncate">{log.description}</span>
                 </div>
@@ -270,11 +269,10 @@ function CustomInterviewerStage({
               onClick={onToggleMic}
               title={micMuted ? "Unmute" : "Mute"}
               aria-label={micMuted ? "Unmute" : "Mute"}
-              className={`flex-1 flex items-center justify-center rounded-xl border py-2.5 transition-colors cursor-pointer ${
-                micMuted
-                  ? "border-rose-300 bg-rose-50 text-rose-700"
-                  : "border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-800"
-              }`}
+              className={`flex-1 flex items-center justify-center rounded-xl border py-2.5 transition-colors cursor-pointer ${micMuted
+                ? "border-rose-300 bg-rose-50 text-rose-700"
+                : "border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-800"
+                }`}
             >
               {micMuted ? (
                 <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -298,11 +296,10 @@ function CustomInterviewerStage({
               onClick={onToggleCam}
               title={camOff ? "Camera on" : "Camera off"}
               aria-label={camOff ? "Camera on" : "Camera off"}
-              className={`flex-1 flex items-center justify-center rounded-xl border py-2.5 transition-colors cursor-pointer ${
-                camOff
-                  ? "border-rose-300 bg-rose-50 text-rose-700"
-                  : "border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-800"
-              }`}
+              className={`flex-1 flex items-center justify-center rounded-xl border py-2.5 transition-colors cursor-pointer ${camOff
+                ? "border-rose-300 bg-rose-50 text-rose-700"
+                : "border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-800"
+                }`}
             >
               {camOff ? (
                 <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -329,11 +326,11 @@ function CustomInterviewerStage({
             <button
               type="button"
               onClick={onCompleteInterview}
-              disabled={completedSaved}
+              disabled={completedSaved || completing}
               className="flex-1 flex items-center justify-center gap-1.5 rounded-xl bg-[#007EA7] hover:opacity-95 disabled:opacity-60 text-white py-2 text-xs font-bold cursor-pointer"
             >
               <Check size={14} />
-              <span>{completedSaved ? "Completed ✓" : "Complete Interview"}</span>
+              <span>{completedSaved ? "Completed ✓" : completing ? "Saving..." : "Complete Interview"}</span>
             </button>
             <button
               type="button"
@@ -350,6 +347,7 @@ function CustomInterviewerStage({
 }
 
 export function AdminInterviewRoomPage() {
+  const { enterFullscreen, exitFullscreen } = useInterviewFullscreen();
   const { tenant } = useParams();
   const [searchParams] = useSearchParams();
 
@@ -362,6 +360,7 @@ export function AdminInterviewRoomPage() {
   const interviewerName = searchParams.get("interviewerName") || "Interviewer";
   const interviewerEmail = searchParams.get("interviewerEmail") || "";
   const slotId = searchParams.get("slotId") || "";
+  const interviewId = searchParams.get("interviewId") || "";
 
   const [choices, setChoices] = useState<LocalUserChoices | null>(null);
   const [conn, setConn] = useState<JoinTokenDto | null>(null);
@@ -380,9 +379,10 @@ export function AdminInterviewRoomPage() {
     setNotes(val);
     try {
       localStorage.setItem(`bh_interview_notes_${roomName}`, val);
-    } catch {}
+    } catch { }
   };
   const [completedSaved, setCompletedSaved] = useState(false);
+  const [completing, setCompleting] = useState(false);
   const [elapsedSec, setElapsedSec] = useState(0);
   const [alerts, setAlerts] = useState<ProctorAlertItem[]>([]);
   const [auditLogs, setAuditLogs] = useState<ProctorAlertItem[]>(() => [
@@ -495,7 +495,7 @@ export function AdminInterviewRoomPage() {
             });
           }
         }
-      } catch {}
+      } catch { }
     };
 
     void pollTelemetry();
@@ -507,8 +507,10 @@ export function AdminInterviewRoomPage() {
   }, [tenantSlug, candidateId]);
 
   const [leftCall, setLeftCall] = useState(false);
+  useEffect(() => { if (leftCall) exitFullscreen(); }, [leftCall, exitFullscreen]);
 
   const handleJoin = async (userChoices: LocalUserChoices) => {
+    enterFullscreen();
     setLeftCall(false);
     setError(null);
     setJoining(true);
@@ -536,24 +538,32 @@ export function AdminInterviewRoomPage() {
         actor: "Interviewer",
       });
     } catch (err: unknown) {
+      exitFullscreen();
       setError(err instanceof Error ? err.message : "Could not connect to LiveKit server.");
     } finally {
       setJoining(false);
     }
   };
 
-  useEffect(() => {
-    void handleJoin({
-      username: interviewerName,
-      videoEnabled: true,
-      audioEnabled: true,
-      videoDeviceId: "",
-      audioDeviceId: "",
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tenantSlug, roomName]);
 
-  const handleComplete = () => {
+  const handleComplete = async () => {
+    if (completing || completedSaved) return;
+    setCompleting(true);
+    try {
+      if (interviewId && !interviewId.startsWith("int-")) {
+        await api(tp(tenantSlug, `/admin/interviews/${encodeURIComponent(interviewId)}/complete?notify=false`), { method: "POST" });
+      } else if (interviewId.startsWith("int-")) {
+        const stored = JSON.parse(localStorage.getItem("bh_admin_interviews") || "[]") as Array<Record<string, unknown>>;
+        if (!Array.isArray(stored) || !stored.some((item) => item.id === interviewId)) throw new Error("Interview not found in local storage.");
+        localStorage.setItem("bh_admin_interviews", JSON.stringify(stored.map((item) => item.id === interviewId ? { ...item, status: "COMPLETED", interviewerName, updatedOn: "Completed just now" } : item)));
+      } else if (!slotId) {
+        throw new Error("Cannot save completion without an interview ID. Reopen the room from the interview list.");
+      }
+    } catch (err) {
+      window.alert(err instanceof Error ? err.message : "Could not save interview completion.");
+      setCompleting(false);
+      return;
+    }
     try {
       if (slotId) {
         const raw = localStorage.getItem("bh_interview_slots_all");
@@ -563,22 +573,23 @@ export function AdminInterviewRoomPage() {
             const updated = parsed.map((s: Record<string, unknown>) =>
               s.id === slotId
                 ? {
-                    ...s,
-                    status: "COMPLETED",
-                    interviewerName,
-                    interviewerEmail,
-                    conductedByName: interviewerName,
-                    conductedByEmail: interviewerEmail,
-                    notes: notes || s.notes,
-                  }
+                  ...s,
+                  status: "COMPLETED",
+                  interviewerName,
+                  interviewerEmail,
+                  conductedByName: interviewerName,
+                  conductedByEmail: interviewerEmail,
+                  notes: notes || s.notes,
+                }
                 : s
             );
             localStorage.setItem("bh_interview_slots_all", JSON.stringify(updated));
           }
         }
       }
-    } catch {}
+    } catch { }
     setCompletedSaved(true);
+    setCompleting(false);
   };
 
   const remSec = Math.max(0, 60 * 60 - elapsedSec);
@@ -693,12 +704,7 @@ export function AdminInterviewRoomPage() {
                 </button>
               </>
             ) : (
-              <div className="space-y-1">
-                <h2 className="text-base font-bold text-slate-900">Joining Interview Room...</h2>
-                <p className="text-xs text-slate-500">
-                  Connecting {interviewerName} with {candidateName}
-                </p>
-              </div>
+              <div className="space-y-3"><h2 className="text-base font-bold text-slate-900">{joining ? "Joining Interview Room..." : "Ready to join"}</h2><p className="text-xs text-slate-500">{interviewerName} with {candidateName}</p>{!joining && <button type="button" onClick={() => void handleJoin({ username: interviewerName, videoEnabled: true, audioEnabled: true, videoDeviceId: "", audioDeviceId: "" })} className="rounded-xl bg-[#007EA7] px-4 py-2 text-xs font-bold text-white hover:opacity-90">Join Interview</button>}</div>
             )}
           </div>
         </div>
@@ -734,6 +740,7 @@ export function AdminInterviewRoomPage() {
             taskSubmitted={completedSaved}
             onCompleteInterview={handleComplete}
             completedSaved={completedSaved}
+            completing={completing}
             notes={notes}
             onChangeNotes={handleNotesChange}
             onRoomAlert={pushAlert}
@@ -749,45 +756,42 @@ export function AdminInterviewRoomPage() {
             const isInfo = a.severity === "INFO";
             const isMed = a.severity === "MEDIUM";
             return (
-            <div
-              key={a.id}
-              className={`rounded-xl border bg-white p-3.5 shadow-2xl flex items-start gap-3 ${
-                isInfo ? "border-emerald-300" : isMed ? "border-amber-300" : "border-rose-300"
-              }`}
-            >
               <div
-                className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${
-                  isInfo
+                key={a.id}
+                className={`rounded-xl border bg-white p-3.5 shadow-2xl flex items-start gap-3 ${isInfo ? "border-emerald-300" : isMed ? "border-amber-300" : "border-rose-300"
+                  }`}
+              >
+                <div
+                  className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${isInfo
                     ? "bg-emerald-100 text-emerald-700"
                     : isMed
                       ? "bg-amber-100 text-amber-700"
                       : "bg-rose-100 text-rose-600"
-                }`}
-              >
-                <Alert size={16} />
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center justify-between gap-2">
-                  <span
-                    className={`text-[11px] font-extrabold uppercase tracking-wide ${
-                      isInfo ? "text-emerald-700" : isMed ? "text-amber-700" : "text-rose-700"
                     }`}
-                  >
-                    {a.eventType.replace(/_/g, " ")}
-                  </span>
-                  <span className="text-[10px] text-slate-400 font-mono">{a.timestamp}</span>
+                >
+                  <Alert size={16} />
                 </div>
-                <p className="text-xs text-slate-800 mt-0.5 leading-snug">{a.description}</p>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span
+                      className={`text-[11px] font-extrabold uppercase tracking-wide ${isInfo ? "text-emerald-700" : isMed ? "text-amber-700" : "text-rose-700"
+                        }`}
+                    >
+                      {a.eventType.replace(/_/g, " ")}
+                    </span>
+                    <span className="text-[10px] text-slate-400 font-mono">{a.timestamp}</span>
+                  </div>
+                  <p className="text-xs text-slate-800 mt-0.5 leading-snug">{a.description}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setAlerts((prev) => prev.filter((item) => item.id !== a.id))}
+                  className="text-slate-400 hover:text-slate-700 cursor-pointer"
+                  title="Dismiss"
+                >
+                  <X size={14} />
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => setAlerts((prev) => prev.filter((item) => item.id !== a.id))}
-                className="text-slate-400 hover:text-slate-700 cursor-pointer"
-                title="Dismiss"
-              >
-                <X size={14} />
-              </button>
-            </div>
             );
           })}
         </div>
