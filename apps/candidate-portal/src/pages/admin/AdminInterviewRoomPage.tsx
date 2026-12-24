@@ -43,6 +43,7 @@ function CustomInterviewerStage({
   notes,
   onChangeNotes,
   onRoomAlert,
+  onBothJoinedChange,
 }: {
   candidateName: string;
   interviewerName: string;
@@ -60,16 +61,21 @@ function CustomInterviewerStage({
   notes: string;
   onChangeNotes: (v: string) => void;
   onRoomAlert?: (item: ProctorAlertItem) => void;
+  onBothJoinedChange?: (joined: boolean) => void;
 }) {
   const { localParticipant } = useLocalParticipant();
   const room = useRoomContext();
 
   useEffect(() => {
-    if (!room || !onRoomAlert) return;
+    if (!room) return;
+    const syncRemote = () => {
+      onBothJoinedChange?.(room.remoteParticipants.size > 0);
+    };
     const nowTs = () =>
       new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
     const onParticipantConnected = (p: { name?: string; identity?: string }) => {
-      onRoomAlert({
+      syncRemote();
+      onRoomAlert?.({
         id: `pjoin-${Date.now()}`,
         eventType: "CANDIDATE_JOINED",
         description: `${p.name || candidateName} joined the live interview call`,
@@ -79,7 +85,8 @@ function CustomInterviewerStage({
       });
     };
     const onParticipantDisconnected = (p: { name?: string; identity?: string }) => {
-      onRoomAlert({
+      syncRemote();
+      onRoomAlert?.({
         id: `pleft-${Date.now()}`,
         eventType: "CANDIDATE_LEFT",
         description: `${p.name || candidateName} disconnected from the call`,
@@ -88,13 +95,17 @@ function CustomInterviewerStage({
         actor: "Candidate",
       });
     };
+    syncRemote();
     room.on(RoomEvent.ParticipantConnected, onParticipantConnected);
     room.on(RoomEvent.ParticipantDisconnected, onParticipantDisconnected);
+    room.on(RoomEvent.Connected, syncRemote);
     return () => {
       room.off(RoomEvent.ParticipantConnected, onParticipantConnected);
       room.off(RoomEvent.ParticipantDisconnected, onParticipantDisconnected);
+      room.off(RoomEvent.Connected, syncRemote);
+      onBothJoinedChange?.(false);
     };
-  }, [room, candidateName, onRoomAlert]);
+  }, [room, candidateName, onRoomAlert, onBothJoinedChange]);
 
   useEffect(() => {
     if (!localParticipant) return;
@@ -384,6 +395,7 @@ export function AdminInterviewRoomPage() {
   const [completedSaved, setCompletedSaved] = useState(false);
   const [completing, setCompleting] = useState(false);
   const [elapsedSec, setElapsedSec] = useState(0);
+  const [bothJoined, setBothJoined] = useState(false);
   const [alerts, setAlerts] = useState<ProctorAlertItem[]>([]);
   const [auditLogs, setAuditLogs] = useState<ProctorAlertItem[]>(() => [
     {
@@ -419,10 +431,10 @@ export function AdminInterviewRoomPage() {
   };
 
   useEffect(() => {
-    if (!conn) return;
+    if (!conn || !bothJoined) return;
     const t = window.setInterval(() => setElapsedSec((s) => s + 1), 1000);
     return () => window.clearInterval(t);
-  }, [conn]);
+  }, [conn, bothJoined]);
 
   // Poll backend proctoring telemetry + listen for live BroadcastChannel alerts
   useEffect(() => {
@@ -592,9 +604,10 @@ export function AdminInterviewRoomPage() {
     setCompleting(false);
   };
 
-  const remSec = Math.max(0, 60 * 60 - elapsedSec);
-  const mm = String(Math.floor(remSec / 60)).padStart(2, "0");
-  const ss = String(remSec % 60).padStart(2, "0");
+  const hrs = Math.floor(elapsedSec / 3600);
+  const mm = String(Math.floor((elapsedSec % 3600) / 60)).padStart(2, "0");
+  const ss = String(elapsedSec % 60).padStart(2, "0");
+  const elapsedLabel = hrs > 0 ? `${String(hrs).padStart(2, "0")}:${mm}:${ss}` : `${mm}:${ss}`;
 
   return (
     <div className="h-screen w-screen overflow-hidden bg-[#F6F8F7] text-slate-900 flex flex-col">
@@ -618,7 +631,7 @@ export function AdminInterviewRoomPage() {
             Live
           </span>
           <span className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-mono font-bold text-slate-800">
-            {mm}:{ss}
+            {bothJoined ? elapsedLabel : "00:00"}
           </span>
           {conn && (
             <button
@@ -726,6 +739,7 @@ export function AdminInterviewRoomPage() {
           <CustomInterviewerStage
             candidateName={candidateName}
             interviewerName={interviewerName}
+            onBothJoinedChange={setBothJoined}
             onLeave={() => {
               setLeftCall(true);
               setChoices(null);

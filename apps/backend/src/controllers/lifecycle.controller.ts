@@ -766,6 +766,12 @@ export const getOfferPipeline = ah(async (req, res) => {
     const round = finalRoundOfApp(app);
     if (!round) return [];
     const offer = app.offer;
+    const attended = Boolean(round.attendanceJoinedAt);
+    const hasDecisionOrOffer = Boolean(offer || round.hrDecision === FINAL_ROUND_SELECTED || round.hrDecision === "REJECTED" || app.stage === "HIRED");
+    // Only completed final interviews that the candidate attended appear in Offers & Onboarding.
+    if (!hasDecisionOrOffer && !(round.status === "COMPLETED" && attended)) {
+      return [];
+    }
     const offerStatus = offer?.status === "SENT" && offer.respondBy < now ? "EXPIRED" : offer?.status;
     const held = round.status === "COMPLETED" || Boolean(round.scheduledStart && round.scheduledStart <= now);
     const joining = app.joiningDetails;

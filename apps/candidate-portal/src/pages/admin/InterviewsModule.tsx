@@ -46,6 +46,11 @@ export interface InterviewItem {
   endTime?: string;
   durationMinutes?: number;
   outcome?: "PASSED" | "FAILED";
+  candidateAttended?: boolean;
+  attendanceJoinedAt?: string | null;
+  attendanceLeftAt?: string | null;
+  attendedMinutes?: number | null;
+  hrDecision?: string | null;
   proctoringFlags?: number;
   proctoringNote?: string;
   taskSummary?: string;
@@ -729,6 +734,11 @@ export function InterviewsModule({
                   <h1 className="truncate text-[27px] font-semibold tracking-tight text-[#14211D]">
                     {selectedInterview.candidateName}
                   </h1>
+                  {selectedInterview.candidateEmail && (
+                    <p className="mt-0.5 truncate text-xs font-medium text-[#007EA7]">
+                      {selectedInterview.candidateEmail}
+                    </p>
+                  )}
                   <p className="mt-0.5 truncate text-sm text-[#687771]">
                     Round {selectedInterview.roundNumber || 1} · {selectedInterview.roundName.replace(/^Round \d+:\s*/i, "")} · {selectedInterview.jobTitle}
                   </p>
@@ -736,51 +746,23 @@ export function InterviewsModule({
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              {selectedInterview.status !== "COMPLETED" && selectedInterview.status !== "ON_HOLD" && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setHoldReasonInput(selectedInterview.holdReason || "");
-                    setHoldInterview(selectedInterview);
-                  }}
-                  className="rounded-xl border border-[#DDE7E2] bg-white px-4 py-2.5 text-sm font-semibold text-[#33423C] hover:bg-[#F5F8F6]"
-                >
-                  Put on hold
-                </button>
-              )}
-              {selectedInterview.status === "COMPLETED" &&
-                ((selectedInterview.roundNumber || 1) >= 3 || /round 3|manager|hr/i.test(selectedInterview.roundName)) && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const reason = "Not selected after Round 3 interview evaluation";
-                        const updatedApps = applications.map((application) =>
-                          application.id === selectedInterview.candidateId ||
-                          application.candidateName === selectedInterview.candidateName ||
-                          (selectedInterview.candidateEmail && application.email === selectedInterview.candidateEmail)
-                            ? { ...application, stage: "REJECTED", rejectionReason: reason }
-                            : application
-                        );
-                        onUpdateApplications?.(updatedApps);
-                        localStorage.setItem("bh_admin_applications", JSON.stringify(updatedApps));
-                        setNotice(`Marked ${selectedInterview.candidateName} as Not Selected.`);
-                      }}
-                      className="rounded-xl border border-rose-200 bg-white px-4 py-2.5 text-sm font-semibold text-rose-700 hover:bg-rose-50"
-                    >
-                      Not selected
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setCtcInput("1800000");
-                        setCtcModalInterview(selectedInterview);
-                      }}
-                      className="rounded-xl bg-[#007EA7] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#0B1B48]"
-                    >
-                      Set CTC &amp; create offer
-                    </button>
-                  </>
+              {selectedInterview.status !== "ON_HOLD" &&
+                (selectedInterview.status !== "COMPLETED" || selectedInterview.candidateAttended === false) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setHoldReasonInput(
+                        selectedInterview.holdReason ||
+                          (selectedInterview.status === "COMPLETED" && selectedInterview.candidateAttended === false
+                            ? "Candidate did not join the interview"
+                            : ""),
+                      );
+                      setHoldInterview(selectedInterview);
+                    }}
+                    className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-sm font-semibold text-amber-800 hover:bg-amber-100"
+                  >
+                    Put on hold
+                  </button>
                 )}
               <button
                 type="button"
@@ -810,10 +792,15 @@ export function InterviewsModule({
                       : selectedSchedule?.timeLabel || "Time to be confirmed",
                   },
                   {
-                    label: "Duration",
-                    value: selectedInterview.durationMinutes || selectedInterviewRound?.durationMinutes
-                      ? `${selectedInterview.durationMinutes || selectedInterviewRound?.durationMinutes} min`
-                      : "Not set",
+                    label: "Time taken",
+                    value:
+                      selectedInterview.candidateAttended && typeof selectedInterview.attendedMinutes === "number"
+                        ? `${selectedInterview.attendedMinutes} min`
+                        : selectedInterview.status === "COMPLETED" && selectedInterview.candidateAttended === false
+                          ? "Candidate not joined"
+                          : selectedInterview.durationMinutes || selectedInterviewRound?.durationMinutes
+                            ? `${selectedInterview.durationMinutes || selectedInterviewRound?.durationMinutes} min`
+                            : "Not set",
                   },
                   { label: "Interviewer", value: selectedInterview.interviewerName || "Not assigned" },
                 ].map((item) => (
@@ -865,24 +852,33 @@ export function InterviewsModule({
             <aside className="space-y-5">
               <Card className="rounded-2xl border-[#E3ECE8] p-5">
                 <h2 className="text-base font-semibold text-[#14211D]">Outcome</h2>
-                <div className="mt-4 flex items-center gap-3 rounded-2xl bg-[#EEF5F2] px-4 py-3.5">
-                  <span className={`flex h-9 w-9 items-center justify-center rounded-full text-white ${
-                    selectedInterview.outcome === "FAILED" ? "bg-rose-600" : "bg-[#007EA7]"
-                  }`}>
-                    {selectedInterview.outcome === "FAILED" ? <X size={17} /> : <Check size={17} />}
-                  </span>
-                  <span className="text-base font-semibold text-[#14211D]">
-                    {selectedInterview.outcome === "PASSED"
-                      ? "Passed"
-                      : selectedInterview.outcome === "FAILED"
-                        ? "Not selected"
-                        : selectedInterview.status === "COMPLETED"
-                          ? "Completed"
-                          : selectedInterview.status === "ON_HOLD"
-                            ? "On hold"
-                            : "Upcoming"}
-                  </span>
-                </div>
+                {(() => {
+                  const notJoined =
+                    selectedInterview.status === "COMPLETED" && selectedInterview.candidateAttended === false;
+                  const attendedDone =
+                    selectedInterview.status === "COMPLETED" && selectedInterview.candidateAttended !== false;
+                  const toneBg = notJoined || selectedInterview.status === "ON_HOLD"
+                    ? "bg-amber-50"
+                    : "bg-[#EEF5F2]";
+                  const iconBg = notJoined || selectedInterview.status === "ON_HOLD"
+                    ? "bg-amber-500"
+                    : "bg-[#007EA7]";
+                  const label = selectedInterview.status === "ON_HOLD"
+                    ? "On hold"
+                    : notJoined
+                      ? "Candidate not joined"
+                      : attendedDone
+                        ? "Interview done"
+                        : "Upcoming";
+                  return (
+                    <div className={`mt-4 flex items-center gap-3 rounded-2xl px-4 py-3.5 ${toneBg}`}>
+                      <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white ${iconBg}`}>
+                        {notJoined || selectedInterview.status === "ON_HOLD" ? <Clock size={17} /> : <Check size={17} />}
+                      </span>
+                      <span className="text-base font-semibold text-[#14211D]">{label}</span>
+                    </div>
+                  );
+                })()}
               </Card>
 
               <Card className="rounded-2xl border-[#E3ECE8] p-5">

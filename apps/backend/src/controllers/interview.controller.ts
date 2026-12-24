@@ -233,6 +233,12 @@ export const createJoinToken = ah(async (req, res) => {
     name: profile ? `${profile.firstName} ${profile.lastName}` : (user.displayName ?? user.email),
     ttlSeconds: (closes - now) / 1000,
   });
+  if (!round.attendanceJoinedAt) {
+    await prisma.interviewRound.update({
+      where: { id: round.id },
+      data: { attendanceJoinedAt: new Date() },
+    });
+  }
   await internalEvent(round.applicationId, "interview_joined", { roundId: round.id }, user.id);
   res.json(token);
 });

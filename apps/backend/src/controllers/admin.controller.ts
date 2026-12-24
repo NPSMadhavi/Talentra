@@ -707,19 +707,38 @@ export const listInterviews = ah(async (req, res) => {
     (r) => !/live\s*task|practical\s*assessment|technical\s*mcq|round\s*[12]\b/i.test(r.title),
   );
   res.json({
-    items: faceToFaceRounds.map((round) => ({
-      id: round.id,
-      roundName: round.title,
-      roundNumber: round.sequence,
-      candidateName: round.application.user.displayName || round.application.user.email,
-      candidateEmail: round.application.user.email,
-      jobTitle: round.application.job.title,
-      scheduledAt: round.scheduledStart?.toISOString() || "",
-      durationMinutes: round.durationMinutes,
-      interviewerName: round.panelists.map((panelist) => panelist.name).join(", ") || "Unassigned",
-      status: round.status,
-      roomName: round.roomName,
-    })),
+    items: faceToFaceRounds.map((round) => {
+      const joinedAt = round.attendanceJoinedAt;
+      const leftAt = round.attendanceLeftAt;
+      const attended = Boolean(joinedAt);
+      let attendedMinutes: number | null = null;
+      if (joinedAt) {
+        const endMs = leftAt
+          ? leftAt.getTime()
+          : round.status === "COMPLETED" && round.scheduledEnd
+            ? Math.max(joinedAt.getTime(), round.scheduledEnd.getTime())
+            : Date.now();
+        attendedMinutes = Math.max(1, Math.round((endMs - joinedAt.getTime()) / 60_000));
+      }
+      return {
+        id: round.id,
+        roundName: round.title,
+        roundNumber: round.sequence,
+        candidateName: round.application.user.displayName || round.application.user.email,
+        candidateEmail: round.application.user.email,
+        jobTitle: round.application.job.title,
+        scheduledAt: round.scheduledStart?.toISOString() || "",
+        durationMinutes: round.durationMinutes,
+        interviewerName: round.panelists.map((panelist) => panelist.name).join(", ") || "Unassigned",
+        status: round.status,
+        roomName: round.roomName,
+        candidateAttended: attended,
+        attendanceJoinedAt: joinedAt?.toISOString() || null,
+        attendanceLeftAt: leftAt?.toISOString() || null,
+        attendedMinutes,
+        hrDecision: round.hrDecision || null,
+      };
+    }),
   });
 });
 
