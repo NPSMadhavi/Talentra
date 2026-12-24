@@ -999,30 +999,6 @@ export function OverviewPage() {
             <>
               <div className="l" />
               <div className="r">
-                <button
-                  type="button"
-                  className={currentIdx === 4 ? "v19-lnk q" : "v19-lnk q"}
-                  onClick={() => setChangingSlot(true)}
-                >
-                  <Clock size={16} />
-                  Change time
-                </button>
-                <button
-                  type="button"
-                  className="v19-btn g"
-                  onClick={() => {
-                    downloadIcs(
-                      currentIdx === 3 ? "Talentra AI — Live Task" : "Talentra AI — Interview",
-                      bookedStartIso || undefined,
-                      bookedEndIso || undefined,
-                      "Video call",
-                    );
-                    showToast("Added to your calendar.");
-                  }}
-                >
-                  <Calendar size={16} />
-                  Add to calendar
-                </button>
                 {nextHref && (
                   <button type="button" className="v19-btn p" onClick={() => navigate(nextHref!)}>
                     <Video size={16} />
