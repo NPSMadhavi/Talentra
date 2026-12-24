@@ -4679,224 +4679,30 @@ export function AdminDashboard() {
                                     </span>
                                     <div>
                                       <h4 className="text-sm font-bold text-ink">
-                                        Round 3 Compensation &amp; Final CTC
+                                        Offer &amp; CTC
                                       </h4>
                                       <span className="text-xs text-ink-muted">
-                                        {activeReviewApp.finalCtc ? `Approved CTC: S$${activeReviewApp.finalCtc}` : "Enter approved CTC & prepare offer"}
+                                        {(() => {
+                                          const liveOffer = (activeReviewApp as { offer?: { annualCtc?: number | null; status?: string | null } | null }).offer;
+                                          return liveOffer?.annualCtc
+                                            ? `CTC: ${Number(liveOffer.annualCtc).toLocaleString()} · ${String(liveOffer.status || "DRAFT").replace(/_/g, " ")}`
+                                            : "Managed in Offers & Onboarding";
+                                        })()}
                                       </span>
                                     </div>
                                   </div>
-                                  <div className="flex items-center gap-2.5">
-                                    {activeReviewApp.finalCtc && (
-                                      <span className="rounded-full bg-emerald-100 text-emerald-800 px-2.5 py-0.5 text-xs font-bold shrink-0">
-                                        CTC Saved: S${activeReviewApp.finalCtc}
-                                      </span>
-                                    )}
-                                    <svg
-                                      className={`h-4 w-4 shrink-0 text-ink-muted transition-transform duration-200 ${reviewRound3Open ? "rotate-180" : ""}`}
-                                      viewBox="0 0 24 24"
-                                      fill="none"
-                                      stroke="currentColor"
-                                      strokeWidth="2"
-                                      strokeLinecap="round"
-                                      strokeLinejoin="round"
-                                    >
-                                      <path d="m6 9 6 6 6-6" />
-                                    </svg>
-                                  </div>
-                                </button>
-                                {reviewRound3Open && (
-                                  <div className="border-t border-line px-4 py-4 space-y-4">
-
-                                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                                  <div>
-                                    <label className="block text-[11px] font-bold text-ink-muted mb-1">Annual CTC (SGD S$)</label>
-                                    <input
-                                      type="text"
-                                      value={round3CtcInput}
-                                      onChange={(e) => setRound3CtcInput(e.target.value)}
-                                      placeholder="e.g. 120,000"
-                                      className="w-full rounded-xl border border-line bg-white px-3 py-2 text-xs font-bold text-ink focus:border-indigo-500 focus:outline-none"
-                                    />
-                                  </div>
-                                  <div>
-                                    <label className="block text-[11px] font-bold text-ink-muted mb-1">CTC in Words</label>
-                                    <input
-                                      type="text"
-                                      value={round3CtcWordsInput}
-                                      onChange={(e) => setRound3CtcWordsInput(e.target.value)}
-                                      placeholder="e.g. One Hundred Twenty Thousand SGD"
-                                      className="w-full rounded-xl border border-line bg-white px-3 py-2 text-xs text-ink focus:border-indigo-500 focus:outline-none"
-                                    />
-                                  </div>
-                                  <div>
-                                    <label className="block text-[11px] font-bold text-ink-muted mb-1">Joining Date</label>
-                                    <input
-                                      type="text"
-                                      value={round3JoiningDateInput}
-                                      onChange={(e) => setRound3JoiningDateInput(e.target.value)}
-                                      placeholder="e.g. 15 Dec 2026"
-                                      className="w-full rounded-xl border border-line bg-white px-3 py-2 text-xs text-ink focus:border-indigo-500 focus:outline-none"
-                                    />
-                                  </div>
-                                  <div>
-                                    <label className="block text-[11px] font-bold text-ink-muted mb-1">Work Location</label>
-                                    <input
-                                      type="text"
-                                      value={round3WorkLocInput}
-                                      onChange={(e) => setRound3WorkLocInput(e.target.value)}
-                                      placeholder="e.g. Visakhapatnam (Hybrid)"
-                                      className="w-full rounded-xl border border-line bg-white px-3 py-2 text-xs text-ink focus:border-indigo-500 focus:outline-none"
-                                    />
-                                  </div>
-                                </div>
-
-                                <div className="flex flex-wrap items-center justify-between gap-2">
                                   <Button
                                     size="sm"
                                     variant="ghost"
-                                    onClick={() => {
-                                      const reason = "Not selected after Round 3 interview evaluation";
-                                      const updatedApps = applications.map((a) =>
-                                        a.id === activeReviewApp.id
-                                          ? { ...a, stage: "REJECTED" as const, rejectionReason: reason }
-                                          : a
-                                      );
-                                      setApplications(updatedApps);
-                                      localStorage.setItem("bh_admin_applications", JSON.stringify(updatedApps));
-                                      setActiveReviewApp((prev) =>
-                                        prev ? { ...prev, stage: "REJECTED", rejectionReason: reason } : prev
-                                      );
-                                      showFeedback("Candidate marked as Not Selected (Terminated).");
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setActiveReviewApp(null);
+                                      switchTab("offers");
                                     }}
-                                    className="text-rose-600 hover:bg-rose-50 border border-rose-200 text-xs font-semibold"
                                   >
-                                    Not Selected (Terminate)
+                                    Open in Offers &amp; Onboarding →
                                   </Button>
-                                  <div className="flex flex-wrap items-center gap-2">
-                                    <Button
-                                      size="sm"
-                                      variant="primary"
-                                      onClick={() => {
-                                        const cleanCtc = round3CtcInput.trim() || "18,00,000";
-                                        const ctcWords = round3CtcWordsInput.trim() || "Eighteen Lakhs Only";
-                                        const joinDt = round3JoiningDateInput.trim() || "1st of next month";
-                                        const workLoc = round3WorkLocInput.trim() || "Hybrid";
-
-                                        const updatedApps = applications.map((a) =>
-                                          a.id === activeReviewApp.id
-                                            ? {
-                                              ...a,
-                                              round3Completed: true,
-                                              finalCtc: cleanCtc,
-                                              ctcInWords: ctcWords,
-                                              joiningDate: joinDt,
-                                              workLocation: workLoc,
-                                            }
-                                            : a
-                                        );
-                                        setApplications(updatedApps);
-                                        localStorage.setItem("bh_admin_applications", JSON.stringify(updatedApps));
-                                        setActiveReviewApp((prev) =>
-                                          prev
-                                            ? {
-                                              ...prev,
-                                              round3Completed: true,
-                                              finalCtc: cleanCtc,
-                                              ctcInWords: ctcWords,
-                                              joiningDate: joinDt,
-                                              workLocation: workLoc,
-                                            }
-                                            : prev
-                                        );
-
-                                        // Create/update Offer Draft (status: DRAFT) for admin review before sending
-                                        try {
-                                          const rawOffers = localStorage.getItem("bh_offers_list");
-                                          const offersList = rawOffers ? JSON.parse(rawOffers) : [];
-                                          const arr = Array.isArray(offersList) ? offersList : [];
-                                          const existingIdx = arr.findIndex((o: any) => o.candidateId === activeReviewApp.id);
-                                          const offerDate = new Date().toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
-                                          const draftRecord = {
-                                            ...(existingIdx >= 0 ? arr[existingIdx] : {}),
-                                            id: existingIdx >= 0 ? arr[existingIdx].id : `offer-${activeReviewApp.id}-${Date.now()}`,
-                                            candidateId: activeReviewApp.id,
-                                            candidateName: activeReviewApp.candidateName || "Candidate",
-                                            candidateEmail: activeReviewApp.email,
-                                            candidateAddress: activeReviewApp.city || "India",
-                                            jobTitle: activeReviewApp.jobTitle,
-                                            department: activeReviewApp.department || "Engineering",
-                                            reportingManager: loggedInAdmin.name,
-                                            companyName: tenant.name || "Talentra AI",
-                                            companyAddress: "Technology Park, Cyber City",
-                                            companyEmail: "hr@talentra.sg",
-                                            companyWebsite: "https://talentra.sg",
-                                            contactNumber: "+91 800-555-0199",
-                                            offerDate,
-                                            referenceNo: `BH/${new Date().getFullYear()}/${activeReviewApp.id.slice(-4).toUpperCase()}`,
-                                            joiningDate: joinDt,
-                                            workLocation: workLoc,
-                                            annualCtc: cleanCtc,
-                                            ctcInWords: ctcWords,
-                                            employmentType: "Full-Time",
-                                            probationPeriod: "3 Months",
-                                            workingDays: "Monday to Friday",
-                                            workingHours: "9:30 AM to 6:30 PM",
-                                            noticePeriodProbation: "30",
-                                            noticePeriodConfirmed: "60",
-                                            offerExpiryDate: new Date(Date.now() + 7 * 24 * 3600 * 1000).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }),
-                                            hrManagerName: loggedInAdmin.name,
-                                            hrDesignation: "Talent & HR Lead",
-                                            status: "DRAFT",
-                                            issuedAt: "Draft ready for review",
-                                            offerLetterName: `${(activeReviewApp.candidateName || "Candidate").replace(/\s+/g, "_")}_Offer_Letter.pdf`,
-                                          };
-                                          if (existingIdx >= 0) {
-                                            arr[existingIdx] = draftRecord;
-                                          } else {
-                                            arr.unshift(draftRecord);
-                                          }
-                                          localStorage.setItem("bh_offers_list", JSON.stringify(arr));
-                                          localStorage.setItem(`bh_offer_${activeReviewApp.id}`, JSON.stringify(draftRecord));
-                                        } catch { }
-
-                                        showFeedback(`✓ CTC (S$${cleanCtc}) saved & Offer Draft prepared for review!`);
-                                      }}
-                                    >
-                                      Save CTC &amp; Prepare Offer Draft
-                                    </Button>
-                                    <Button
-                                      size="sm"
-                                      variant="ghost"
-                                      onClick={() => {
-                                        setActiveReviewApp(null);
-                                        setActiveTab("offers");
-                                      }}
-                                    >
-                                      Review &amp; Approve Offer →
-                                    </Button>
-                                  </div>
-                                </div>
-
-                                <CandidateCtcApprovalBox
-                                  tenantSlug={tenantSlug}
-                                  applicationId={activeReviewApp.id}
-                                  candidateName={activeReviewApp.candidateName || activeReviewApp.email}
-                                  ctcInput={round3CtcInput}
-                                  joiningDateInput={round3JoiningDateInput}
-                                  locationInput={round3WorkLocInput}
-                                  onOfferSent={() => {
-                                    const updatedApps = applications.map((a) =>
-                                      a.id === activeReviewApp.id ? { ...a, stage: "OFFER" as const } : a,
-                                    );
-                                    setApplications(updatedApps);
-                                    localStorage.setItem("bh_admin_applications", JSON.stringify(updatedApps));
-                                    setActiveReviewApp((prev) => (prev ? { ...prev, stage: "OFFER" } : prev));
-                                    showFeedback("Offer Letter approved & emailed to candidate!", "success");
-                                  }}
-                                />
-                                  </div>
-                                )}
+                                </button>
                               </div>
                             );
                           })()}

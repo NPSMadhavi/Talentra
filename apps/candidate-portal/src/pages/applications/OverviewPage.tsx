@@ -419,20 +419,29 @@ export function OverviewPage() {
     nextCta = "Respond to joining date";
     bottomLeft = "";
   } else if (action?.type === "BOOK_INTERVIEW" || action?.type === "ATTEND_INTERVIEW" || currentIdx === 4) {
-    if (isSlotBooked) {
+    const canJoinNow = isSlotBooked || action?.type === "ATTEND_INTERVIEW";
+    if (canJoinNow) {
       pillLabel = "Booked";
       pillTone = "ok";
-      nextTitle = "Your interview is booked";
-    } else {
+      nextTitle = isSlotBooked ? "Your interview is booked" : "Your interview is ready";
+      const rId = action?.type === "BOOK_INTERVIEW" || action?.type === "ATTEND_INTERVIEW" ? action.roundId : "round-3";
+      nextHref = `${base}/interviews/${rId}`;
+      nextCta = "Join interview";
+    } else if (slotDays.length > 0) {
       pillLabel = "";
       pillTone = "primary";
       nextTitle = "Choose a time for your interview";
+      nextHref = null;
+      nextCta = "";
+    } else {
+      pillLabel = "";
+      pillTone = "wait";
+      nextTitle = "Interview slots pending";
+      nextHref = null;
+      nextCta = "";
     }
     nextSub = "";
     chips = ["60 min", "Video call", `with ${tenant.name || "Hiring Team"}`];
-    const rId = action?.type === "BOOK_INTERVIEW" || action?.type === "ATTEND_INTERVIEW" ? action.roundId : "round-3";
-    nextHref = `${base}/interviews/${rId}`;
-    nextCta = "Join interview";
     bottomLeft = "";
   } else if (action?.type === "RESPOND_TO_OFFER" || currentIdx === 5) {
     const offerDeclined = offer.data?.status === "DECLINED";

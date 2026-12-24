@@ -301,9 +301,6 @@ export function OffersPipelineModule({
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h2 className="text-[24px] font-bold">Offers &amp; Onboarding</h2>
-          <p className="text-sm text-ink-muted">
-            Final round decision → CTC → offer from your template → candidate signs with documents → joining date → accept as employee.
-          </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <div className="rounded-xl border border-line bg-white px-3 py-2 text-xs">
@@ -422,7 +419,6 @@ export function OffersPipelineModule({
               <DocumentsSection item={selected} busy={busy} run={run} post={post} />
             )}
 
-            {selected.offer?.status === "ACCEPTED" && <JoiningSection item={selected} busy={busy} run={run} post={post} today={data?.today ?? ""} />}
           </div>
         )}
       </div>
@@ -601,7 +597,6 @@ function OfferSection({
     return (
       <Section title="Offer letter">
         {!hasTemplate && <p className="text-sm text-danger">Upload your offer letter template (top right) before generating offers.</p>}
-        <p className="text-sm text-ink-muted">Set the CTC; the offer letter is generated automatically from your uploaded template.</p>
         <OfferTermsForm item={item} submitLabel={o ? "Regenerate offer" : "Generate offer letter"} busy={busy === "generate"} onSubmit={(v) => void generate(v)} />
         {o && (
           <div>
@@ -684,7 +679,6 @@ function OfferSection({
             >
               Approve &amp; send to candidate
             </Button>
-            <span className="text-xs text-ink-muted">The candidate is asked to upload your requested documents, then sign.</span>
           </div>
         </>
       )}

@@ -183,6 +183,68 @@ export function formatCtcTableText(b: CtcBreakdown): string {
   ].join("\n");
 }
 
+function hasUnlabeledBlanks(text: string): boolean {
+  return (
+    /^date\s*:\s*(?:\[[^\]]*\]|_{2,})?\s*$/im.test(text) ||
+    /^to\s*:?\s*$/im.test(text) ||
+    /^dear\s*(?:mr\.?\/ms\.?)?\s*,?\s*(?:\[[^\]]*\]|_{2,})?\s*$/im.test(text) ||
+    /^subject\s*:.*[-–—]\s*(?:\[[^\]]*\]|_{2,})?\s*$/im.test(text) ||
+    /_{3,}/.test(text)
+  );
+}
+
+function fillUnlabeledOfferBlanks(
+  text: string,
+  data: {
+    candidateName: string;
+    candidateEmail: string;
+    candidateAddress: string;
+    jobTitle: string;
+    department: string;
+    employmentType: string;
+    location: string;
+    offerDate: string;
+    offerExpiryDate: string;
+    joiningDate: string;
+    referenceNo: string;
+    annualCtc: number;
+  },
+): string {
+  const ctcStr = formatInr(data.annualCtc);
+  const ctcWords = numberToIndianWords(data.annualCtc);
+  let out = text.replace(/\r\n/g, "\n");
+
+  out = out.replace(/^(date\s*:\s*)(?:\[[^\]]*\]|_{2,})?\s*$/gim, `$1${data.offerDate}`);
+
+  out = out.replace(
+    /^(to\s*:?)\s*\n+(?=(?:subject|dear|re)\s*:?)/gim,
+    `$1\n${data.candidateName}\n${data.candidateAddress}\n${data.candidateEmail}\n\n`,
+  );
+
+  out = out.replace(
+    /^(subject\s*:.*?[-–—:]\s*)(?:\[[^\]]*\]|_{2,})?\s*$/gim,
+    `$1${data.jobTitle}`,
+  );
+
+  out = out.replace(
+    /^(dear\s*)(?:mr\.?\/ms\.?\s*)?(?:\[[^\]]*\]|_{2,})?,?\s*$/gim,
+    `$1${data.candidateName},`,
+  );
+
+  out = out.replace(/^(designation|position|role|job title)(\s*:\s*)(?:\[[^\]]*\]|_{2,})?\s*$/gim, `$1$2${data.jobTitle}`);
+  out = out.replace(/^(department)(\s*:\s*)(?:\[[^\]]*\]|_{2,})?\s*$/gim, `$1$2${data.department}`);
+  out = out.replace(/^(employment type)(\s*:\s*)(?:\[[^\]]*\]|_{2,})?\s*$/gim, `$1$2${data.employmentType}`);
+  out = out.replace(/^(work location|location)(\s*:\s*)(?:\[[^\]]*\]|_{2,})?\s*$/gim, `$1$2${data.location}`);
+  out = out.replace(/^(date of joining|joining date|start date)(\s*:\s*)(?:\[[^\]]*\]|_{2,})?\s*$/gim, `$1$2${data.joiningDate}`);
+  out = out.replace(/^(reference|ref(?:erence)?\s*(?:no|number)?)(\s*:\s*)(?:\[[^\]]*\]|_{2,})?\s*$/gim, `$1$2${data.referenceNo}`);
+  out = out.replace(/^(offer validity|valid until|acceptance due|respond by)(\s*:\s*)(?:\[[^\]]*\]|_{2,})?\s*$/gim, `$1$2${data.offerExpiryDate}`);
+  out = out.replace(/^(annual ctc|total ctc|ctc)(\s*:\s*)(?:\[[^\]]*\]|_{2,})?\s*$/gim, `$1$2${ctcStr} (${ctcWords})`);
+
+  out = out.replace(/\b(I,\s*)_{2,}(\s*,?\s*(?:hereby\s+)?accept)/gi, `$1${data.candidateName}$2`);
+
+  return out;
+}
+
 export async function generateOfferLetterWithAi(input: {
   templateText: string;
   candidateName: string;
@@ -203,6 +265,7 @@ export async function generateOfferLetterWithAi(input: {
   const joiningDate = resolveOfferDate(input.joiningDate, 21);
   const offerDate = resolveOfferDate(undefined, 0);
   const offerExpiryDate = resolveOfferDate(input.offerExpiryDate, 7);
+  const employmentType = input.employmentType || "Full-Time Permanent";
   const execData: ExecutiveOfferData = {
     companyName: input.companyName,
     referenceNo: input.referenceNo,
@@ -214,17 +277,19 @@ export async function generateOfferLetterWithAi(input: {
     candidateAddress: address,
     roleTitle: input.jobTitle,
     department: input.department,
-    employmentType: input.employmentType || "Full-Time Permanent",
+    employmentType,
     workLocation: location,
     annualCtc: input.breakdown.annualCtc,
     bodyText: input.templateText || defaultOfferTemplateText(),
   };
 
-  let filled = bindOfferPlaceholders(input.templateText || defaultOfferTemplateText(), execData);
+  const baseTemplate = input.templateText || defaultOfferTemplateText();
+  let filled = bindOfferPlaceholders(baseTemplate, execData);
+  const needsAi =
+    (!/\{\{\s*(?:candidateName|roleTitle|annualCTC)\s*\}\}/i.test(baseTemplate) || hasUnlabeledBlanks(filled)) &&
+    baseTemplate.trim().length > 60;
 
-  // If the uploaded template had no {{...}} placeholders, let AI bind all unlabeled blanks & sample clauses cleanly
-  const hadPlaceholders = /\{\{\s*[a-zA-Z0-9_]+\s*\}\}/.test(input.templateText || "");
-  if (!hadPlaceholders && (input.templateText || "").trim().length > 60) {
+  if (needsAi) {
     try {
       const aiLetter = await callAiChat({
         systemPrompt: `You are an HR Offer Letter Generator.
@@ -232,7 +297,7 @@ Populate the provided company offer letter template with the exact candidate det
 Replace ALL blanks, underscores, sample amounts, and sample dates inside clauses, while preserving every legal clause, company detail, CIN, address, and Annexure A-D verbatim.
 Where the Compensation Structure / Salary Breakup table belongs, output the single marker line: {{COMPENSATION_TABLE}}
 Do NOT output ASCII dashed lines (----), pipe tables (|), [DD/MM/YYYY], or [Page X of Y]. Return only the clean offer letter body text.`,
-        message: `Template:\n${input.templateText.slice(0, 20000)}\n\nCandidate Details:\nName: ${input.candidateName}\nEmail: ${input.candidateEmail}\nAddress/City: ${address}\nDesignation: ${input.jobTitle}\nDepartment: ${input.department}\nEmployment Type: ${execData.employmentType}\nWork Location: ${location}\nCompany: ${input.companyName}\nOffer Date: ${offerDate}\nAcceptance Deadline: ${offerExpiryDate}\nJoining Date: ${joiningDate}\nReference: ${input.referenceNo}\nAnnual CTC: ${formatInr(input.breakdown.annualCtc)} (${numberToIndianWords(input.breakdown.annualCtc)})`,
+        message: `Template:\n${baseTemplate.slice(0, 20000)}\n\nCandidate Details:\nName: ${input.candidateName}\nEmail: ${input.candidateEmail}\nAddress/City: ${address}\nDesignation: ${input.jobTitle}\nDepartment: ${input.department}\nEmployment Type: ${employmentType}\nWork Location: ${location}\nCompany: ${input.companyName}\nOffer Date: ${offerDate}\nAcceptance Deadline: ${offerExpiryDate}\nJoining Date: ${joiningDate}\nReference: ${input.referenceNo}\nAnnual CTC: ${formatInr(input.breakdown.annualCtc)} (${numberToIndianWords(input.breakdown.annualCtc)})`,
         temperature: 0,
         timeoutMs: 60_000,
       });
@@ -242,6 +307,28 @@ Do NOT output ASCII dashed lines (----), pipe tables (|), [DD/MM/YYYY], or [Page
     } catch (err) {
       logger.warn({ err }, "AI offer population fallback to deterministic binder");
     }
+  }
+
+  filled = fillUnlabeledOfferBlanks(filled, {
+    candidateName: input.candidateName,
+    candidateEmail: input.candidateEmail,
+    candidateAddress: address,
+    jobTitle: input.jobTitle,
+    department: input.department,
+    employmentType,
+    location,
+    offerDate,
+    offerExpiryDate,
+    joiningDate,
+    referenceNo: input.referenceNo,
+    annualCtc: input.breakdown.annualCtc,
+  });
+
+  const ctcTable = formatCtcTableText(input.breakdown);
+  if (/\{\{\s*COMPENSATION_TABLE\s*\}\}/i.test(filled)) {
+    filled = filled.replace(/\{\{\s*COMPENSATION_TABLE\s*\}\}/gi, ctcTable);
+  } else if (!/Basic Salary/i.test(filled) && !/Gross Salary/i.test(filled)) {
+    filled = `${filled.trim()}\n\nCOMPENSATION STRUCTURE\nAnnual CTC: ${formatInr(input.breakdown.annualCtc)} (${numberToIndianWords(input.breakdown.annualCtc)})\n\n${ctcTable}`;
   }
 
   return filled;

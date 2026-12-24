@@ -377,10 +377,17 @@ export function JoinPage() {
             </p>
           </div>
           <div className="flex items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
-              <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
-              Interview Active
-            </span>
+            {left ? (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-700 border border-slate-200">
+                <span className="h-2 w-2 rounded-full bg-slate-400" />
+                Interview Ended
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
+                <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
+                Interview Active
+              </span>
+            )}
             {choices && !left && (
               <Button
                 size="sm"
@@ -590,18 +597,12 @@ export function JoinPage() {
       ) : left ? (
         <div className="card flex flex-col items-center gap-4 py-14 text-center">
           <p className="text-lg font-semibold">{t("interviews.left")}</p>
-          <div className="flex gap-3">
-            <Button onClick={() => setLeft(false)} disabled={!choices}>
-              {t("interviews.rejoin")}
-            </Button>
-            <Button
-              loading={passingRound}
-              onClick={() => void handleConcludeCall()}
-              className="bg-brand text-white font-bold"
-            >
-              {isRound3 ? "Proceed to Job Offer →" : "Proceed to Next Round →"}
-            </Button>
-          </div>
+          <Button
+            onClick={() => navigate(`/${tenant.slug}/applications/${appId}`)}
+            className="bg-brand text-white font-bold"
+          >
+            Back to my application
+          </Button>
         </div>
       ) : isRound3 ? (
         <section className="card flex flex-col items-center gap-4 p-5 md:p-8">

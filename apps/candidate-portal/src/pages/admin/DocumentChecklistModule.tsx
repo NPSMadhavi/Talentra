@@ -3,6 +3,7 @@ import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Check, File, Plus, Shield, Sparkle, Trash, X } from "@/components/ui/icons";
 import { api, tp } from "@/lib/api";
+import { DocumentViewerModal, type ViewableDocument } from "./DocumentViewerModal";
 
 interface DocConfigItem {
   id?: string;
@@ -20,6 +21,7 @@ interface CandidateTask {
   description?: string | null;
   required: boolean;
   status: "PENDING" | "SUBMITTED" | "VERIFIED" | "REJECTED";
+  fileId?: string | null;
   fileName?: string | null;
   reviewerNote?: string | null;
   submittedAt?: string | null;
@@ -50,6 +52,7 @@ export function DocumentChecklistModule({
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [selectedAppId, setSelectedAppId] = useState<string | null>(null);
+  const [busyTaskId, setBusyTaskId] = useState<string | null>(null);
   const [newDoc, setNewDoc] = useState<DocConfigItem>({
     title: "",
     description: "",
@@ -66,15 +69,12 @@ export function DocumentChecklistModule({
         { portal: "admin" },
       );
       setConfigs(Array.isArray(data.documentConfigs) ? data.documentConfigs : []);
-      const eligible = (Array.isArray(data.applications) ? data.applications : []).filter(
-        (a: LifecycleApp) =>
-          a.onboardingTasks?.length > 0 ||
-          a.offer?.status === "ACCEPTED" ||
-          a.offer?.status === "SENT" ||
-          a.stage === "OFFER" ||
-          a.stage === "HIRED",
+      const submittedOnly = (Array.isArray(data.applications) ? data.applications : []).filter((a: LifecycleApp) =>
+        (a.onboardingTasks || []).some(
+          (t) => Boolean(t.fileId) || t.status === "SUBMITTED" || t.status === "VERIFIED" || t.status === "REJECTED",
+        ),
       );
-      setApps(eligible);
+      setApps(submittedOnly);
     } catch {
       setNotice("Could not load document checklist. Please refresh.");
     } finally {
@@ -134,6 +134,7 @@ export function DocumentChecklistModule({
       : window.prompt("Reason for rejection:", "Please re-upload a clearer document.");
     if (!verified && reviewerNote === null) return;
 
+    setBusyTaskId(taskId);
     try {
       const data = await api<{ allMandatoryVerified?: boolean }>(
         tp(tenant.slug, `/lifecycle/documents/${taskId}/verify`),
@@ -143,14 +144,16 @@ export function DocumentChecklistModule({
         data.allMandatoryVerified
           ? "All mandatory documents verified! Candidate moved to Onboarding."
           : verified
-          ? "Document verified."
+          ? "Document approved."
           : "Document rejected.",
       );
       window.setTimeout(() => setNotice(null), 3500);
-      void loadState();
+      await loadState();
     } catch {
       setNotice("Could not update document status. Please try again.");
       window.setTimeout(() => setNotice(null), 3500);
+    } finally {
+      setBusyTaskId(null);
     }
   };
 
@@ -159,7 +162,6 @@ export function DocumentChecklistModule({
 
   return (
     <div className="space-y-6">
-      {/* Top Header Row */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-ink">Document Checklist &amp; Verification</h1>
@@ -185,9 +187,7 @@ export function DocumentChecklistModule({
         </div>
       )}
 
-      {/* Two-Column 50/50 Split Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
-        {/* Left Card — Dynamic Document Configurator */}
         <Card className="flex flex-col max-h-[calc(100vh-200px)] min-h-[440px] overflow-hidden p-0 border-slate-200 bg-white">
           <div className="shrink-0 flex items-center justify-between border-b border-slate-200 px-5 pt-5 pb-3 bg-white">
             <div>
@@ -245,7 +245,6 @@ export function DocumentChecklistModule({
             ))}
           </div>
 
-          {/* Sticky Bottom Add Required Document Form */}
           <div className="shrink-0 sticky bottom-0 z-10 border-t border-slate-200 bg-white px-5 py-4 space-y-2.5 shadow-[0_-4px_12px_-6px_rgba(15,23,42,0.08)]">
             <div className="text-xs font-bold text-ink">Add Required Document</div>
             <input
@@ -289,7 +288,6 @@ export function DocumentChecklistModule({
           </div>
         </Card>
 
-        {/* Right Card — Candidate Document Verification Queue */}
         <Card className="flex flex-col max-h-[calc(100vh-200px)] min-h-[440px] overflow-hidden p-5 space-y-4 border-slate-200 bg-white">
           <div className="shrink-0 flex items-center justify-between border-b border-slate-200 pb-3">
             <div>
@@ -303,31 +301,19 @@ export function DocumentChecklistModule({
             <div className="py-12 text-center text-xs text-ink-muted">Loading verification queue...</div>
           ) : apps.length === 0 ? (
             <div className="py-12 text-center text-xs text-ink-muted">
-              No candidates in Offer or Document Verification yet.
+              No submitted documents yet.
             </div>
           ) : (
             <div className="space-y-3 max-h-[580px] overflow-y-auto pr-1">
               {apps.map((app) => {
-                const reqTasks = app.onboardingTasks.filter((t) => t.required);
-                const verifiedReq = reqTasks.filter((t) => t.status === "VERIFIED").length;
-                const allVerified = reqTasks.length > 0 && verifiedReq === reqTasks.length;
-                const submittedCount = app.onboardingTasks.filter((t) => t.status === "SUBMITTED").length;
-
-                const statusLine =
-                  app.onboardingTasks.length === 0
-                    ? "Awaiting candidate offer acceptance to initialize tasks."
-                    : allVerified
-                    ? "All mandatory documents verified — ready for Onboarding."
-                    : submittedCount > 0
-                    ? `${submittedCount} uploaded document(s) awaiting verification.`
-                    : "Waiting for candidate to upload required documents.";
+                const submittedDocs = app.onboardingTasks.filter((t) => Boolean(t.fileId));
+                const verifiedCount = submittedDocs.filter((t) => t.status === "VERIFIED").length;
+                const allVerified = submittedDocs.length > 0 && verifiedCount === submittedDocs.length;
 
                 return (
-                  <button
+                  <div
                     key={app.id}
-                    type="button"
-                    onClick={() => setSelectedAppId(app.id)}
-                    className="w-full text-left rounded-xl border border-slate-200 bg-white hover:border-brand/60 hover:bg-slate-50/40 transition-colors p-4 flex items-center justify-between gap-4 cursor-pointer"
+                    className="w-full rounded-xl border border-slate-200 bg-white hover:border-brand/60 transition-colors p-4 flex items-center justify-between gap-4"
                   >
                     <div className="min-w-0 space-y-1">
                       <div className="font-bold text-sm text-ink truncate">
@@ -336,19 +322,27 @@ export function DocumentChecklistModule({
                       <div className="text-xs text-ink-muted truncate">
                         {app.job.title} • {app.reference}
                       </div>
-                      <div className="text-xs text-ink-2 italic truncate">{statusLine}</div>
+                      <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                        <span
+                          className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+                            allVerified
+                              ? "bg-[#E6F7FC] text-[#0B4F6C] border border-[#00A8CE]/40"
+                              : "bg-amber-50 text-amber-800 border border-amber-200"
+                          }`}
+                        >
+                          {verifiedCount}/{submittedDocs.length} Approved
+                        </span>
+                      </div>
                     </div>
 
-                    <span
-                      className={`shrink-0 rounded-full px-3 py-1 text-[11px] font-bold ${
-                        allVerified
-                          ? "bg-[#E6F7FC] text-[#0B4F6C] border border-[#00A8CE]/40"
-                          : "bg-amber-50 text-amber-800 border border-amber-200"
-                      }`}
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      onClick={() => setSelectedAppId(app.id)}
                     >
-                      {verifiedReq}/{reqTasks.length} Mandatory Verified
-                    </span>
-                  </button>
+                      Open
+                    </Button>
+                  </div>
                 );
               })}
             </div>
@@ -356,97 +350,28 @@ export function DocumentChecklistModule({
         </Card>
       </div>
 
-      {/* Candidate Document Verification Drawer */}
       {activeDrawerApp && (
-        <div className="fixed inset-0 z-[9999] flex justify-end bg-slate-950/45">
-          <div className="w-full max-w-lg bg-white h-full shadow-2xl border-l border-slate-200 flex flex-col">
-            <div className="p-5 border-b border-slate-200 flex items-center justify-between">
-              <div>
-                <h3 className="text-base font-bold text-ink">
-                  {activeDrawerApp.user.displayName || activeDrawerApp.user.email}
-                </h3>
-                <p className="text-xs text-ink-muted">
-                  {activeDrawerApp.job.title} • {activeDrawerApp.reference}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSelectedAppId(null)}
-                className="rounded-lg border border-slate-200 p-1.5 text-ink-muted hover:text-ink cursor-pointer"
-              >
-                <X size={16} />
-              </button>
-            </div>
-
-            <div className="flex-1 overflow-y-auto p-5 space-y-3">
-              {activeDrawerApp.onboardingTasks.length === 0 ? (
-                <p className="text-xs text-ink-muted">
-                  Awaiting candidate offer acceptance to initialize document tasks.
-                </p>
-              ) : (
-                activeDrawerApp.onboardingTasks.map((task) => (
-                  <div
-                    key={task.id}
-                    className="rounded-xl border border-slate-200 bg-slate-50/50 p-3.5 flex items-center justify-between gap-3 text-xs"
-                  >
-                    <div className="min-w-0 space-y-1">
-                      <div className="flex items-center gap-2">
-                        <File size={13} className="text-brand shrink-0" />
-                        <span className="font-semibold text-ink truncate">{task.title}</span>
-                        {task.required && (
-                          <span className="rounded bg-[#0B1F4D] text-white px-1.5 py-0.5 text-[9px] font-bold">
-                            Required
-                          </span>
-                        )}
-                      </div>
-                      <div className="text-[11px] text-ink-muted pl-5">
-                        {task.fileName ? `Uploaded: ${task.fileName}` : "Not uploaded yet"}
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-2 shrink-0">
-                      <span
-                        className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
-                          task.status === "VERIFIED"
-                            ? "bg-[#E6F7FC] text-[#0B4F6C]"
-                            : task.status === "SUBMITTED"
-                            ? "bg-blue-50 text-blue-700"
-                            : task.status === "REJECTED"
-                            ? "bg-rose-50 text-rose-700"
-                            : "bg-slate-200 text-slate-700"
-                        }`}
-                      >
-                        {task.status}
-                      </span>
-
-                      {task.status !== "VERIFIED" && (
-                        <button
-                          type="button"
-                          onClick={() => void handleVerifyTask(task.id, true)}
-                          className="inline-flex items-center gap-1 rounded-lg bg-[#0B1F4D] hover:bg-[#163475] text-white px-2.5 py-1 text-[11px] font-semibold cursor-pointer"
-                        >
-                          <Check size={12} />
-                          Verify
-                        </button>
-                      )}
-
-                      {task.status === "SUBMITTED" && (
-                        <button
-                          type="button"
-                          onClick={() => void handleVerifyTask(task.id, false)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-white hover:bg-rose-50 text-rose-700 px-2 py-1 text-[11px] font-semibold cursor-pointer"
-                        >
-                          <X size={12} />
-                          Reject
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                ))
-              )}
-            </div>
-          </div>
-        </div>
+        <DocumentViewerModal
+          open
+          candidateName={activeDrawerApp.user.displayName || activeDrawerApp.user.email}
+          documents={activeDrawerApp.onboardingTasks
+            .filter((t): t is CandidateTask & { fileId: string } => Boolean(t.fileId))
+            .map(
+              (t): ViewableDocument => ({
+                id: t.id,
+                title: t.title,
+                fileId: t.fileId,
+                fileName: t.fileName || t.title,
+                required: t.required,
+                status: t.status,
+                reviewerNote: t.reviewerNote,
+              }),
+            )}
+          busyTaskId={busyTaskId}
+          onClose={() => setSelectedAppId(null)}
+          onApprove={(taskId) => void handleVerifyTask(taskId, true)}
+          onReject={(taskId) => void handleVerifyTask(taskId, false)}
+        />
       )}
     </div>
   );

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Calendar, Check, Mail } from "@/components/ui/icons";
+import { api, tp } from "@/lib/api";
 
 interface NegotiationEntry {
   id: string;
@@ -47,24 +48,24 @@ export function OnboardingNegotiationPanel({
 
   const loadState = async () => {
     try {
-      const res = await fetch(`/api/t/${tenant.slug}/lifecycle/state`, { credentials: "include" });
-      if (res.ok) {
-        const data = await res.json();
-        const list: OnboardingAppDto[] = (Array.isArray(data.applications) ? data.applications : []).filter(
-          (a: OnboardingAppDto) =>
-            a.joiningDetails ||
-            a.payroll ||
-            a.stage === "HIRED" ||
-            (a.onboardingTasks?.length > 0 && a.onboardingTasks.filter((t) => t.required).every((t) => t.status === "VERIFIED")),
-        );
-        setApps(list);
-        const initialDates: Record<string, string> = {};
-        list.forEach((a) => {
-          const base = a.joiningDetails?.proposedDate || a.joiningDetails?.startDate || new Date(Date.now() + 14 * 86400_000).toISOString();
-          initialDates[a.id] = base.slice(0, 10);
-        });
-        setDateInputs((prev) => ({ ...initialDates, ...prev }));
-      }
+      const data = await api<{ applications?: OnboardingAppDto[] }>(
+        tp(tenant.slug, "/lifecycle/state"),
+        { portal: "admin" },
+      );
+      const list: OnboardingAppDto[] = (Array.isArray(data.applications) ? data.applications : []).filter(
+        (a: OnboardingAppDto) => {
+          const reqTasks = (a.onboardingTasks || []).filter((t) => t.required);
+          const allRequiredVerified = reqTasks.length > 0 && reqTasks.every((t) => t.status === "VERIFIED");
+          return allRequiredVerified || Boolean(a.payroll) || a.stage === "HIRED";
+        },
+      );
+      setApps(list);
+      const initialDates: Record<string, string> = {};
+      list.forEach((a) => {
+        const base = a.joiningDetails?.proposedDate || a.joiningDetails?.startDate || new Date(Date.now() + 14 * 86400_000).toISOString();
+        initialDates[a.id] = base.slice(0, 10);
+      });
+      setDateInputs((prev) => ({ ...initialDates, ...prev }));
     } catch {
       // ignore transient error
     }
@@ -79,21 +80,21 @@ export function OnboardingNegotiationPanel({
     if (!joiningDate) return;
     setBusyId(app.id);
     try {
-      const res = await fetch(`/api/t/${tenant.slug}/lifecycle/onboarding/${app.id}/propose-date`, {
+      await api(tp(tenant.slug, `/lifecycle/onboarding/${app.id}/propose-date`), {
         method: "POST",
-        headers: { "Content-Type": "application/json", "x-verity-csrf": "1" },
-        credentials: "include",
-        body: JSON.stringify({
+        json: {
           joiningDate,
           location: app.job.location,
           notes: reasonInputs[app.id] || undefined,
-        }),
+        },
+        portal: "admin",
       });
-      if (res.ok) {
-        setNotice(`Joining date sent to ${app.user.displayName || app.user.email} via email & Candidate Portal.`);
-        window.setTimeout(() => setNotice(null), 4000);
-        void loadState();
-      }
+      setNotice(`Joining date sent to ${app.user.displayName || app.user.email} via email & Candidate Portal.`);
+      window.setTimeout(() => setNotice(null), 4000);
+      void loadState();
+    } catch {
+      setNotice("Could not send joining date. Please try again.");
+      window.setTimeout(() => setNotice(null), 3500);
     } finally {
       setBusyId(null);
     }
@@ -102,25 +103,25 @@ export function OnboardingNegotiationPanel({
   const handleHrDecision = async (app: OnboardingAppDto, action: "ACCEPT" | "COUNTER") => {
     setBusyId(app.id);
     try {
-      const res = await fetch(`/api/t/${tenant.slug}/lifecycle/onboarding/${app.id}/hr-date-decision`, {
+      await api(tp(tenant.slug, `/lifecycle/onboarding/${app.id}/hr-date-decision`), {
         method: "POST",
-        headers: { "Content-Type": "application/json", "x-verity-csrf": "1" },
-        credentials: "include",
-        body: JSON.stringify({
+        json: {
           action,
           counterDate: action === "COUNTER" ? dateInputs[app.id] : undefined,
           reason: reasonInputs[app.id] || undefined,
-        }),
+        },
+        portal: "admin",
       });
-      if (res.ok) {
-        setNotice(
-          action === "ACCEPT"
-            ? `${app.user.displayName || app.user.email} is now ONBOARDED & migrated to HR Payroll!`
-            : `Counter joining date proposed and emailed to ${app.user.displayName || app.user.email}.`,
-        );
-        window.setTimeout(() => setNotice(null), 4500);
-        void loadState();
-      }
+      setNotice(
+        action === "ACCEPT"
+          ? `${app.user.displayName || app.user.email} is now ONBOARDED & migrated to HR Payroll!`
+          : `Counter joining date proposed and emailed to ${app.user.displayName || app.user.email}.`,
+      );
+      window.setTimeout(() => setNotice(null), 4500);
+      void loadState();
+    } catch {
+      setNotice("Could not update joining date. Please try again.");
+      window.setTimeout(() => setNotice(null), 3500);
     } finally {
       setBusyId(null);
     }

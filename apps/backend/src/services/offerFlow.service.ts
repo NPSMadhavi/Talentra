@@ -24,7 +24,6 @@ export interface OfferMeta {
 
 const YMD = /^\d{4}-\d{2}-\d{2}$/;
 
-/** Today's calendar date (YYYY-MM-DD) in the tenant's time zone. */
 export function todayIn(timeZone?: string | null): string {
   try {
     return new Intl.DateTimeFormat("en-CA", { timeZone: timeZone || "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
@@ -33,7 +32,6 @@ export function todayIn(timeZone?: string | null): string {
   }
 }
 
-/** Parses a calendar date from "YYYY-MM-DD" or an ISO timestamp; returns YYYY-MM-DD or null. */
 export function parseYmd(raw: unknown): string | null {
   const s = String(raw ?? "").trim().slice(0, 10);
   if (!YMD.test(s)) return null;
@@ -49,7 +47,6 @@ export function formatYmd(ymd: string): string {
   return new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(ymdToDate(ymd));
 }
 
-/** Requires a calendar date that is today or later in the tenant's zone. */
 export function requireFutureYmd(raw: unknown, tenant: Pick<Tenant, "timezone">, field: string): string {
   const ymd = parseYmd(raw);
   if (!ymd) throw new HttpError(400, "invalid_date", `${field} must be a date (YYYY-MM-DD)`);
@@ -62,7 +59,6 @@ export function offerMeta(offer: Pick<Offer, "ctcBreakdown"> | null | undefined)
   return meta && parseYmd(meta.joiningDate) ? meta : null;
 }
 
-/** The application's last pipeline round (the final interview, where the hire decision is made). */
 export async function finalRoundOf(applicationId: string) {
   const sequence = finalPosition(await pipelineForApplication(applicationId));
   const rounds = await prisma.interviewRound.findMany({ where: { applicationId, sequence }, orderBy: { createdAt: "desc" } });
@@ -78,10 +74,7 @@ export const candidateNameOf = (app: {
 
 const money = (n: number) => n.toLocaleString("en-IN");
 
-/**
- * Builds the offer letter from the tenant's uploaded template for a candidate selected in the final
- * round. The result is a DRAFT awaiting admin approval; nothing reaches the candidate yet.
- */
+/** Creates or updates a DRAFT offer letter for a candidate selected in the final round. */
 export async function generateOfferDraft(input: {
   tenant: OfferTenant;
   applicationId: string;
@@ -242,7 +235,6 @@ export async function getEmployerSignature(tenantId: string): Promise<EmployerSi
   return null;
 }
 
-/** The offer letter PDF, including the company's e-signature and the candidate's signature once accepted. */
 export async function offerPdfFor(offerId: string, tenant: OfferTenant) {
   const [offer, employerSig] = await Promise.all([
     prisma.offer.findFirst({
@@ -284,7 +276,6 @@ export async function offerPdfFor(offerId: string, tenant: OfferTenant) {
   return { offer, bytes: Buffer.from(bytes), filename: `${safeName}_Offer_Letter_${app.reference}.pdf` };
 }
 
-/** Creates the document checklist (from the admin's configured list) for an application once. */
 export async function ensureOnboardingTasks(tenantId: string, applicationId: string) {
   const existing = await prisma.onboardingTask.findMany({ where: { applicationId }, orderBy: { order: "asc" } });
   if (existing.length > 0) return existing;
