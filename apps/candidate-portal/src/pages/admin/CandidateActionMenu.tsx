@@ -231,41 +231,24 @@ export function CandidateActionMenu({
   }, [open]);
 
   const primary = result.actions.find((a) => a.tone === "primary");
+  if (result.actions.length === 0) return null;
   return (
-    <div ref={ref} className="relative inline-flex flex-col items-start gap-1 min-w-[150px]">
-      {result.actions.length > 0 ? (
-        <button
-          type="button"
-          disabled={busy}
-          aria-haspopup="menu"
-          aria-expanded={open}
-          onClick={() => setOpen((v) => !v)}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-white px-2.5 py-1 text-xs font-semibold text-ink shadow-xs hover:border-brand hover:text-brand transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-wait whitespace-nowrap"
-        >
-          {busy ? "Working…" : label ?? (primary ? primary.label : "Actions")}
-          <span aria-hidden className="text-[9px]">▾</span>
-        </button>
-      ) : null}
-      {result.waitingNote && <span className="text-[10px] text-ink-muted leading-snug max-w-[190px]">{result.waitingNote}</span>}
-      {open && (
-        <div role="menu" className="absolute left-0 top-full z-30 mt-1 w-60 overflow-hidden rounded-xl border border-line bg-white py-1 shadow-lg">
-          {result.actions.map((a) => (
-            <button
-              key={a.id}
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                setOpen(false);
-                onPick(a);
-              }}
-              className={`block w-full px-3 py-2 text-left text-xs hover:bg-canvas transition-colors cursor-pointer ${TONE[a.tone]}`}
-            >
-              {a.label}
-              {a.needsReason && <span className="ml-1 text-[10px] font-normal text-ink-muted">(reason required)</span>}
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
+    <select
+      aria-label={label ?? (primary ? primary.label : "Next step")}
+      disabled={busy}
+      value=""
+      onChange={(e) => {
+        const picked = result.actions.find((a) => a.id === e.target.value);
+        if (picked) onPick(picked);
+      }}
+      className="h-9 rounded-xl border border-line bg-white px-3 text-xs font-semibold text-ink focus:border-[#007EA7] focus:outline-none cursor-pointer disabled:opacity-60 disabled:cursor-wait"
+    >
+      <option value="">{busy ? "Working…" : label ?? (primary ? primary.label : "Actions")}</option>
+      {result.actions.map((a) => (
+        <option key={a.id} value={a.id}>
+          {a.label}
+        </option>
+      ))}
+    </select>
   );
 }
