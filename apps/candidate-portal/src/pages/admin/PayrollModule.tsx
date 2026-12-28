@@ -211,9 +211,6 @@ export function PayrollModule({ tenant }: { tenant: { slug: string; name: string
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-ink">HR Payroll &amp; Employee Directory</h1>
-          <p className="text-sm text-ink-muted">
-            AI automatically populates Employee ID and profile fields up through Annual Salary upon onboarding document submission.
-          </p>
         </div>
         <div className="relative w-full sm:w-72">
           <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-muted" />
@@ -270,9 +267,6 @@ export function PayrollModule({ tenant }: { tenant: { slug: string; name: string
         <Card className="py-12 text-center space-y-2">
           <User size={28} className="mx-auto text-ink-muted" />
           <div className="text-sm font-bold text-ink">No Onboarded Employees Yet</div>
-          <p className="text-xs text-ink-muted max-w-md mx-auto">
-            Once a candidate submits onboarding documents or completes joining confirmation, the AI agent automatically generates their Employee ID and profile up through Annual Salary here.
-          </p>
         </Card>
       ) : (
         <div className="space-y-4">

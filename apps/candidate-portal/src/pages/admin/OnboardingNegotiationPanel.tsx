@@ -153,7 +153,7 @@ export function OnboardingNegotiationPanel({
           {apps.map((app) => {
             const j = app.joiningDetails;
             const status = j?.negotiationStatus || "PENDING_SETUP";
-            const isOnboarded = status === "ONBOARDED" || Boolean(app.payroll);
+            const isOnboarded = status === "CONFIRMED" || status === "ONBOARDED" || Boolean(app.payroll);
 
             return (
               <div key={app.id} className="rounded-xl border border-line bg-white p-4 space-y-3">

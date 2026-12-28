@@ -144,6 +144,36 @@ export const getLifecycleState = ah(async (req, res) => {
     }),
   ]);
 
+  const pendingBackfill = applications.filter(
+    (a) =>
+      !a.payroll &&
+      (a.joiningDetails?.negotiationStatus === "CONFIRMED" || a.joiningDetails?.negotiationStatus === "ONBOARDED") &&
+      a.joiningDetails?.confirmedDate,
+  );
+  if (pendingBackfill.length > 0) {
+    await Promise.all(
+      pendingBackfill.map((a) =>
+        autoPopulateEmployeePayroll(a.id, {
+          joiningDate: a.joiningDetails!.confirmedDate!,
+          trigger: "joining_date_confirmed",
+          overwriteExisting: false,
+        }).catch(() => null),
+      ),
+    );
+    const refreshedPayroll = await prisma.employeePayroll.findMany({
+      where: { tenantId: tenant.id },
+      orderBy: { createdAt: "desc" },
+    });
+    return res.json({
+      ok: true,
+      offerTemplates: templates,
+      offers,
+      documentConfigs: docConfigs,
+      applications,
+      payrollEmployees: refreshedPayroll,
+    });
+  }
+
   res.json({
     ok: true,
     offerTemplates: templates,
@@ -601,6 +631,11 @@ export const candidateJoiningDateAction = ah(async (req, res) => {
       data: { startDate: ymdToDate(ymd), confirmedDate: ymdToDate(ymd), negotiationStatus: "CONFIRMED" },
     });
     await recordNegotiation(app.id, "CANDIDATE", "ACCEPT", ymd, "Candidate accepted the joining date");
+    const employee = await autoPopulateEmployeePayroll(app.id, {
+      joiningDate: ymdToDate(ymd),
+      trigger: "joining_date_confirmed",
+      overwriteExisting: false,
+    });
     await publishMilestone({
       applicationId: app.id,
       type: "joining_date_confirmed",
@@ -613,7 +648,7 @@ export const candidateJoiningDateAction = ah(async (req, res) => {
       candidateName: name,
       message: `${name} accepted ${formatYmd(ymd)} as their joining date. The date is now confirmed.`,
     });
-    return res.json({ ok: true, joining: updated });
+    return res.json({ ok: true, joining: updated, employee });
   }
 
   if (action !== "COUNTER") throw badRequest("action must be ACCEPT or COUNTER");
@@ -650,6 +685,11 @@ export const hrJoiningDateDecision = ah(async (req, res) => {
       data: { startDate: ymdToDate(ymd), proposedDate: ymdToDate(ymd), confirmedDate: ymdToDate(ymd), negotiationStatus: "CONFIRMED" },
     });
     await recordNegotiation(app.id, "HR", "ACCEPT", ymd, reason || "HR approved the requested joining date");
+    const employee = await autoPopulateEmployeePayroll(app.id, {
+      joiningDate: ymdToDate(ymd),
+      trigger: "joining_date_confirmed",
+      overwriteExisting: false,
+    });
     await publishMilestone({
       applicationId: app.id,
       type: "joining_date_confirmed",
@@ -658,7 +698,7 @@ export const hrJoiningDateDecision = ah(async (req, res) => {
       path: portalPath(tenant.slug, app.id),
       email: { vars: { startDate: formatYmd(ymd), location: updated.location, arrivalTime: updated.arrivalTime ?? "" } },
     });
-    return res.json({ ok: true, joining: updated });
+    return res.json({ ok: true, joining: updated, employee });
   }
 
   if (action !== "COUNTER") throw badRequest("action must be ACCEPT or COUNTER");
