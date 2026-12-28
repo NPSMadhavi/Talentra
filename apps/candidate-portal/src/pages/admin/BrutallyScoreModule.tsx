@@ -689,28 +689,69 @@ export function BrutallyScoreModule({ jobs, tenant, applications = [] }: Brutall
   return (
     <div className="space-y-6">
       {/* ── MODULE HEADER WITH TOP ROLE SELECTOR ── */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-ink md:text-[28px]">
+          <h1 className="text-[26px] font-bold tracking-tight text-ink md:text-[28px]">
             Talentra Score
           </h1>
+          <p className="mt-0.5 text-sm text-ink-muted">
+            Set the passing scores and screening questions for each role.
+          </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          <select
-            id="role-select"
-            value={selectedJob.id}
-            onChange={(e) => setSelectedJobId(e.target.value)}
-            className="rounded-xl border border-line bg-white px-3.5 py-2 text-xs font-bold text-ink shadow-xs focus:border-brand focus:outline-none cursor-pointer min-w-[240px]"
-          >
-            {jobs.map((j) => (
-              <option key={j.id} value={j.id}>
-                {j.title}
-                {(j as JobItem).experience ? ` • ${j.experience}` : ""}
-                {(j as JobItem).compensationRange ? ` (${(j as JobItem).compensationRange})` : ""}
-              </option>
-            ))}
-          </select>
+        <div className="flex flex-wrap items-end gap-3">
+          <div>
+            <label htmlFor="role-select" className="block text-[11px] font-semibold text-ink mb-1">
+              Role
+            </label>
+            <select
+              id="role-select"
+              value={selectedJob.id}
+              onChange={(e) => setSelectedJobId(e.target.value)}
+              className="h-9 rounded-xl border border-line bg-white px-3 text-xs font-medium text-ink shadow-xs focus:border-[#007EA7] focus:outline-none cursor-pointer min-w-[180px]"
+            >
+              {jobs.map((j) => (
+                <option key={j.id} value={j.id}>
+                  {j.title}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label htmlFor="role-exp-input" className="block text-[11px] font-semibold text-ink mb-1">
+              Role experience
+            </label>
+            <input
+              id="role-exp-input"
+              type="text"
+              defaultValue={(selectedJob as JobItem).experience || "2–5 years"}
+              className="h-9 w-28 rounded-xl border border-line bg-white px-3 text-xs font-medium text-ink shadow-xs focus:border-[#007EA7] focus:outline-none"
+            />
+          </div>
+
+          <div>
+            <label htmlFor="deadline-select" className="block text-[11px] font-semibold text-ink mb-1">
+              Deadline
+            </label>
+            <select
+              id="deadline-select"
+              defaultValue="3"
+              className="h-9 rounded-xl border border-line bg-white px-3 text-xs font-medium text-ink shadow-xs focus:border-[#007EA7] focus:outline-none cursor-pointer"
+            >
+              <option value="1">1 days</option>
+              <option value="3">3 days</option>
+              <option value="5">5 days</option>
+              <option value="7">7 days</option>
+            </select>
+          </div>
+
+          <label className="flex h-9 items-center gap-2 text-xs font-semibold text-ink cursor-pointer">
+            <span className="relative inline-flex h-5 w-9 items-center rounded-full bg-[#007EA7]">
+              <span className="inline-block h-4 w-4 translate-x-4 rounded-full bg-white transition-transform" />
+            </span>
+            <span>Auto-advance</span>
+          </label>
         </div>
       </div>
 
@@ -811,38 +852,7 @@ export function BrutallyScoreModule({ jobs, tenant, applications = [] }: Brutall
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex flex-wrap items-center gap-4 text-xs">
-            <label className="flex items-center gap-2">
-              <span className="font-medium text-ink-muted">Deadline</span>
-              <select
-                value={screeningDeadlineDays}
-                onChange={(e) => setScreeningDeadlineDays(Number(e.target.value))}
-                className="rounded-lg border border-line bg-white px-2.5 py-1 text-xs font-semibold text-ink"
-              >
-                <option value={1}>1 Day</option>
-                <option value={2}>2 Days</option>
-                <option value={3}>3 Days</option>
-                <option value={5}>5 Days</option>
-                <option value={7}>7 Days</option>
-              </select>
-            </label>
-
-            <label className="flex items-center gap-2 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={autoShortlist}
-                onChange={(e) => setAutoShortlist(e.target.checked)}
-                className="h-4 w-4 rounded border-line text-brand focus:ring-brand cursor-pointer"
-              />
-              <span className="font-semibold text-ink">Auto-advance</span>
-            </label>
-          </div>
-
-          <Button variant="primary" onClick={handleSaveRoleThresholds} className="text-xs font-bold">
-            Save cutoffs
-          </Button>
-        </div>
+        
       </Card>
 
       {/* ────────────────────────────────────────────────────────── */}
@@ -861,17 +871,17 @@ export function BrutallyScoreModule({ jobs, tenant, applications = [] }: Brutall
                 {questionsNotice}
               </span>
             )}
-            <Button
-              variant="ghost"
+            <button
+              type="button"
               onClick={handleResetScreeningQuestions}
               disabled={regeneratingAi || questionsLoading}
-              className="inline-flex h-9 items-center gap-2 rounded-xl border border-line bg-white px-3.5 text-xs font-semibold text-ink shadow-xs hover:border-brand hover:text-brand transition-colors"
+              className="inline-flex h-9 items-center gap-2 rounded-xl border border-[#007EA7] bg-[#EBF7FB] px-3.5 text-xs font-semibold text-[#007EA7] hover:bg-[#E0F2F9] transition-colors disabled:opacity-50 cursor-pointer"
               title="Regenerate 5 questions from Job Description with AI"
               aria-label="Regenerate with AI"
             >
-              <Sparkle size={14} className="text-brand" />
+              <Sparkle size={14} className={regeneratingAi ? "animate-spin" : undefined} />
               <span>{regeneratingAi ? "Generating..." : "Regenerate with AI"}</span>
-            </Button>
+            </button>
             <Button
               variant="ghost"
               onClick={handleAddScreeningQuestion}
@@ -902,11 +912,109 @@ export function BrutallyScoreModule({ jobs, tenant, applications = [] }: Brutall
           ) : screeningQuestions.map((q, index) => (
             <Card key={q.id} className="p-4 sm:p-5 border-line hover:border-line-2 transition-all">
               {/* Question Header */}
-              <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex items-center gap-2">
-                  <span className="flex h-6 w-6 items-center justify-center rounded-md bg-teal-600 text-xs font-bold text-white">
-                    #{index + 1}
-                  </span>
+              {/* Top Row: Number Circle + Question Prompt */}
+              <div className="flex items-start gap-3">
+                <span className="mt-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#EBF7FB] text-xs font-bold text-[#007EA7]">
+                  {index + 1}
+                </span>
+                <textarea
+                  rows={2}
+                  value={q.prompt}
+                  onChange={(e) => handleUpdateScreeningQuestion(q.id, { prompt: e.target.value })}
+                  placeholder="e.g. Current CTC (S$ SGD)"
+                  className="w-full rounded-xl border border-line bg-white px-3.5 py-2.5 text-sm font-semibold leading-relaxed text-ink focus:border-[#007EA7] focus:outline-none resize-y"
+                />
+              </div>
+
+              {/* Yes / No Preferred Answer Editor */}
+              {q.type === "YES_NO" && (
+                <div className="mt-3 space-y-1.5">
+                  <label className="text-xs font-semibold text-ink-muted block">Preferred answer</label>
+                  <div className="flex items-center gap-2">
+                    {["Yes", "No"].map((choice) => {
+                      const active = (q.expectedAnswer || "Yes").toLowerCase() === choice.toLowerCase();
+                      return (
+                        <button
+                          key={choice}
+                          type="button"
+                          onClick={() => handleUpdateScreeningQuestion(q.id, { expectedAnswer: choice })}
+                          className={`rounded-lg border px-4 py-1.5 text-xs font-bold transition-colors cursor-pointer ${active
+                            ? "border-emerald-500 bg-emerald-50 text-emerald-800"
+                            : "border-line bg-white text-ink-muted hover:bg-canvas"
+                            }`}
+                        >
+                          {active ? "✓ " : ""}{choice}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Multiple Choice Options Editor */}
+              {q.type === "MCQ" && (
+                <div className="mt-3 pl-10">
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                    {q.options.map((opt, optIdx) => {
+                      const isCorrect = q.correctOptionIndex === optIdx;
+
+                      return (
+                        <div
+                          key={optIdx}
+                          className={`flex items-center gap-2.5 rounded-xl border px-3.5 py-2 text-xs transition-colors ${isCorrect
+                            ? "border-[#007EA7] bg-[#EBF7FB]"
+                            : "border-line bg-white"
+                            }`}
+                        >
+                          <input
+                            type="radio"
+                            name={`preferred-opt-${q.id}`}
+                            checked={isCorrect}
+                            onChange={() =>
+                              handleUpdateScreeningQuestion(q.id, { correctOptionIndex: optIdx })
+                            }
+                            className="accent-[#007EA7] cursor-pointer"
+                            title={isCorrect ? "Preferred" : "Mark preferred"}
+                          />
+                          <input
+                            type="text"
+                            value={opt}
+                            onChange={(e) => handleUpdateOption(q.id, optIdx, e.target.value)}
+                            className="flex-1 border-0 bg-transparent text-xs text-ink font-medium focus:outline-none"
+                            placeholder={`Option ${String.fromCharCode(65 + optIdx)}`}
+                          />
+                          {q.options.length > 3 && (
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveOption(q.id, optIdx)}
+                              className="text-ink-muted hover:text-rose-600 p-0.5 cursor-pointer"
+                              title="Remove"
+                            >
+                              <X size={12} />
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Bottom Bar */}
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-3 pl-10 pt-1">
+                <span className="text-xs text-ink-muted">The selected circle is the preferred answer.</span>
+                <div className="flex flex-wrap items-center gap-3">
+                  {q.type === "MCQ" && q.options.length < 5 && (
+                    <button
+                      type="button"
+                      onClick={() => handleAddOption(q.id)}
+                      className="text-xs font-semibold text-[#007EA7] hover:underline flex items-center gap-1 cursor-pointer"
+                    >
+                      <Plus size={12} />
+                      <span>Add option</span>
+                    </button>
+                  )}
+
                   <select
                     value={q.type === "YES_NO" ? "YES_NO" : "MCQ"}
                     onChange={(e) => {
@@ -962,141 +1070,35 @@ export function BrutallyScoreModule({ jobs, tenant, applications = [] }: Brutall
                         });
                       }
                     }}
-                    className="rounded-lg border border-line bg-surface px-2.5 py-1 text-xs font-semibold text-ink"
+                    className="h-8 rounded-lg border border-line bg-white px-2.5 text-xs font-medium text-ink"
                   >
-                    <option value="MCQ">Multiple Choice</option>
+                    <option value="MCQ">Multiple choice</option>
                     <option value="YES_NO">Yes / No</option>
                   </select>
-                </div>
 
-                <div className="flex items-center gap-3 text-xs">
-                  <label className="flex items-center gap-1 text-[11px] font-semibold text-ink-muted cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={q.required ?? true}
-                      onChange={(e) =>
-                        handleUpdateScreeningQuestion(q.id, { required: e.target.checked })
-                      }
-                      className="rounded border-line text-brand focus:ring-brand h-3.5 w-3.5"
-                    />
+                  <label className="flex items-center gap-2 text-xs font-semibold text-ink cursor-pointer">
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={q.required ?? true}
+                      onClick={() => handleUpdateScreeningQuestion(q.id, { required: !(q.required ?? true) })}
+                      className={`relative h-5 w-9 rounded-full transition-colors ${q.required ?? true ? "bg-[#007EA7]" : "bg-slate-300"}`}
+                    >
+                      <span className={`absolute left-0.5 top-0.5 h-4 w-4 rounded-full bg-white transition-transform ${q.required ?? true ? "translate-x-4" : ""}`} />
+                    </button>
                     <span>Required</span>
                   </label>
 
                   <button
                     type="button"
                     onClick={() => handleDeleteScreeningQuestion(q.id)}
-                    className="text-ink-muted hover:text-rose-600 p-1 transition-colors"
+                    className="text-ink-muted hover:text-rose-600 p-1 transition-colors cursor-pointer"
                     title="Delete"
                   >
                     <Trash size={14} />
                   </button>
                 </div>
               </div>
-
-              {/* Editable Question Prompt */}
-              <div className="mt-3 space-y-1.5">
-                <label className="text-xs font-semibold text-ink-muted block">
-                  Question
-                </label>
-                <textarea
-                  rows={2}
-                  value={q.prompt}
-                  onChange={(e) => handleUpdateScreeningQuestion(q.id, { prompt: e.target.value })}
-                  placeholder="e.g. Current CTC (S$ SGD)"
-                  className="w-full rounded-xl border border-line bg-surface px-3.5 py-2.5 text-sm font-semibold leading-relaxed text-ink focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand resize-y"
-                />
-              </div>
-
-              {/* Yes / No Preferred Answer Editor */}
-              {q.type === "YES_NO" && (
-                <div className="mt-3 space-y-1.5">
-                  <label className="text-xs font-semibold text-ink-muted block">Preferred answer</label>
-                  <div className="flex items-center gap-2">
-                    {["Yes", "No"].map((choice) => {
-                      const active = (q.expectedAnswer || "Yes").toLowerCase() === choice.toLowerCase();
-                      return (
-                        <button
-                          key={choice}
-                          type="button"
-                          onClick={() => handleUpdateScreeningQuestion(q.id, { expectedAnswer: choice })}
-                          className={`rounded-lg border px-4 py-1.5 text-xs font-bold transition-colors cursor-pointer ${active
-                            ? "border-emerald-500 bg-emerald-50 text-emerald-800"
-                            : "border-line bg-white text-ink-muted hover:bg-canvas"
-                            }`}
-                        >
-                          {active ? "✓ " : ""}{choice}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-
-              {/* Multiple Choice Options Editor */}
-              {q.type === "MCQ" && (
-                <div className="mt-3 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <label className="text-xs font-semibold text-ink-muted block">Options (3–5)</label>
-                    {q.options.length < 5 && (
-                      <button
-                        type="button"
-                        onClick={() => handleAddOption(q.id)}
-                        className="text-[11px] font-semibold text-brand hover:underline flex items-center gap-1"
-                      >
-                        <Plus size={11} />
-                        <span>Add Option</span>
-                      </button>
-                    )}
-                  </div>
-
-                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                    {q.options.map((opt, optIdx) => {
-                      const isCorrect = q.correctOptionIndex === optIdx;
-
-                      return (
-                        <div
-                          key={optIdx}
-                          className={`flex items-center gap-2 rounded-xl border p-2 text-xs transition-colors ${isCorrect
-                            ? "border-emerald-300 bg-emerald-50/70"
-                            : "border-line bg-canvas/40 hover:bg-canvas"
-                            }`}
-                        >
-                          <button
-                            type="button"
-                            onClick={() =>
-                              handleUpdateScreeningQuestion(q.id, { correctOptionIndex: optIdx })
-                            }
-                            className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border text-[11px] font-bold transition-all ${isCorrect
-                              ? "border-emerald-600 bg-emerald-600 text-white"
-                              : "border-line-2 bg-surface text-ink-muted hover:border-brand"
-                              }`}
-                            title={isCorrect ? "Preferred" : "Mark preferred"}
-                          >
-                            {isCorrect ? "✓" : String.fromCharCode(65 + optIdx)}
-                          </button>
-                          <input
-                            type="text"
-                            value={opt}
-                            onChange={(e) => handleUpdateOption(q.id, optIdx, e.target.value)}
-                            className="flex-1 rounded-lg border border-line/80 bg-white px-2.5 py-1 text-xs text-ink font-medium focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
-                            placeholder={`Edit Option ${String.fromCharCode(65 + optIdx)}`}
-                          />
-                          {q.options.length > 3 && (
-                            <button
-                              type="button"
-                              onClick={() => handleRemoveOption(q.id, optIdx)}
-                              className="text-ink-muted hover:text-rose-600 p-0.5"
-                              title="Remove"
-                            >
-                              <X size={12} />
-                            </button>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
             </Card>
           ))}
         </div>

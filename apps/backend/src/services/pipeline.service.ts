@@ -66,15 +66,8 @@ export function normalisePipeline(input: PipelineInput["rounds"]): JobRoundDto[]
   if (input.length < MIN_ROUNDS || input.length > MAX_ROUNDS) {
     fields.rounds = [`A hiring process has ${MIN_ROUNDS} to ${MAX_ROUNDS} rounds.`];
   } else {
-    if (input[0]!.kind !== "AI_ASSESSMENT") fields["rounds.0.kind"] = ["The first round is always the AI assessment."];
-    input.slice(1).forEach((r, i) => {
-      if (r.kind === "AI_ASSESSMENT") fields[`rounds.${i + 1}.kind`] = ["Only the first round can be the AI assessment."];
-    });
     const tasks = input.map((r, i) => (r.kind === "AI_LIVE_TASK" ? i : -1)).filter((i) => i >= 0);
     if (tasks.length > 1) fields[`rounds.${tasks[1]}.kind`] = ["A hiring process can have one AI live task."];
-    if (input[input.length - 1]!.kind !== "LIVE_INTERVIEW") {
-      fields[`rounds.${input.length - 1}.kind`] = ["The last round must be a live interview, where the hire decision is made."];
-    }
   }
   if (Object.keys(fields).length) {
     throw new HttpError(400, "invalid_pipeline", Object.values(fields)[0]![0], fields);

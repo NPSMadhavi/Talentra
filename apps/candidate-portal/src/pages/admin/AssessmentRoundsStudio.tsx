@@ -1005,6 +1005,8 @@ export function AssessmentRoundsStudio({ jobs, applications, tenant }: Assessmen
   const [questionsModalOpen, setQuestionsModalOpen] = useState(false);
   const [modalQuestionSearch, setModalQuestionSearch] = useState("");
   const [liveTaskModalOpen, setLiveTaskModalOpen] = useState(false);
+  const [addLiveTaskOpen, setAddLiveTaskOpen] = useState(false);
+  const [manualTaskBrief, setManualTaskBrief] = useState("");
   const [liveTaskSearch, setLiveTaskSearch] = useState("");
   const [liveTaskLoading, setLiveTaskLoading] = useState(false);
   const [liveTaskError, setLiveTaskError] = useState<string | null>(null);
@@ -1505,7 +1507,7 @@ export function AssessmentRoundsStudio({ jobs, applications, tenant }: Assessmen
     if (sourceIndex < 0 || targetIndex < 0 || targetIndex >= rounds.length) return;
     const sourceRound = rounds[sourceIndex];
     const targetRound = rounds[targetIndex];
-    if (!sourceRound || !targetRound || sourceRound.isFinalRound || targetRound.isFinalRound) return;
+    if (!sourceRound || !targetRound) return;
     const updated = [...rounds];
     updated[sourceIndex] = targetRound;
     updated[targetIndex] = sourceRound;
@@ -2056,7 +2058,7 @@ SESSION DETAILS:
         </div>
       </div>
 
-      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_300px]">
+      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_330px]">
         <aside className="space-y-3 lg:order-2 lg:sticky lg:top-2 lg:self-start rounded-2xl border border-line bg-white p-5">
           <h2 className="text-lg font-semibold text-ink">Hiring rounds</h2>
           <div className="relative space-y-2">
@@ -2068,18 +2070,11 @@ SESSION DETAILS:
               const roundSummary = round.type === "TECHNICAL_MCQ"
                 ? `${round.mcqQuestionCount || round.mcqQuestions?.length || 30} questions · ${round.durationMinutes} min`
                 : round.type === "LIVE_CODING"
-                  ? `Live Task · ${round.durationMinutes} min`
+                  ? `Live task · ${round.durationMinutes} min`
                   : `${round.durationMinutes} min · Video call`;
 
               return (
-                <div
-                  key={round.id}
-                  className={`relative z-10 flex min-h-[70px] w-full items-center gap-2 rounded-2xl border bg-white px-3 py-3 text-left transition-colors ${round.enabled === false ? "opacity-60 " : ""
-                    }${isActive
-                      ? "border-[#007EA7] ring-2 ring-[#007EA7]/15 shadow-sm"
-                      : "border-[#E0E9E5] hover:border-brand/40"
-                    }`}
-                >
+                <div key={round.id} className={`relative z-10 flex items-center gap-2 ${round.enabled === false ? "opacity-60" : ""}`}>
                   <button
                     type="button"
                     aria-current={isActive ? "step" : undefined}
@@ -2088,61 +2083,43 @@ SESSION DETAILS:
                       setCurrentPage(1);
                       setProctoringInfoOpen(false);
                     }}
-                    className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                    className={`flex min-h-[64px] min-w-0 flex-1 items-center gap-3 rounded-2xl border px-3 py-2.5 text-left transition-colors cursor-pointer ${
+                      isActive
+                        ? "border-[#007EA7] bg-[#EBF7FB]"
+                        : "border-transparent bg-transparent hover:bg-slate-50/70"
+                    }`}
                   >
-                    <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-sm font-bold ${isActive ? "bg-brand text-white" : "bg-[#EEF3F0] text-ink-2"
+                    <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-sm font-bold ${isActive ? "bg-[#007EA7] text-white" : "border-2 border-[#007EA7] bg-white text-[#007EA7]"
                       }`}>
                       {round.roundNumber}
                     </span>
                     <span className="min-w-0 flex-1">
                       <span className="flex items-center gap-1.5">
-                        <span className="truncate text-sm font-semibold text-ink">{getRoundDisplayName(round)}</span>
+                        <span className="whitespace-nowrap text-sm font-semibold text-ink">{getRoundDisplayName(round)}</span>
                         {round.enabled === false && (
                           <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-ink-muted">Disabled</span>
                         )}
                         {round.isFinalRound && (
-                          <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">Final</span>
+                          <span className="text-[11px] font-semibold text-[#007EA7]">Final</span>
                         )}
                       </span>
-                      <span className="flex items-center gap-1.5 truncate text-xs text-ink-muted">
-                        <span className={`inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-sm ${round.type === "TECHNICAL_MCQ" ? "bg-indigo-50 text-indigo-600" :
-                          round.type === "LIVE_CODING" ? "bg-orange-50 text-orange-600" :
-                            "bg-emerald-50 text-emerald-700"
-                          }`}>
-                          {round.type === "TECHNICAL_MCQ" ? <Clipboard size={10} /> : round.type === "LIVE_CODING" ? <span className="font-mono text-[8px] font-bold">&lt;&gt;</span> : <Video size={10} />}
-                        </span>
-                        <span className="truncate">{roundSummary}</span>
+                      <span className="block truncate text-xs text-ink-muted mt-0.5">
+                        {roundSummary}
                       </span>
                     </span>
                   </button>
-                  {isActive && !round.isFinalRound && (
-                    <span className="flex shrink-0 flex-col">
-                      <button
-                        type="button"
-                        aria-label="Move round up"
-                        title="Move up"
-                        disabled={round.roundNumber === 1}
-                        onClick={() => handleMoveRound(round.id, -1)}
-                        className="flex h-4 w-5 items-center justify-center text-slate-400 hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
-                      >
-                        <svg aria-hidden="true" viewBox="0 0 12 8" className="h-2 w-3" fill="none">
-                          <path d="m2 6 4-4 4 4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-                        </svg>
-                      </button>
-                      <button
-                        type="button"
-                        aria-label="Move round down"
-                        title="Move down"
-                        disabled={round.roundNumber >= rounds.filter((r) => !r.isFinalRound).length}
-                        onClick={() => handleMoveRound(round.id, 1)}
-                        className="flex h-4 w-5 items-center justify-center text-slate-400 hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
-                      >
-                        <svg aria-hidden="true" viewBox="0 0 12 8" className="h-2 w-3" fill="none">
-                          <path d="m2 2 4 4 4-4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-                        </svg>
-                      </button>
-                    </span>
-                  )}
+                  <div className="flex shrink-0 items-center">
+                    <button
+                      type="button"
+                      aria-label={`Delete ${getRoundDisplayName(round)}`}
+                      title="Delete round"
+                      disabled={rounds.length <= 1}
+                      onClick={() => setPendingDeleteRoundId(round.id)}
+                      className="p-1 text-slate-400 hover:text-rose-600 disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
+                    >
+                      <Trash size={14} />
+                    </button>
+                  </div>
                 </div>
               );
             })}
@@ -2154,7 +2131,7 @@ SESSION DETAILS:
               onClick={() => setIsAddRoundMenuOpen((open) => !open)}
               aria-expanded={isAddRoundMenuOpen}
               aria-controls="assessment-round-type-menu"
-              className="flex min-h-[70px] w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-[#CEDBD5] px-3 py-3 text-sm font-semibold text-ink-muted hover:border-brand hover:text-brand transition-colors"
+              className="flex min-h-[54px] w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-[#007EA7] px-3 py-3 text-sm font-semibold text-[#007EA7] hover:bg-[#EBF7FB] transition-colors cursor-pointer"
             >
               <Plus size={14} />
               Add round
@@ -2164,7 +2141,7 @@ SESSION DETAILS:
                 id="assessment-round-type-menu"
                 role="menu"
                 aria-label="Choose round type"
-                className="absolute left-0 top-full z-30 mt-2 w-full space-y-1.5 rounded-2xl border border-line bg-white p-2 shadow-lg"
+                className="mt-2.5 w-full space-y-2"
               >
                 <button
                   type="button"
@@ -2172,10 +2149,10 @@ SESSION DETAILS:
                   onClick={() => handleAddRound("TECHNICAL_MCQ")}
                   disabled={hasAssessment}
                   title={hasAssessment ? "The AI assessment is always the first round, and there is one per job" : undefined}
-                  className="flex min-h-[52px] w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm font-semibold text-ink hover:bg-canvas transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                  className="w-full rounded-xl border border-line bg-white px-4 py-2.5 text-center text-sm font-semibold text-ink hover:bg-slate-50 transition-colors disabled:cursor-not-allowed cursor-pointer"
                 >
-                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600"><Clipboard size={14} /></span>
                   AI-generated MCQ
+                  {hasAssessment && <span className="ml-1.5 text-xs font-normal text-ink-muted">Already added</span>}
                 </button>
                 <button
                   type="button"
@@ -2183,24 +2160,23 @@ SESSION DETAILS:
                   onClick={() => handleAddRound("LIVE_CODING")}
                   disabled={hasLiveTask}
                   title={hasLiveTask ? "A job can have one AI live task" : undefined}
-                  className="flex min-h-[52px] w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm font-semibold text-ink hover:bg-canvas transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                  className="w-full rounded-xl border border-line bg-white px-4 py-2.5 text-center text-sm font-semibold text-ink hover:bg-slate-50 transition-colors disabled:cursor-not-allowed cursor-pointer"
                 >
-                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-orange-50 font-mono text-xs font-bold text-orange-600">&lt;&gt;</span>
                   Live task
+                  {hasLiveTask && <span className="ml-1.5 text-xs font-normal text-ink-muted">Already added</span>}
                 </button>
                 <button
                   type="button"
                   role="menuitem"
                   onClick={() => handleAddRound("MANAGERIAL")}
-                  className="flex min-h-[52px] w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm font-semibold text-ink hover:bg-canvas transition-colors"
+                  className="w-full rounded-xl border border-line bg-white px-4 py-2.5 text-center text-sm font-semibold text-ink hover:bg-slate-50 transition-colors cursor-pointer"
                 >
-                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-emerald-50 text-emerald-700"><Video size={14} /></span>
                   Video interview
                 </button>
                 <button
                   type="button"
                   onClick={() => setIsAddRoundMenuOpen(false)}
-                  className="w-full rounded-xl bg-canvas px-3 py-2.5 text-center text-xs font-semibold text-ink-muted hover:text-ink transition-colors"
+                  className="w-full rounded-xl border border-line bg-white px-4 py-2.5 text-center text-sm font-semibold text-ink hover:bg-slate-50 transition-colors cursor-pointer"
                 >
                   Cancel
                 </button>
@@ -2247,21 +2223,19 @@ SESSION DETAILS:
                       : `${currentRound.durationMinutes} min`}
                   </div>
                 </div>
-                {currentRound.roundNumber === 1 && currentRound.type === "TECHNICAL_MCQ" && (
-                  <label className="flex items-center gap-2 text-xs font-semibold text-ink cursor-pointer">
-                    <span>{currentRound.enabled === false ? "Round disabled" : "Round enabled"}</span>
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-label="Enable Round 1 MCQ"
-                      aria-checked={currentRound.enabled ?? true}
-                      onClick={() => handleUpdateRound(currentRound.id, { enabled: !(currentRound.enabled ?? true) })}
-                      className={`relative h-5 w-9 rounded-full transition-colors ${currentRound.enabled ?? true ? "bg-[#007EA7]" : "bg-slate-300"}`}
-                    >
-                      <span className={`absolute left-0.5 top-0.5 h-4 w-4 rounded-full bg-white transition-transform ${currentRound.enabled ?? true ? "translate-x-4" : ""}`} />
-                    </button>
-                  </label>
-                )}
+                <label className="flex items-center gap-2 text-xs font-semibold text-ink cursor-pointer">
+                  <span>{currentRound.enabled === false ? "Round disabled" : "Round enabled"}</span>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-label={`Enable ${getRoundDisplayName(currentRound)}`}
+                    aria-checked={currentRound.enabled ?? true}
+                    onClick={() => handleUpdateRound(currentRound.id, { enabled: !(currentRound.enabled ?? true) })}
+                    className={`relative h-5 w-9 rounded-full transition-colors ${currentRound.enabled ?? true ? "bg-[#007EA7]" : "bg-slate-300"}`}
+                  >
+                    <span className={`absolute left-0.5 top-0.5 h-4 w-4 rounded-full bg-white transition-transform ${currentRound.enabled ?? true ? "translate-x-4" : ""}`} />
+                  </button>
+                </label>
               </div>
             </div>
           </header>
@@ -2334,7 +2308,9 @@ SESSION DETAILS:
                 className="min-h-[96px] w-full resize-y rounded-xl border border-[#DDE7E2] bg-white px-3.5 py-3 text-sm leading-relaxed text-ink focus:border-brand focus:outline-none"
               />
             </div>
+          </div>
 
+          <div className="space-y-4">
             {currentRound.type === "TECHNICAL_MCQ" && (
               <div className="space-y-4">
                 <div className="rounded-2xl border border-line bg-white p-6 shadow-xs space-y-3">
@@ -2413,13 +2389,15 @@ SESSION DETAILS:
                           <div className="min-w-0">
                             <h3 className="text-lg font-bold tracking-tight text-ink">
                               {jobs.length === 0
-                                ? "Selected Questions (0)"
+                                ? "Selected questions (0)"
                                 : selectionMode
-                                  ? `Select 70 Questions (${selectedBankIds.length} / ${allBankQuestions.length || currentRound.mcqQuestions?.length || 100})`
-                                  : `Selected Questions (${currentRound.mcqQuestions?.length || 0})`}
+                                  ? `Select questions (${selectedBankIds.length}/${allBankQuestions.length || currentRound.mcqQuestions?.length || 100})`
+                                  : `Selected questions (${currentRound.mcqQuestions?.length || 0})`}
                             </h3>
                             <p className="mt-0.5 text-xs text-ink-muted">
-                              {jobs.length === 0 ? "No job created yet" : selectedJob.title}
+                              {jobs.length === 0
+                                ? "No job created yet"
+                                : `${selectedJob.title} · Tick a question to include it. The filled circle marks the correct answer.`}
                             </p>
                           </div>
                           <button
@@ -2438,15 +2416,24 @@ SESSION DETAILS:
                           </button>
                         </div>
 
-                        <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-line bg-slate-50/70 px-6 py-3">
+                        <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-line bg-white px-6 py-3">
                           <input
                             type="text"
                             value={modalQuestionSearch}
                             onChange={(e) => setModalQuestionSearch(e.target.value)}
-                            placeholder="Search questions or options..."
-                            className="w-full sm:w-72 rounded-xl border border-line bg-white px-3 py-1.5 text-xs text-ink focus:border-brand focus:outline-none"
+                            placeholder="Search questions or options"
+                            className="h-9 flex-1 min-w-[220px] rounded-xl border border-line bg-white px-3.5 text-xs text-ink focus:border-[#007EA7] focus:outline-none"
                           />
-                          <div className="flex flex-wrap items-center gap-3">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <select
+                              aria-label="Filter questions"
+                              defaultValue="ALL"
+                              className="h-9 rounded-xl border border-line bg-white px-3 text-xs font-medium text-ink focus:border-[#007EA7] focus:outline-none"
+                            >
+                              <option value="ALL">All questions</option>
+                              <option value="SELECTED">Selected</option>
+                              <option value="UNSELECTED">Unselected</option>
+                            </select>
                             {selectionMode ? (
                               <>
                                 <button
@@ -2454,23 +2441,21 @@ SESSION DETAILS:
                                   onClick={() =>
                                     setSelectedBankIds(
                                       (allBankQuestions.length > 0 ? allBankQuestions : currentRound.mcqQuestions || [])
-                                        .slice(0, 70)
+                                        .slice(0, questionCount || 10)
                                         .map((q) => q.id),
                                     )
                                   }
-                                  className="text-xs font-semibold text-ink-muted hover:text-ink"
+                                  className="h-9 rounded-xl border border-line bg-white px-3.5 text-xs font-semibold text-ink hover:bg-slate-50 transition cursor-pointer"
                                 >
-                                  Select top 70
+                                  Select top {questionCount || 10}
                                 </button>
-                                <Button
+                                <button
                                   type="button"
-                                  size="sm"
-                                  variant="primary"
-                                  onClick={() => void handleConfirmMcqSelection(currentRound.id)}
-                                  className="text-xs font-bold"
+                                  onClick={() => setSelectedBankIds([])}
+                                  className="h-9 rounded-xl border border-line bg-white px-3.5 text-xs font-semibold text-ink hover:bg-slate-50 transition cursor-pointer"
                                 >
-                                  Confirm Selection ({selectedBankIds.length})
-                                </Button>
+                                  Clear all
+                                </button>
                               </>
                             ) : (
                               <>
@@ -2498,7 +2483,70 @@ SESSION DETAILS:
                           </div>
                         </div>
 
-                        <div className="flex-1 min-h-0 space-y-3 overflow-y-scroll p-6">
+                        <div className="flex-1 min-h-0 space-y-3 overflow-y-scroll bg-[#F8FAFC] p-6">
+                          {addLiveTaskOpen && (
+                            <div
+                              className="fixed inset-0 z-[10000] flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4"
+                              onClick={() => setAddLiveTaskOpen(false)}
+                            >
+                              <div
+                                className="w-full max-w-lg rounded-2xl border border-line bg-white p-6 shadow-2xl space-y-4"
+                                onClick={(e) => e.stopPropagation()}
+                              >
+                                <div className="flex items-center justify-between">
+                                  <h4 className="text-base font-bold text-ink">Task brief</h4>
+                                  <button
+                                    type="button"
+                                    onClick={() => setAddLiveTaskOpen(false)}
+                                    className="text-slate-400 hover:text-ink text-lg font-bold cursor-pointer"
+                                  >
+                                    ×
+                                  </button>
+                                </div>
+                                <textarea
+                                  rows={4}
+                                  value={manualTaskBrief}
+                                  onChange={(e) => setManualTaskBrief(e.target.value)}
+                                  placeholder="Describe the task and what to submit"
+                                  className="w-full rounded-xl border border-line bg-white px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-muted focus:border-[#007EA7] focus:outline-none"
+                                />
+                                <div className="flex justify-end gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => setAddLiveTaskOpen(false)}
+                                    className="rounded-lg border border-line bg-white px-4 py-2 text-xs font-semibold text-ink hover:bg-slate-50 cursor-pointer"
+                                  >
+                                    Cancel
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={!manualTaskBrief.trim()}
+                                    onClick={() => {
+                                      setLiveTaskQuestionsByJob((prev) => ({
+                                        ...prev,
+                                        [selectedJobId]: [
+                                          {
+                                            id: `manual-${Date.now()}`,
+                                            title: "Custom Task",
+                                            skillTag: "Custom",
+                                            difficulty: "MEDIUM",
+                                            prompt: manualTaskBrief.trim(),
+                                            expectedFocus: [],
+                                            sampleAnswerPoints: [],
+                                          },
+                                          ...(prev[selectedJobId] || []),
+                                        ],
+                                      }));
+                                      setAddLiveTaskOpen(false);
+                                    }}
+                                    className="rounded-lg bg-[#007EA7] hover:bg-[#0B1B48] px-4 py-2 text-xs font-semibold text-white disabled:opacity-50 cursor-pointer"
+                                  >
+                                    Add question
+                                  </button>
+                                </div>
+                              </div>
+                            </div>
+                          )}
                           {jobs.length === 0 ? (
                             <div className="rounded-2xl border border-dashed border-line bg-canvas/40 p-10 text-center">
                               <p className="text-sm font-bold text-ink">No job created yet</p>
@@ -2521,13 +2569,10 @@ SESSION DETAILS:
                               return (
                                 <div
                                   key={q.id || qIdx}
-                                  className={`rounded-xl border p-3.5 space-y-2 text-xs ${selectionMode && isChecked
-                                    ? "border-[#008EC4]/40 bg-sky-50/30"
-                                    : "border-line bg-canvas"
-                                    }`}
+                                  className="rounded-2xl border border-line bg-white p-5 space-y-3 text-xs"
                                 >
                                   <div className="flex items-center justify-between gap-2">
-                                    <div className="flex items-center gap-2">
+                                    <div className="flex items-center gap-2.5">
                                       {selectionMode && (
                                         <input
                                           type="checkbox"
@@ -2537,10 +2582,10 @@ SESSION DETAILS:
                                               prev.includes(q.id) ? prev.filter((id) => id !== q.id) : [...prev, q.id],
                                             )
                                           }
-                                          className="h-4 w-4 rounded border-line text-[#008EC4] cursor-pointer"
+                                          className="h-4 w-4 rounded border-line accent-[#007EA7] cursor-pointer"
                                         />
                                       )}
-                                      <span className="font-bold text-ink">Q{qIdx + 1}</span>
+                                      <span className="text-xs font-bold text-ink">Question {qIdx + 1}</span>
                                     </div>
                                     <button
                                       type="button"
@@ -2549,49 +2594,52 @@ SESSION DETAILS:
                                         handleUpdateRound(currentRound.id, { mcqQuestions: filtered });
                                         if (!selectionMode) void syncMcqBankToServer(filtered);
                                       }}
-                                      className="text-[11px] font-semibold text-rose-600 hover:underline"
+                                      className="inline-flex items-center gap-1 text-xs font-medium text-ink-muted hover:text-rose-600 transition cursor-pointer"
                                     >
-                                      Remove
+                                      <Trash size={13} />
+                                      <span>Remove</span>
                                     </button>
                                   </div>
-                                  <input
-                                    type="text"
-                                    value={q.prompt}
-                                    onChange={(e) => {
-                                      const next = [...(currentRound.mcqQuestions || [])];
-                                      next[qIdx] = { ...q, prompt: e.target.value };
-                                      handleUpdateRound(currentRound.id, { mcqQuestions: next });
-                                    }}
-                                    className="w-full rounded-lg border border-line bg-white px-2.5 py-1.5 text-xs font-medium text-ink focus:border-brand focus:outline-none"
-                                  />
-                                  <div className="grid gap-1.5 sm:grid-cols-2">
-                                    {(q.options || []).map((opt, oIdx) => (
-                                      <div key={oIdx} className="flex items-center gap-1.5">
-                                        <input
-                                          type="radio"
-                                          name={`correct-modal-${currentRound.id}-${q.id || qIdx}`}
-                                          checked={q.correctOptionIndex === oIdx}
-                                          onChange={() => {
-                                            const next = [...(currentRound.mcqQuestions || [])];
-                                            next[qIdx] = { ...q, correctOptionIndex: oIdx };
-                                            handleUpdateRound(currentRound.id, { mcqQuestions: next });
-                                          }}
-                                          title="Mark as correct answer"
-                                        />
-                                        <input
-                                          type="text"
-                                          value={opt}
-                                          onChange={(e) => {
-                                            const nextOpts = [...(q.options || [])];
-                                            nextOpts[oIdx] = e.target.value;
-                                            const next = [...(currentRound.mcqQuestions || [])];
-                                            next[qIdx] = { ...q, options: nextOpts };
-                                            handleUpdateRound(currentRound.id, { mcqQuestions: next });
-                                          }}
-                                          className="w-full rounded-md border border-line bg-white px-2 py-1 text-[11px] text-ink focus:border-brand focus:outline-none"
-                                        />
-                                      </div>
-                                    ))}
+                                  <p className="text-sm font-semibold text-ink leading-snug">{q.prompt}</p>
+                                  <div className="grid gap-2 sm:grid-cols-2">
+                                    {(q.options || []).map((opt, oIdx) => {
+                                      const isCorrect = q.correctOptionIndex === oIdx;
+                                      const letter = String.fromCharCode(65 + oIdx);
+                                      return (
+                                        <label
+                                          key={oIdx}
+                                          className={`flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs cursor-pointer transition ${
+                                            isCorrect ? "bg-emerald-50/90 text-emerald-950" : "bg-transparent text-ink hover:bg-slate-50"
+                                          }`}
+                                        >
+                                          <input
+                                            type="radio"
+                                            name={`correct-modal-${currentRound.id}-${q.id || qIdx}`}
+                                            checked={isCorrect}
+                                            onChange={() => {
+                                              const next = [...(currentRound.mcqQuestions || [])];
+                                              next[qIdx] = { ...q, correctOptionIndex: oIdx };
+                                              handleUpdateRound(currentRound.id, { mcqQuestions: next });
+                                            }}
+                                            className="accent-emerald-700 cursor-pointer"
+                                            title="Mark as correct answer"
+                                          />
+                                          <span className="font-bold text-ink">{letter}</span>
+                                          <input
+                                            type="text"
+                                            value={opt}
+                                            onChange={(e) => {
+                                              const nextOpts = [...(q.options || [])];
+                                              nextOpts[oIdx] = e.target.value;
+                                              const next = [...(currentRound.mcqQuestions || [])];
+                                              next[qIdx] = { ...q, options: nextOpts };
+                                              handleUpdateRound(currentRound.id, { mcqQuestions: next });
+                                            }}
+                                            className="flex-1 rounded-lg border border-transparent bg-transparent px-2 py-1 text-xs text-ink focus:border-ink focus:bg-white focus:outline-none"
+                                          />
+                                        </label>
+                                      );
+                                    })}
                                   </div>
                                 </div>
                               );
@@ -2617,8 +2665,13 @@ SESSION DETAILS:
                             variant="primary"
                             size="sm"
                             onClick={() => {
-                              handleSaveAllRounds();
+                              if (currentRound?.mcqQuestions?.length) {
+                                void syncMcqBankToServer(currentRound.mcqQuestions);
+                              }
                               setQuestionsModalOpen(false);
+                              setSaveConfirmation(
+                                `Saved ${currentRound?.mcqQuestions?.length || 0} questions for ${selectedJob.title}.`,
+                              );
                             }}
                           >
                             Save &amp; Close
@@ -2633,54 +2686,7 @@ SESSION DETAILS:
 
             {currentRound.type === "LIVE_CODING" && (
               <div className="rounded-2xl border border-[#E8EFEB] bg-[#F6FAF8] p-5">
-                <div className="flex items-center justify-between gap-3">
-                  <span className="text-sm font-semibold text-ink">Difficulty</span>
-                  <div className="flex items-center rounded-lg bg-[#EAF0ED] p-0.5">
-                    {(["EASY", "MEDIUM", "HARD"] as const).map((level) => {
-                      const selected = (currentRound.selectedDifficulty || "MEDIUM") === level;
-                      return (
-                        <button
-                          key={level}
-                          type="button"
-                          aria-pressed={selected}
-                          onClick={() => handleUpdateRound(currentRound.id, { selectedDifficulty: level })}
-                          className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${selected ? "bg-white text-ink shadow-sm" : "text-ink-muted hover:text-ink"
-                            }`}
-                        >
-                          {level === "EASY" ? "Easy" : level === "MEDIUM" ? "Medium" : "Hard"}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-                <div className="assessment-divider mt-4 border-t border-line pt-4">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-1.5 text-sm font-medium text-ink">
-                      Proctored
-                      <button
-                        type="button"
-                        onClick={() => setProctoringInfoOpen((open) => !open)}
-                        aria-expanded={proctoringInfoOpen}
-                        className="text-xs font-semibold text-brand hover:underline"
-                      >
-                        Settings
-                      </button>
-                    </div>
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-label="Proctored assessment"
-                      aria-checked={currentRound.proctored ?? true}
-                      onClick={() => handleUpdateRound(currentRound.id, { proctored: !(currentRound.proctored ?? true) })}
-                      className={`relative h-5 w-9 rounded-full transition-colors ${currentRound.proctored ?? true ? "bg-brand" : "bg-slate-300"}`}
-                    >
-                      <span className={`absolute left-0.5 top-0.5 h-4 w-4 rounded-full bg-white transition-transform ${currentRound.proctored ?? true ? "translate-x-4" : ""}`} />
-                    </button>
-                  </div>
-                  {proctoringInfoOpen && null}
-                </div>
-
-                <div className="assessment-divider mt-4 border-t border-line pt-4 flex items-center justify-between gap-2">
+                <div className="flex items-center justify-between gap-2">
                   {jobs.length === 0 ? (
                     <span className="text-xs font-medium text-ink-muted">No job created yet — questions will appear once a job is created.</span>
                   ) : (
@@ -2742,22 +2748,97 @@ SESSION DETAILS:
                             placeholder="Search live task questions or skills..."
                             className="w-full sm:w-72 rounded-xl border border-line bg-white px-3 py-1.5 text-xs text-ink focus:border-brand focus:outline-none"
                           />
-                          {jobs.length > 0 && (
-                            <Button
+                          <div className="flex flex-wrap items-center gap-2">
+                            <button
                               type="button"
-                              size="sm"
-                              variant="ghost"
-                              loading={liveTaskLoading}
-                              disabled={liveTaskLoading}
-                              onClick={() => void loadLiveTaskQuestions(true)}
-                              className="text-xs font-semibold"
+                              onClick={() => {
+                                setManualTaskBrief("");
+                                setAddLiveTaskOpen(true);
+                              }}
+                              className="h-8 inline-flex items-center gap-1.5 rounded-lg border border-[#007EA7] bg-white px-3 text-xs font-semibold text-[#007EA7] hover:bg-[#E6F4F9] transition cursor-pointer"
                             >
-                              Regenerate 10 Questions
-                            </Button>
-                          )}
+                              + Add question
+                            </button>
+                            {jobs.length > 0 && (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                loading={liveTaskLoading}
+                                disabled={liveTaskLoading}
+                                onClick={() => void loadLiveTaskQuestions(true)}
+                                className="text-xs font-semibold"
+                              >
+                                Regenerate 10 Questions
+                              </Button>
+                            )}
+                          </div>
                         </div>
 
-                        <div className="flex-1 min-h-0 space-y-3 overflow-y-scroll p-6">
+                        <div className="flex-1 min-h-0 space-y-3 overflow-y-scroll bg-[#F8FAFC] p-6">
+                          {addLiveTaskOpen && (
+                            <div
+                              className="fixed inset-0 z-[10000] flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4"
+                              onClick={() => setAddLiveTaskOpen(false)}
+                            >
+                              <div
+                                className="w-full max-w-lg rounded-2xl border border-line bg-white p-6 shadow-2xl space-y-4"
+                                onClick={(e) => e.stopPropagation()}
+                              >
+                                <div className="flex items-center justify-between">
+                                  <h4 className="text-base font-bold text-ink">Task brief</h4>
+                                  <button
+                                    type="button"
+                                    onClick={() => setAddLiveTaskOpen(false)}
+                                    className="text-slate-400 hover:text-ink text-lg font-bold cursor-pointer"
+                                  >
+                                    ×
+                                  </button>
+                                </div>
+                                <textarea
+                                  rows={4}
+                                  value={manualTaskBrief}
+                                  onChange={(e) => setManualTaskBrief(e.target.value)}
+                                  placeholder="Describe the task and what to submit"
+                                  className="w-full rounded-xl border border-line bg-white px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-muted focus:border-[#007EA7] focus:outline-none"
+                                />
+                                <div className="flex justify-end gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => setAddLiveTaskOpen(false)}
+                                    className="rounded-lg border border-line bg-white px-4 py-2 text-xs font-semibold text-ink hover:bg-slate-50 cursor-pointer"
+                                  >
+                                    Cancel
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={!manualTaskBrief.trim()}
+                                    onClick={() => {
+                                      setLiveTaskQuestionsByJob((prev) => ({
+                                        ...prev,
+                                        [selectedJobId]: [
+                                          {
+                                            id: `manual-${Date.now()}`,
+                                            title: "Custom Task",
+                                            skillTag: "Custom",
+                                            difficulty: "MEDIUM",
+                                            prompt: manualTaskBrief.trim(),
+                                            expectedFocus: [],
+                                            sampleAnswerPoints: [],
+                                          },
+                                          ...(prev[selectedJobId] || []),
+                                        ],
+                                      }));
+                                      setAddLiveTaskOpen(false);
+                                    }}
+                                    className="rounded-lg bg-[#007EA7] hover:bg-[#0B1B48] px-4 py-2 text-xs font-semibold text-white disabled:opacity-50 cursor-pointer"
+                                  >
+                                    Add question
+                                  </button>
+                                </div>
+                              </div>
+                            </div>
+                          )}
                           {jobs.length === 0 ? (
                             <div className="rounded-2xl border border-dashed border-line bg-canvas/40 p-10 text-center">
                               <p className="text-sm font-bold text-ink">No job created yet</p>
@@ -2862,7 +2943,7 @@ SESSION DETAILS:
             {dirtyRoundIds.has(currentRound.id) && (
               <span className="mr-auto text-xs font-medium text-amber-700">Unsaved changes in this round</span>
             )}
-            {rounds.length > 1 && !currentRound.isFinalRound && (
+            {rounds.length > 1 && (
               <button
                 type="button"
                 onClick={() => setPendingDeleteRoundId(currentRound.id)}
@@ -2883,35 +2964,47 @@ SESSION DETAILS:
         </section>
       </div>
 
-      {pendingDeleteRound && (
-        <Modal
-          open
-          onClose={() => setPendingDeleteRoundId(null)}
-          title="Remove round?"
-          subtitle={`Remove ${getRoundDisplayName(pendingDeleteRound)} from this assessment pipeline?`}
-          maxWidth="max-w-md"
-        >
-          <div className="flex justify-end gap-2">
-            <button
-              type="button"
-              onClick={() => setPendingDeleteRoundId(null)}
-              className="rounded-lg border border-line px-3 py-2 text-xs font-semibold text-ink hover:bg-canvas"
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                handleDeleteRound(pendingDeleteRound.id);
-                setPendingDeleteRoundId(null);
-              }}
-              className="rounded-lg bg-red-600 px-3 py-2 text-xs font-semibold text-white hover:bg-red-700"
-            >
-              Remove
-            </button>
+      {pendingDeleteRound &&
+        createPortal(
+          <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="w-full max-w-[620px] bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden grid grid-cols-1 md:grid-cols-[200px_1fr]">
+            <div className="bg-[#F0F9FB] border-b md:border-b-0 md:border-r border-slate-100 p-6 flex flex-col">
+              <div className="w-11 h-11 rounded-full bg-white border border-sky-100 shadow-xs flex items-center justify-center mb-4">
+                <Trash size={18} className="text-[#C81E3A]" />
+              </div>
+              <h3 className="text-xl font-bold text-[#0B1B48] leading-snug whitespace-nowrap">Delete round?</h3>
+            </div>
+            <div className="p-6 flex flex-col justify-between gap-6">
+              <div className="flex items-center gap-3 rounded-xl border border-rose-200 bg-rose-50/70 p-4 text-xs">
+                <Alert size={18} className="text-[#C81E3A] shrink-0" />
+                <p className="text-[#9F1239] leading-relaxed font-medium">
+                  {getRoundDisplayName(pendingDeleteRound)} will be removed from this role.
+                </p>
+              </div>
+              <div className="flex items-center justify-end gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setPendingDeleteRoundId(null)}
+                  className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-[#0B1B48] hover:bg-slate-50 transition cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    handleDeleteRound(pendingDeleteRound.id);
+                    setPendingDeleteRoundId(null);
+                  }}
+                  className="rounded-lg bg-[#C81E3A] hover:bg-rose-800 px-4 py-2 text-xs font-semibold text-white shadow-sm transition cursor-pointer"
+                >
+                  Delete round
+                </button>
+              </div>
+            </div>
           </div>
-        </Modal>
-      )}
+        </div>,
+          document.body,
+        )}
       {(pipelineError || pipelineSaving) && (
         <div
           role={pipelineError ? "alert" : "status"}
