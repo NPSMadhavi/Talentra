@@ -47,3 +47,10 @@ export const markRead = ah(async (req, res) => {
   });
   res.status(204).end();
 });
+
+export const clearAllNotifications = ah(async (req, res) => {
+  await prisma.notification.deleteMany({
+    where: { userId: userOf(req).id, tenantId: tenantOf(req).id },
+  });
+  res.status(204).end();
+});

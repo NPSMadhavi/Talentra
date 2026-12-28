@@ -30,7 +30,8 @@ function DocCanvasPane({
   zoom: number;
   rotation: number;
 }) {
-  const url = `${fileUrl(doc.fileId)}`;
+  const baseUrl = fileUrl(doc.fileId);
+  const url = `${baseUrl}${baseUrl.includes("?") ? "&" : "?"}inline=1`;
   const pdf = isPdfFile(doc.fileName);
   const image = isImageFile(doc.fileName);
 

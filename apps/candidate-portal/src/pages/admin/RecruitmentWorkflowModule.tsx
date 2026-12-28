@@ -3,6 +3,7 @@ import { clsx } from "clsx";
 import { Button } from "@/components/ui/Button";
 import { Alert, Check, Clock, Mail, Shield, Sparkle, User, Video } from "@/components/ui/icons";
 import { ResumeAnalysisPanel } from "./ResumeAnalysisPanel";
+import { humanizeEnum } from "@/lib/format";
 
 interface WorkflowProps {
   tenantSlug: string;
@@ -312,13 +313,13 @@ export function RecruitmentWorkflowModule({
                           <td className="p-3">
                             {r1 ? (
                               <div>
-                                <span className="font-semibold text-ink">{r1.status}</span>
+                                <span className="font-semibold text-ink">{humanizeEnum(r1.status)}</span>
                                 {typeof r1.attempt?.autoScore === "number" && (
                                   <span className="ml-1.5 rounded bg-blue-100 px-1.5 py-0.5 text-[10px] font-bold text-blue-800">
                                     {Math.round(r1.attempt.autoScore)}/100
                                   </span>
                                 )}
-                                <p className="text-[10px] text-ink-muted">HR: {r1.hrReviewStatus}</p>
+                                <p className="text-[10px] text-ink-muted">HR: {humanizeEnum(r1.hrReviewStatus)}</p>
                               </div>
                             ) : (
                               <span className="text-ink-muted">Not Configured</span>
@@ -327,13 +328,13 @@ export function RecruitmentWorkflowModule({
                           <td className="p-3">
                             {r2 ? (
                               <div>
-                                <span className="font-semibold text-ink">{r2.status}</span>
+                                <span className="font-semibold text-ink">{humanizeEnum(r2.status)}</span>
                                 {r2.aiReport?.overallScore !== undefined && (
                                   <span className="ml-1.5 rounded bg-purple-100 px-1.5 py-0.5 text-[10px] font-bold text-purple-800">
                                     AI: {r2.aiReport.overallScore}/100
                                   </span>
                                 )}
-                                <p className="text-[10px] text-ink-muted">HR: {r2.hrDecision}</p>
+                                <p className="text-[10px] text-ink-muted">HR: {humanizeEnum(r2.hrDecision)}</p>
                               </div>
                             ) : (
                               <span className="text-ink-muted">Locked</span>
@@ -342,20 +343,20 @@ export function RecruitmentWorkflowModule({
                           <td className="p-3">
                             {r3 ? (
                               <div>
-                                <span className="font-semibold text-ink">{r3.status}</span>
+                                <span className="font-semibold text-ink">{humanizeEnum(r3.status)}</span>
                                 {typeof r3.hrScore === "number" && (
                                   <span className="ml-1.5 rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800">
                                     {r3.hrScore}/100
                                   </span>
                                 )}
-                                <p className="text-[10px] text-ink-muted">Decision: {r3.hrDecision || "PENDING"}</p>
+                                <p className="text-[10px] text-ink-muted">Decision: {humanizeEnum(r3.hrDecision || "PENDING")}</p>
                               </div>
                             ) : (
                               <span className="text-ink-muted">Locked</span>
                             )}
                           </td>
                           <td className="p-3">
-                            <span className="rounded-full bg-line-soft px-2.5 py-0.5 text-[11px] font-bold text-ink">{a.stage}</span>
+                            <span className="rounded-full bg-line-soft px-2.5 py-0.5 text-[11px] font-bold text-ink">{humanizeEnum(a.stage)}</span>
                           </td>
                           <td className="p-3 text-right">
                             <Button size="sm" variant={isSelected ? "primary" : "ghost"} onClick={() => setSelectedAppId(a.id)}>
@@ -381,7 +382,7 @@ export function RecruitmentWorkflowModule({
                     <h2 className="text-xl font-bold text-ink">
                       {selectedApp.user?.displayName || selectedApp.user?.email} — {selectedApp.job?.title}
                     </h2>
-                    <span className="rounded-full bg-brand-soft px-2.5 py-0.5 text-xs font-bold text-brand">{selectedApp.stage}</span>
+                    <span className="rounded-full bg-brand-soft px-2.5 py-0.5 text-xs font-bold text-brand">{humanizeEnum(selectedApp.stage)}</span>
                   </div>
                   <p className="text-xs text-ink-muted mt-1">
                     Resume Skills: {(selectedApp.resumeSummary?.skills || []).slice(0, 10).join(", ") || "Not parsed"} · Experience: {selectedApp.resumeSummary?.totalExperience || "N/A"}

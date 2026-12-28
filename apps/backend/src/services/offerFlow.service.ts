@@ -116,11 +116,19 @@ export async function generateOfferDraft(input: {
   const joiningYmd = input.joiningDate
     ? requireFutureYmd(input.joiningDate, tenant, "Joining date")
     : dateToYmd(new Date(Date.now() + 30 * 86_400_000));
+  const rawEmpType = String(input.employmentType || app.job.employmentType || "Full-time").trim();
+  const formattedEmpType = rawEmpType.includes("_")
+    ? rawEmpType
+        .split("_")
+        .filter(Boolean)
+        .map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
+        .join("-")
+    : rawEmpType;
   const meta: OfferMeta = {
     joiningDate: joiningYmd,
     location: String(input.location || app.job.location).trim(),
     department: String(input.department || app.job.department || "General").trim(),
-    employmentType: String(input.employmentType || app.job.employmentType || "Full-time").trim(),
+    employmentType: formattedEmpType,
     templateId: template.id,
     templateName: template.name,
   };
@@ -156,7 +164,6 @@ export async function generateOfferDraft(input: {
     { label: "Annual CTC", value: money(breakdown.annualCtc) },
     { label: "Gross monthly salary", value: money(breakdown.grossMonthly) },
     { label: "Estimated monthly take-home", value: money(breakdown.netMonthly) },
-    { label: "Proposed joining date", value: formatYmd(joiningYmd) },
   ];
   const data = {
     status: "DRAFT" as const,

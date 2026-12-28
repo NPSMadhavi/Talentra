@@ -113,3 +113,23 @@ export const initials = (name: string | null | undefined, fallback = "") => {
   }
   return fallback;
 };
+
+const ACRONYMS = new Set(["AI", "HR", "CTC", "PDF", "ID", "QA", "QC", "R&D", "UI"]);
+
+/** Turns SNAKE_CASE enum values like FULL_TIME or ROUND1_PENDING_HR_APPROVAL into readable UI labels. */
+export function humanizeEnum(value: string | null | undefined, fallback = "—"): string {
+  if (!value) return fallback;
+  const raw = String(value).trim();
+  if (!raw) return fallback;
+  if (!raw.includes("_") && raw !== raw.toUpperCase()) return raw;
+  return raw
+    .replace(/ROUND(\d+)/gi, "Round $1")
+    .split(/[_]+/)
+    .filter(Boolean)
+    .map((word) => {
+      const upper = word.toUpperCase();
+      if (ACRONYMS.has(upper)) return upper;
+      return word.charAt(0).toUpperCase() + word.slice(1).toLowerCase();
+    })
+    .join(" ");
+}

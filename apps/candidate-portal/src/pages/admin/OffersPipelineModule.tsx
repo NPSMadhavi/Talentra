@@ -3,6 +3,7 @@ import { Button } from "@/components/ui/Button";
 import { Pill, type Tone } from "@/components/ui/Card";
 import { API_BASE_URL } from "@/config/apiConfig";
 import { api, ApiError, fileUrl, tp } from "@/lib/api";
+import { humanizeEnum } from "@/lib/format";
 import { OfferSignatureModal, type EmployerSignatureDto } from "./OfferSignatureModal";
 
 type Phase =
@@ -160,22 +161,16 @@ function OfferTermsForm({
   item: PipelineItem;
   submitLabel: string;
   busy: boolean;
-  onSubmit: (v: { annualCtc: string; joiningDate: string; location: string; department: string }) => void;
+  onSubmit: (v: { annualCtc: string; location: string; department: string }) => void;
 }) {
   const [annualCtc, setCtc] = useState(item.offer?.annualCtc ? String(item.offer.annualCtc) : "");
-  const [joiningDate, setJoin] = useState(item.offer?.joiningDate ?? "");
   const [location, setLoc] = useState(item.offer?.location ?? item.job.location);
   const [department, setDept] = useState(item.offer?.department ?? item.job.department ?? "");
-  const today = new Date().toISOString().slice(0, 10);
   return (
     <div className="grid gap-3 sm:grid-cols-2">
       <label className="flex flex-col gap-1 text-xs font-semibold text-ink-muted">
         Annual CTC *
         <input className={inputCls} inputMode="numeric" value={annualCtc} onChange={(e) => setCtc(e.target.value.replace(/[^\d]/g, ""))} placeholder="e.g. 1200000" />
-      </label>
-      <label className="flex flex-col gap-1 text-xs font-semibold text-ink-muted">
-        Proposed joining date
-        <input className={inputCls} type="date" min={today} value={joiningDate} onChange={(e) => setJoin(e.target.value)} />
       </label>
       <label className="flex flex-col gap-1 text-xs font-semibold text-ink-muted">
         Work location
@@ -186,7 +181,7 @@ function OfferTermsForm({
         <input className={inputCls} value={department} onChange={(e) => setDept(e.target.value)} />
       </label>
       <div className="sm:col-span-2">
-        <Button loading={busy} disabled={!annualCtc} onClick={() => onSubmit({ annualCtc, joiningDate, location, department })}>
+        <Button loading={busy} disabled={!annualCtc} onClick={() => onSubmit({ annualCtc, location, department })}>
           {submitLabel}
         </Button>
       </div>
@@ -451,9 +446,7 @@ function FinalRoundSection({
   const [feedback, setFeedback] = useState(r.feedback ?? "");
   const [decision, setDecision] = useState<"SELECTED" | "REJECTED">("SELECTED");
   const [ctc, setCtc] = useState("");
-  const [joiningDate, setJoiningDate] = useState("");
   const decided = r.decision === "HIRED" || r.decision === "REJECTED";
-  const today = new Date().toISOString().slice(0, 10);
 
   return (
     <Section
@@ -520,10 +513,6 @@ function FinalRoundSection({
                 Annual CTC (offer is generated when set)
                 <input className={inputCls} inputMode="numeric" value={ctc} onChange={(e) => setCtc(e.target.value.replace(/[^\d]/g, ""))} placeholder="e.g. 1200000" />
               </label>
-              <label className="flex flex-col gap-1 text-xs font-semibold text-ink-muted">
-                Proposed joining date
-                <input className={inputCls} type="date" min={today} value={joiningDate} onChange={(e) => setJoiningDate(e.target.value)} />
-              </label>
               {!hasTemplate && ctc && <p className="text-xs text-danger sm:col-span-2">Upload your offer template first, or the offer cannot be generated.</p>}
             </div>
           )}
@@ -539,7 +528,7 @@ function FinalRoundSection({
                       decision,
                       score: score === "" ? undefined : Number(score),
                       feedback,
-                      ...(decision === "SELECTED" && ctc ? { annualCtc: Number(ctc), joiningDate: joiningDate || undefined } : {}),
+                      ...(decision === "SELECTED" && ctc ? { annualCtc: Number(ctc) } : {}),
                     })) as { offerError?: string | null };
                     if (res.offerError) throw new Error(`Candidate selected and emailed, but the offer was not generated: ${res.offerError}`);
                   },
@@ -586,14 +575,13 @@ function OfferSection({
   }, [o?.id, o?.generatedText]);
   const pdf = o ? `${API_BASE_URL}${tp(tenantSlug, `/lifecycle/offers/${o.id}/pdf`)}` : "";
 
-  const generate = (v: { annualCtc: string; joiningDate: string; location: string; department: string }) =>
+  const generate = (v: { annualCtc: string; location: string; department: string }) =>
     run(
       "generate",
       () =>
         post("/lifecycle/offers/generate", {
           applicationId: item.id,
           annualCtc: Number(v.annualCtc),
-          joiningDate: v.joiningDate || undefined,
           location: v.location || undefined,
           department: v.department || undefined,
         }),
@@ -636,7 +624,7 @@ function OfferSection({
         {o.terms.map((t) => (
           <div key={t.label} className="rounded-xl border border-line px-3 py-2">
             <p className="text-[11px] uppercase tracking-wide text-ink-muted">{t.label}</p>
-            <p className="text-sm font-semibold">{t.value}</p>
+            <p className="text-sm font-semibold">{/^[A-Z0-9_]+$/.test(t.value) && t.value.includes("_") ? humanizeEnum(t.value) : t.value}</p>
           </div>
         ))}
       </div>

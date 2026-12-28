@@ -31,7 +31,8 @@ export const downloadFile = ah(async (req, res) => {
   res.setHeader("content-length", String(file.sizeBytes));
   res.setHeader("x-content-type-options", "nosniff");
   res.setHeader("cache-control", "private, no-store");
-  res.setHeader("content-disposition", `attachment; filename*=UTF-8''${encodeURIComponent(file.originalName)}`);
+  const inline = req.query.inline === "1" || req.query.inline === "true";
+  res.setHeader("content-disposition", `${inline ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(file.originalName)}`);
   storage
     .read(file.storageKey)
     .on("error", () => res.destroy())

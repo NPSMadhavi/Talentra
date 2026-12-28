@@ -91,7 +91,14 @@ export async function emailRecruiters(applicationId: string, template: TemplateK
   }
   await Promise.all(
     recipients.map((to) =>
-      sendTemplate({ to, template, tenant: app.tenant, vars: { jobTitle: app.job.title, ...vars }, path: `/${app.tenant.slug}` }),
+      sendTemplate({
+        to,
+        template,
+        tenant: app.tenant,
+        vars: { jobTitle: app.job.title, ...vars },
+        path: "/admin",
+        buttonLabel: "Open Admin Portal",
+      }),
     ),
   );
 }

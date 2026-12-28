@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo } from "react";
 import { createPortal } from "react-dom";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
+import { humanizeEnum } from "@/lib/format";
 import {
   Calendar,
   Check,
@@ -2001,7 +2002,7 @@ export function InterviewSlotsModule({ jobs, applications, tenant, currentAdmin 
 
               <div>
                 <span className="text-ink-muted block text-[10px] font-bold uppercase">Status</span>
-                <span className="inline-block mt-0.5 font-bold">{viewingSlot.status}</span>
+                <span className="inline-block mt-0.5 font-bold">{humanizeEnum(viewingSlot.status)}</span>
               </div>
 
               {viewingSlot.bookedCandidateName && (

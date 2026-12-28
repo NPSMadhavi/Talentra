@@ -9,3 +9,4 @@ notificationRoutes.use(requireUser);
 notificationRoutes.get("/", c.listNotifications);
 notificationRoutes.post("/read-all", c.markAllRead);
 notificationRoutes.post("/:id/read", c.markRead);
+notificationRoutes.delete("/", c.clearAllNotifications);

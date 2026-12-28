@@ -254,16 +254,56 @@ export function OnboardingNegotiationPanel({
                 )}
 
                 {app.negotiations?.length > 0 && (
-                  <div className="pt-2 border-t border-line-soft space-y-1">
-                    <span className="text-[10px] font-bold uppercase text-ink-muted">Negotiation Timeline</span>
-                    <div className="flex flex-wrap gap-2">
-                      {app.negotiations.map((n) => (
-                        <span key={n.id} className="rounded-lg border border-line bg-canvas px-2.5 py-1 text-[11px] text-ink-2">
-                          <strong>{n.actor}</strong> ({n.action}): {new Date(n.proposedDate).toLocaleDateString()}
-                          {n.reason ? ` — ${n.reason}` : ""}
-                        </span>
-                      ))}
-                    </div>
+                  <div className="pt-3 border-t border-line-soft space-y-2.5">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-ink-muted">Negotiation Timeline</span>
+                    <ol className="relative ml-1.5 space-y-3 border-l border-slate-200 pl-5">
+                      {app.negotiations.map((n, idx) => {
+                        const isAccept = n.action === "ACCEPT" || n.action === "JOINED";
+                        const isCounter = n.action === "COUNTER";
+                        const dotCls = isAccept
+                          ? "bg-emerald-500 ring-emerald-100"
+                          : isCounter
+                            ? "bg-amber-500 ring-amber-100"
+                            : "bg-brand ring-sky-100";
+                        const badgeCls = isAccept
+                          ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                          : isCounter
+                            ? "bg-amber-50 text-amber-700 border-amber-200"
+                            : "bg-sky-50 text-sky-700 border-sky-200";
+                        const actionLabel = isAccept
+                          ? n.action === "JOINED"
+                            ? "Joined"
+                            : "Accepted"
+                          : isCounter
+                            ? n.actor === "CANDIDATE"
+                              ? "Requested another date"
+                              : "Countered date"
+                            : "Proposed date";
+                        const formattedDate = new Date(n.proposedDate).toLocaleDateString(undefined, {
+                          day: "numeric",
+                          month: "short",
+                          year: "numeric",
+                        });
+                        const isLatest = idx === app.negotiations.length - 1;
+                        return (
+                          <li key={n.id} className="relative">
+                            <span
+                              className={`absolute -left-[25px] top-1 h-2.5 w-2.5 rounded-full ring-4 ${dotCls}`}
+                            />
+                            <div className={`flex flex-wrap items-center gap-2 ${isLatest ? "text-ink" : "text-ink-2"}`}>
+                              <span className="text-xs font-bold">{n.actor === "CANDIDATE" ? "Candidate" : "HR"}</span>
+                              <span className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${badgeCls}`}>
+                                {actionLabel}
+                              </span>
+                              <span className="text-xs font-semibold text-ink">{formattedDate}</span>
+                            </div>
+                            {n.reason && (
+                              <p className="mt-0.5 text-[11.5px] leading-snug text-ink-muted">{n.reason}</p>
+                            )}
+                          </li>
+                        );
+                      })}
+                    </ol>
                   </div>
                 )}
               </div>

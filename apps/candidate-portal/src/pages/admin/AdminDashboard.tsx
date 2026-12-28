@@ -1508,14 +1508,18 @@ export function AdminDashboard() {
   };
 
   const handleClearAllAdminNotifs = () => {
-    const nextDismissed = Array.from(
-      new Set([...dismissedAdminNotifIds, ...dashboardNotifications.map((n) => n.id)])
-    );
+    const ids = dashboardNotifications.map((n) => n.id);
+    const nextDismissed = Array.from(new Set([...dismissedAdminNotifIds, ...ids]));
+    const nextRead = Array.from(new Set([...readAdminNotifIds, ...ids]));
     setDismissedAdminNotifIds(nextDismissed);
+    setReadAdminNotifIds(nextRead);
     setLobbyNotifs([]);
+    setDashboardNotifOpen(false);
     try {
       localStorage.setItem("bh_admin_dismissed_notifs", JSON.stringify(nextDismissed));
+      localStorage.setItem("bh_admin_read_notifs", JSON.stringify(nextRead));
       localStorage.setItem("bh_interview_lobby_notifications", JSON.stringify([]));
+      window.dispatchEvent(new Event("bh_interview_notifications_updated"));
     } catch { }
   };
   const [offerApp, setOfferApp] = useState<ApplicationItem | null>(null);

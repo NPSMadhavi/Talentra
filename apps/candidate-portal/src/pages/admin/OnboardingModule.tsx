@@ -1,7 +1,8 @@
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Check, Eye, File, Mail, Search, X } from "@/components/ui/icons";
+import { api, tp } from "@/lib/api";
 import { OnboardingNegotiationPanel } from "./OnboardingNegotiationPanel";
 
 export interface OnboardingTaskItem {
@@ -108,78 +109,94 @@ interface OnboardedCandidateRow {
   sourceLabel: string;
 }
 
+interface LifecycleOnboardingApp {
+  id: string;
+  reference: string;
+  stage: string;
+  user: { email: string; displayName: string | null };
+  candidate?: { firstName?: string | null; lastName?: string | null; city?: string | null } | null;
+  job: { title: string; department: string | null; location: string };
+  offer?: {
+    status: string;
+    annualCtc: number | null;
+    signatureName?: string | null;
+    respondedAt?: string | null;
+  } | null;
+  joiningDetails?: {
+    negotiationStatus?: string | null;
+    confirmedDate?: string | null;
+    proposedDate?: string | null;
+    startDate?: string | null;
+    location?: string | null;
+  } | null;
+  payroll?: { employeeId?: string | null; annualCtc?: number | null; joiningDate?: string | null } | null;
+}
+
 export function OnboardingModule({
-  applications,
   tenant,
   onNavigateToOffers,
   onNavigateToPayroll,
 }: OnboardingModuleProps) {
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCandidate, setSelectedCandidate] = useState<OnboardedCandidateRow | null>(null);
+  const [lifecycleApps, setLifecycleApps] = useState<LifecycleOnboardingApp[]>([]);
+
+  const loadLifecycleApps = useCallback(async () => {
+    try {
+      const res = await api<{ ok: boolean; applications: LifecycleOnboardingApp[] }>(
+        tp(tenant.slug, "/lifecycle/state"),
+        { portal: "admin" },
+      );
+      if (Array.isArray(res.applications)) setLifecycleApps(res.applications);
+    } catch {
+      // Keep existing list on transient error
+    }
+  }, [tenant.slug]);
+
+  useEffect(() => {
+    void loadLifecycleApps();
+    const timer = window.setInterval(() => void loadLifecycleApps(), 20_000);
+    return () => window.clearInterval(timer);
+  }, [loadLifecycleApps]);
 
   const onboardedCandidates = useMemo<OnboardedCandidateRow[]>(() => {
-    let storedOffers: StoredOffer[] = [];
-    try {
-      const raw = localStorage.getItem("bh_offers_list");
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed)) storedOffers = parsed;
-      }
-    } catch {
-      storedOffers = [];
-    }
+    const formatDate = (iso?: string | null) => {
+      if (!iso) return "—";
+      const d = new Date(iso);
+      return Number.isNaN(d.getTime())
+        ? "—"
+        : d.toLocaleDateString(undefined, { timeZone: "UTC", day: "numeric", month: "short", year: "numeric" });
+    };
 
-    const signedOffers = storedOffers.filter(
-      (o) => o.status === "ACCEPTED" || Boolean(o.signedAt)
-    );
-
-    const rowsByKey = new Map<string, OnboardedCandidateRow>();
-
-    for (const o of signedOffers) {
-      const key = o.candidateId || o.candidateEmail.toLowerCase();
-      rowsByKey.set(key, {
-        id: o.id || key,
-        name: o.candidateName || o.candidateEmail.split("@")[0] || o.candidateEmail,
-        email: o.candidateEmail,
-        jobTitle: o.jobTitle || "Role",
-        department: o.department || "Technology",
-        annualCtc: o.annualCtc
-          ? String(o.annualCtc).trim().startsWith("S$") || String(o.annualCtc).trim().startsWith("$")
-            ? String(o.annualCtc).trim()
-            : `S$${o.annualCtc}`
-          : "—",
-        joiningDate: o.joiningDate || "—",
-        workLocation: o.workLocation || "—",
-        referenceNo: o.referenceNo || "—",
-        signedAt: o.signedAt || "Signed",
-        signedName: o.signedName || o.candidateName || "Candidate",
-        sourceLabel: "Offer Signed",
+    return lifecycleApps
+      .filter((app) => {
+        const jStatus = app.joiningDetails?.negotiationStatus;
+        return jStatus === "CONFIRMED" || jStatus === "ONBOARDED" || Boolean(app.payroll);
+      })
+      .map((app) => {
+        const fullName =
+          [app.candidate?.firstName, app.candidate?.lastName].filter(Boolean).join(" ").trim() ||
+          app.user.displayName ||
+          app.user.email.split("@")[0] ||
+          app.user.email;
+        const ctcNum = app.payroll?.annualCtc ?? app.offer?.annualCtc ?? null;
+        const joinIso = app.joiningDetails?.confirmedDate ?? app.payroll?.joiningDate ?? null;
+        return {
+          id: app.id,
+          name: fullName,
+          email: app.user.email,
+          jobTitle: app.job.title || "Role",
+          department: app.job.department || "General",
+          annualCtc: ctcNum !== null && Number.isFinite(ctcNum) ? ctcNum.toLocaleString("en-IN") : "—",
+          joiningDate: formatDate(joinIso),
+          workLocation: app.joiningDetails?.location || app.job.location || "—",
+          referenceNo: app.reference || "—",
+          signedAt: app.offer?.respondedAt ? formatDate(app.offer.respondedAt) : "Confirmed",
+          signedName: app.offer?.signatureName || fullName,
+          sourceLabel: "Onboarded",
+        };
       });
-    }
-
-    for (const app of applications) {
-      if (app.stage !== "HIRED" && app.stage !== "ONBOARDING") continue;
-      const key = app.id || app.email.toLowerCase();
-      if (rowsByKey.has(key) || rowsByKey.has(app.email.toLowerCase())) continue;
-
-      rowsByKey.set(key, {
-        id: app.id,
-        name: app.candidateName || app.email.split("@")[0] || app.email,
-        email: app.email,
-        jobTitle: app.jobTitle || "Role",
-        department: app.department || "Technology",
-        annualCtc: "—",
-        joiningDate: "—",
-        workLocation: app.city || "—",
-        referenceNo: "—",
-        signedAt: app.submittedAt || "Verified",
-        signedName: app.candidateName || app.email.split("@")[0] || app.email,
-        sourceLabel: "Onboarded",
-      });
-    }
-
-    return Array.from(rowsByKey.values());
-  }, [applications]);
+  }, [lifecycleApps]);
 
   const filteredCandidates = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();

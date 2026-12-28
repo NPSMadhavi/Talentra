@@ -8,9 +8,8 @@ import { useTenantCtx } from "@/components/layout/TenantContext";
 import { Button } from "@/components/ui/Button";
 import { Pill, type Tone } from "@/components/ui/Card";
 import { InlineError, PageLoader } from "@/components/ui/feedback";
-import { Bag, Check, Clock, Hourglass, Pin, Upload, User } from "@/components/ui/icons";
-import { ProgressRing } from "@/components/ui/misc";
-import { api, tp } from "@/lib/api";
+import { Bag, Check, Clock, Eye, Hourglass, Pin, Upload, User } from "@/components/ui/icons";
+import { api, fileUrl, tp } from "@/lib/api";
 import { useFormat } from "@/lib/format";
 
 const MAX_MB = 10;
@@ -41,6 +40,18 @@ function TaskRow({ task, appId }: { task: OnboardingDto["tasks"][number]; appId:
           {task.file && <p className="text-[13px] text-ink-muted">{task.file.name}</p>}
         </div>
         <Pill tone={toneFor[task.status]}>{t(`onboarding.status.${task.status}`)}</Pill>
+        {task.file && (
+          <a
+            href={`${fileUrl(task.file.id)}?inline=1`}
+            target="_blank"
+            rel="noopener noreferrer"
+            title="View document"
+            aria-label={`View ${task.title}`}
+            className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-line bg-white text-ink hover:border-brand hover:text-brand"
+          >
+            <Eye size={16} />
+          </a>
+        )}
         {open && (
           <>
             <Button variant="ghost" icon={<Upload size={16} />} loading={upload.isPending} onClick={() => input.current?.click()}>{t("common.upload")}</Button>
@@ -182,8 +193,6 @@ export function OnboardingPage() {
   const tasks = data.tasks;
   const joining = data.joining;
   const confirmed = data.negotiation?.confirmedDate ?? null;
-  const done = tasks.filter((x) => x.status === "SUBMITTED" || x.status === "VERIFIED").length;
-  const remaining = tasks.filter((x) => x.required && (x.status === "PENDING" || x.status === "REJECTED")).length;
 
   const kv = (icon: React.ReactNode, label: string, value: string | null) =>
     value ? (
@@ -208,17 +217,6 @@ export function OnboardingPage() {
                 : "Keep your documents up to date and agree your joining date with HR here."}
           </p>
         </div>
-        {tasks.length > 0 && (
-          <div className="flex items-center gap-4">
-            <ProgressRing value={done} total={tasks.length} label={t("onboarding.progressLabel", { done, total: tasks.length })}>
-              {Math.round((done / tasks.length) * 100)}%
-            </ProgressRing>
-            <div className="flex flex-col gap-0.5">
-              <p className="font-display text-xl font-bold">{t("onboarding.progress", { done, total: tasks.length })}</p>
-              <p className="text-[13px] text-ink-muted">{remaining ? t("onboarding.remaining", { count: remaining }) : t("onboarding.allDone")}</p>
-            </div>
-          </div>
-        )}
       </section>
 
       <div className="flex flex-wrap items-start gap-6">

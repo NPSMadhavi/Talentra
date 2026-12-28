@@ -499,7 +499,39 @@ export function useMarkAllRead(slug: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: () => api<void>(tp(slug, "/notifications/read-all"), { method: "POST" }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: qk.notifications(slug) }),
+    onSuccess: () => {
+      const now = new Date().toISOString();
+      qc.setQueryData<{ pages: NotificationPage[]; pageParams: unknown[] }>(qk.notifications(slug), (old) => {
+        if (!old) return old;
+        return {
+          ...old,
+          pages: old.pages.map((p) => ({
+            ...p,
+            unread: 0,
+            items: p.items.map((it) => (it.readAt ? it : { ...it, readAt: now })),
+          })),
+        };
+      });
+      return qc.invalidateQueries({ queryKey: qk.notifications(slug) });
+    },
+  });
+}
+
+export function useClearNotifications(slug: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => api<void>(tp(slug, "/notifications"), { method: "DELETE" }),
+    onSuccess: () => {
+      qc.setQueryData<{ pages: NotificationPage[]; pageParams: unknown[] }>(qk.notifications(slug), (old) => {
+        if (!old) return old;
+        return {
+          ...old,
+          pages: [{ items: [], nextCursor: null, unread: 0 }],
+          pageParams: [null],
+        };
+      });
+      return qc.invalidateQueries({ queryKey: qk.notifications(slug) });
+    },
   });
 }
 

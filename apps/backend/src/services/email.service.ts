@@ -178,19 +178,13 @@ export async function sendTemplate(opts: SendOptions): Promise<{ sent: boolean; 
             </td>
           </tr>
 
-          <!-- Status Icon with subtle accent rays -->
+          <!-- Status Icon (table-based for Outlook compatibility) -->
           <tr>
             <td align="center" style="padding:32px 32px 12px">
-              <table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 auto">
+              <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 auto">
                 <tr>
-                  <td style="width:22px">&nbsp;</td>
-                  <td align="center" style="vertical-align:middle">
-                    <div style="width:66px;height:66px;border-radius:9999px;background-color:${badgeBg};text-align:center;line-height:66px;font-size:30px;font-weight:900;color:${badgeColor};margin:0 auto">
-                      ${badgeSymbol}
-                    </div>
-                  </td>
-                  <td style="width:22px;vertical-align:top;padding-left:6px;padding-top:4px;font-size:11px;line-height:11px;font-weight:900;color:#18C5D6;text-align:left">
-                    &#x2571;<br>&#x2501;<br>&#x2572;
+                  <td width="60" height="60" align="center" valign="middle" bgcolor="${badgeBg}" style="width:60px;height:60px;background-color:${badgeBg};border-radius:30px;font-size:28px;font-weight:700;color:${badgeColor};line-height:60px">
+                    ${badgeSymbol}
                   </td>
                 </tr>
               </table>
@@ -244,9 +238,15 @@ export async function sendTemplate(opts: SendOptions): Promise<{ sent: boolean; 
             url
               ? `<tr>
             <td align="center" style="padding:24px 36px 8px">
-              <a href="${escapeHtml(url)}" style="display:inline-block;background-color:#0D2366;color:#FFFFFF;text-decoration:none;font-weight:600;font-size:14.5px;padding:13px 32px;border-radius:9999px;letter-spacing:0.01em">
-                ${escapeHtml(buttonText)} &nbsp;&rarr;
-              </a>
+              <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 auto">
+                <tr>
+                  <td align="center" bgcolor="#0D2366" style="background-color:#0D2366;border-radius:24px;padding:13px 32px">
+                    <a href="${escapeHtml(url)}" style="color:#FFFFFF;text-decoration:none;font-weight:600;font-size:14.5px;font-family:Arial,sans-serif;display:inline-block">
+                      ${escapeHtml(buttonText)} &nbsp;&rarr;
+                    </a>
+                  </td>
+                </tr>
+              </table>
             </td>
           </tr>`
               : ""
