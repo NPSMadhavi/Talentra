@@ -3359,8 +3359,8 @@ export function AdminDashboard() {
       </div>
 
       {/* Main Content Area */}
-      <main className={`flex h-screen min-w-0 flex-1 flex-col overflow-hidden ${activeTab === "dashboard" ? "pt-4 px-2 sm:px-2 lg:px-2" : (activeTab === "candidates" && !activeReviewApp) || activeTab === "jobs" || activeTab === "assessments" ? "pt-7 px-2 sm:px-2 lg:px-2" : activeTab === "brutallyScore" || activeTab === "interviews" ? "pt-3 px-2 sm:px-2 lg:px-2" : "pt-2 px-4 sm:px-6 lg:px-7"}`}>
-        <div className={`mx-auto flex h-full w-full flex-col gap-2 ${activeTab === "dashboard" || (activeTab === "candidates" && !activeReviewApp) || activeTab === "jobs" || activeTab === "assessments" || activeTab === "brutallyScore" || activeTab === "interviews" ? "" : "max-w-[1440px]"}`}>
+      <main className={`flex h-screen min-w-0 flex-1 flex-col overflow-hidden ${activeTab === "dashboard" ? "pt-4 px-2 sm:px-2 lg:px-2" : (activeTab === "candidates" && !activeReviewApp) || activeTab === "jobs" || activeTab === "assessments" ? "pt-7 px-2 sm:px-2 lg:px-2" : activeTab === "brutallyScore" || activeTab === "interviews" || hasActiveSubPage ? "pt-3 px-2 sm:px-2 lg:px-2" : "pt-2 px-4 sm:px-6 lg:px-7"}`}>
+        <div className={`mx-auto flex h-full w-full flex-col gap-2 ${activeTab === "dashboard" || (activeTab === "candidates" && !activeReviewApp) || activeTab === "jobs" || activeTab === "assessments" || activeTab === "brutallyScore" || activeTab === "interviews" || hasActiveSubPage ? "" : "max-w-[1440px]"}`}>
           {/* Mobile & Tablet Compact Header + Scrollable Nav */}
           <div className="lg:hidden space-y-3 border-b border-line pb-3">
             <div className="flex items-center justify-between gap-3">
@@ -3920,7 +3920,10 @@ export function AdminDashboard() {
                                       </div>
                                     </div>
                                     <div className="hidden sm:block flex-1 text-center text-xs font-medium text-ink whitespace-nowrap">
-                                      {app.stage?.replace(/_/g, " ") || "Applied"}
+                                      {(() => {
+                                        const s = (app.stage || "Applied").replace(/_/g, " ").toLowerCase();
+                                        return s.charAt(0).toUpperCase() + s.slice(1);
+                                      })()}
                                     </div>
                                     <button
                                       type="button"
