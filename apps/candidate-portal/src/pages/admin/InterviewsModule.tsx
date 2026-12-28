@@ -142,6 +142,28 @@ function isFaceToFaceFinalRound(item: { roundName?: string; roundNumber?: number
   return num >= 3 || /final|manager|hr\s*interview|face[\s-]to[\s-]face|video/i.test(name);
 }
 
+function isInterviewPast(item: InterviewItem): boolean {
+  if (item.status === "COMPLETED" || item.status === "ON_HOLD") return true;
+  let endMs: number | null = null;
+  if (item.scheduledStartIso) {
+    const startMs = new Date(item.scheduledStartIso).getTime();
+    if (Number.isFinite(startMs)) {
+      const durMin = Math.max(15, Number(item.durationMinutes) || 45);
+      endMs = startMs + durMin * 60_000;
+    }
+  } else if (item.scheduledDate && item.endTime) {
+    const parsed = new Date(`${item.scheduledDate}T${item.endTime}:00`).getTime();
+    if (Number.isFinite(parsed)) endMs = parsed;
+  } else if (item.scheduledDate && item.startTime) {
+    const startMs = new Date(`${item.scheduledDate}T${item.startTime}:00`).getTime();
+    if (Number.isFinite(startMs)) {
+      const durMin = Math.max(15, Number(item.durationMinutes) || 45);
+      endMs = startMs + durMin * 60_000;
+    }
+  }
+  return endMs !== null && Date.now() > endMs;
+}
+
 export function InterviewsModule({
   jobs,
   applications,
@@ -227,7 +249,7 @@ export function InterviewsModule({
     return interviews.filter((item) => {
       if (!isFaceToFaceFinalRound(item)) return false;
 
-      const isPast = item.status === "COMPLETED";
+      const isPast = isInterviewPast(item);
       if ((interviewTab === "PAST") !== isPast) return false;
 
       return true;
@@ -465,8 +487,8 @@ export function InterviewsModule({
     selectedInterviewRound?.codingTask?.title ||
     "";
   const visibleLiveInterviews = interviews.filter((interview) => isFaceToFaceFinalRound(interview));
-  const upcomingCount = visibleLiveInterviews.filter((interview) => interview.status !== "COMPLETED").length;
-  const pastCount = visibleLiveInterviews.filter((interview) => interview.status === "COMPLETED").length;
+  const upcomingCount = visibleLiveInterviews.filter((interview) => !isInterviewPast(interview)).length;
+  const pastCount = visibleLiveInterviews.filter((interview) => isInterviewPast(interview)).length;
 
   const handleJoinInterview = (interview: InterviewItem, lobbyMatch?: (typeof lobbyNotifs)[number]) => {
     const status = interview.status || "SCHEDULED";
@@ -726,7 +748,7 @@ export function InterviewsModule({
                 className="mb-3 inline-flex items-center gap-1 text-sm font-semibold text-[#718078] transition-colors hover:text-[#007EA7]"
               >
                 <ChevronLeft size={17} />
-                {selectedInterview.status === "COMPLETED" ? "Past interviews" : "Upcoming interviews"}
+                {isInterviewPast(selectedInterview) ? "Past interviews" : "Upcoming interviews"}
               </button>
               <div className="flex items-center gap-3">
                 <Avatar name={selectedInterview.candidateName} size={48} />
@@ -853,19 +875,19 @@ export function InterviewsModule({
               <Card className="rounded-2xl border-[#E3ECE8] p-5">
                 <h2 className="text-base font-semibold text-[#14211D]">Outcome</h2>
                 {(() => {
-                  const notJoined =
-                    selectedInterview.status === "COMPLETED" && selectedInterview.candidateAttended === false;
-                  const attendedDone =
-                    selectedInterview.status === "COMPLETED" && selectedInterview.candidateAttended !== false;
-                  const toneBg = notJoined || selectedInterview.status === "ON_HOLD"
+                  const isPast = isInterviewPast(selectedInterview);
+                  const notJoined = isPast && selectedInterview.candidateAttended === false;
+                  const attendedDone = isPast && selectedInterview.candidateAttended !== false && selectedInterview.status === "COMPLETED";
+                  const missedUnmarked = isPast && !attendedDone && selectedInterview.status !== "ON_HOLD";
+                  const toneBg = notJoined || missedUnmarked || selectedInterview.status === "ON_HOLD"
                     ? "bg-amber-50"
                     : "bg-[#EEF5F2]";
-                  const iconBg = notJoined || selectedInterview.status === "ON_HOLD"
+                  const iconBg = notJoined || missedUnmarked || selectedInterview.status === "ON_HOLD"
                     ? "bg-amber-500"
                     : "bg-[#007EA7]";
                   const label = selectedInterview.status === "ON_HOLD"
                     ? "On hold"
-                    : notJoined
+                    : notJoined || missedUnmarked
                       ? "Candidate not joined"
                       : attendedDone
                         ? "Interview done"
@@ -873,7 +895,7 @@ export function InterviewsModule({
                   return (
                     <div className={`mt-4 flex items-center gap-3 rounded-2xl px-4 py-3.5 ${toneBg}`}>
                       <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white ${iconBg}`}>
-                        {notJoined || selectedInterview.status === "ON_HOLD" ? <Clock size={17} /> : <Check size={17} />}
+                        {notJoined || missedUnmarked || selectedInterview.status === "ON_HOLD" ? <Clock size={17} /> : <Check size={17} />}
                       </span>
                       <span className="text-base font-semibold text-[#14211D]">{label}</span>
                     </div>
