@@ -4875,7 +4875,10 @@ export function AdminDashboard() {
                                         <span className="text-ink-muted">/100</span>
                                       </td>
                                       <td className="py-3.5 px-4 text-xs font-medium text-ink whitespace-nowrap">
-                                        {app.stage?.replace(/_/g, " ") || "Applied"}
+                                        {(() => {
+                                          const s = (app.stage || "Applied").replace(/_/g, " ").toLowerCase();
+                                          return s.charAt(0).toUpperCase() + s.slice(1);
+                                        })()}
                                       </td>
                                       <td className="py-3.5 px-4" onClick={(e) => e.stopPropagation()}>
                                         <div className="flex items-center gap-2">
