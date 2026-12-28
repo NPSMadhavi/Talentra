@@ -928,23 +928,27 @@ export function BrutallyScoreModule({ jobs, tenant, applications = [] }: Brutall
 
               {/* Yes / No Preferred Answer Editor */}
               {q.type === "YES_NO" && (
-                <div className="mt-3 space-y-1.5">
-                  <label className="text-xs font-semibold text-ink-muted block">Preferred answer</label>
-                  <div className="flex items-center gap-2">
+                <div className="mt-3 pl-10">
+                  <div className="flex items-center gap-2.5">
                     {["Yes", "No"].map((choice) => {
                       const active = (q.expectedAnswer || "Yes").toLowerCase() === choice.toLowerCase();
                       return (
-                        <button
+                        <label
                           key={choice}
-                          type="button"
-                          onClick={() => handleUpdateScreeningQuestion(q.id, { expectedAnswer: choice })}
-                          className={`rounded-lg border px-4 py-1.5 text-xs font-bold transition-colors cursor-pointer ${active
-                            ? "border-emerald-500 bg-emerald-50 text-emerald-800"
-                            : "border-line bg-white text-ink-muted hover:bg-canvas"
+                          className={`inline-flex items-center gap-2 rounded-xl border px-4 py-2 text-xs font-semibold transition-colors cursor-pointer ${active
+                            ? "border-[#007EA7] bg-[#EBF7FB] text-ink"
+                            : "border-line bg-white text-ink hover:bg-slate-50"
                             }`}
                         >
-                          {active ? "✓ " : ""}{choice}
-                        </button>
+                          <input
+                            type="radio"
+                            name={`yesno-preferred-${q.id}`}
+                            checked={active}
+                            onChange={() => handleUpdateScreeningQuestion(q.id, { expectedAnswer: choice })}
+                            className="accent-[#007EA7] cursor-pointer"
+                          />
+                          <span>{choice}</span>
+                        </label>
                       );
                     })}
                   </div>
@@ -1104,14 +1108,13 @@ export function BrutallyScoreModule({ jobs, tenant, applications = [] }: Brutall
         </div>
 
         <div className="flex justify-end pt-2">
-          <Button
-            variant="primary"
+          <button
+            type="button"
             onClick={handleSaveScreeningQuestions}
-            className="inline-flex h-9 items-center gap-1.5 rounded-xl px-5 text-xs font-bold shadow-xs"
+            className="rounded-lg bg-[#007EA7] hover:bg-[#0B1B48] px-5 py-2 text-xs font-semibold text-white shadow-sm transition cursor-pointer"
           >
-            <Check size={14} />
-            <span>Save questions</span>
-          </Button>
+            Save questions
+          </button>
         </div>
 
       </section>

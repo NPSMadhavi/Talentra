@@ -240,7 +240,7 @@ export function InterviewsModule({
   }, []);
 
   // 3. INTERVIEW LIST STATE
-  const [interviewTab, setInterviewTab] = useState<"UPCOMING" | "PAST">("UPCOMING");
+  const [interviewTab, setInterviewTab] = useState<"ALL" | "UPCOMING" | "PAST">("ALL");
   const [currentPage, setCurrentPage] = useState(1);
   const PAGE_SIZE = 10;
 
@@ -526,7 +526,10 @@ export function InterviewsModule({
       {!scheduleModalOpen && !ctcModalInterview && !holdInterview && !selectedInterview ? (
         <>
       <header>
-        <h1 className="text-[30px] font-semibold tracking-tight text-[#14211D]">Interviews</h1>
+        <h1 className="text-[26px] font-bold tracking-tight text-ink md:text-[28px]">Interviews</h1>
+        <p className="mt-0.5 text-sm text-ink-muted">
+          Video interviews you need to join, and the ones already completed.
+        </p>
       </header>
 
       {notice && (
@@ -538,36 +541,50 @@ export function InterviewsModule({
         </div>
       )}
 
-      <div className="relative flex w-full flex-wrap items-end justify-between gap-4">
-        <span aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 h-px bg-[#E0E9E5]" />
-        <div className="relative flex min-w-[240px] gap-7">
-          {([
-            { id: "UPCOMING", label: "Upcoming", count: upcomingCount },
-            { id: "PAST", label: "Past", count: pastCount },
-          ] as const).map((tab) => {
-            const active = interviewTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => {
-                  setInterviewTab(tab.id);
-                  setSelectedInterviewId(null);
-                }}
-                className={`relative inline-flex items-center gap-2 pb-3 text-[15px] font-semibold transition-colors ${
-                  active ? "text-[#007EA7]" : "text-[#687771] hover:text-[#14211D]"
-                }`}
-              >
-                {tab.label}
-                <span className={`flex h-5 min-w-5 items-center justify-center rounded-full px-1 text-[11px] ${
-                  active ? "bg-[#E8F2EE] text-[#007EA7]" : "bg-[#EEF2F0] text-[#687771]"
-                }`}>
-                  {tab.count}
-                </span>
-                {active && <span className="absolute inset-x-0 bottom-0 z-10 h-0.5 rounded-full bg-[#007EA7]" />}
-              </button>
-            );
-          })}
+      <div className="rounded-2xl border border-line bg-white overflow-hidden shadow-xs">
+        <div className="relative flex w-full flex-wrap items-center justify-between gap-4 border-b border-line px-6 pt-3">
+          <div className="relative flex min-w-[240px] gap-7">
+            {([
+              { id: "ALL", label: "All", count: upcomingCount + pastCount },
+              { id: "UPCOMING", label: "Upcoming", count: upcomingCount },
+              { id: "PAST", label: "Past", count: pastCount },
+            ] as const).map((tab) => {
+              const active = interviewTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => {
+                    setInterviewTab(tab.id);
+                    setSelectedInterviewId(null);
+                  }}
+                  className={`relative inline-flex items-center gap-2 pb-3 text-[14px] font-semibold transition-colors cursor-pointer ${
+                    active ? "text-[#007EA7]" : "text-[#687771] hover:text-[#14211D]"
+                  }`}
+                >
+                  {tab.label}
+                  <span className={`flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[11px] ${
+                    active ? "bg-[#EBF7FB] text-[#007EA7]" : "bg-[#EEF2F0] text-[#687771]"
+                  }`}>
+                    {tab.count}
+                  </span>
+                  {active && <span className="absolute inset-x-0 bottom-0 z-10 h-0.5 rounded-full bg-[#007EA7]" />}
+                </button>
+              );
+            })}
+          </div>
+          <div className="flex items-center gap-2 pb-3">
+            <span className="text-xs font-semibold text-ink">Round</span>
+            <select
+              aria-label="Filter by interview round"
+              defaultValue="ALL"
+              className="h-9 rounded-xl border border-line bg-white px-3 text-xs font-medium text-ink focus:border-[#007EA7] focus:outline-none"
+            >
+              <option value="ALL">All interview rounds</option>
+              <option value="3">Round 3 · Interview</option>
+              <option value="4">Round 4 · Final Round</option>
+            </select>
+          </div>
         </div>
       </div>
 

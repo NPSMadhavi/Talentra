@@ -3359,8 +3359,8 @@ export function AdminDashboard() {
       </div>
 
       {/* Main Content Area */}
-      <main className={`flex h-screen min-w-0 flex-1 flex-col overflow-hidden ${activeTab === "dashboard" || (activeTab === "candidates" && !activeReviewApp) || activeTab === "jobs" || activeTab === "assessments" ? "pt-7 px-2 sm:px-2 lg:px-2" : activeTab === "brutallyScore" ? "pt-7 px-4 sm:px-6 lg:px-7" : "pt-2 px-4 sm:px-6 lg:px-7"}`}>
-        <div className={`mx-auto flex h-full w-full flex-col gap-2 ${activeTab === "dashboard" || (activeTab === "candidates" && !activeReviewApp) || activeTab === "jobs" || activeTab === "assessments" || activeTab === "brutallyScore" ? "" : "max-w-[1440px]"}`}>
+      <main className={`flex h-screen min-w-0 flex-1 flex-col overflow-hidden ${activeTab === "dashboard" ? "pt-4 px-2 sm:px-2 lg:px-2" : (activeTab === "candidates" && !activeReviewApp) || activeTab === "jobs" || activeTab === "assessments" ? "pt-7 px-2 sm:px-2 lg:px-2" : activeTab === "brutallyScore" || activeTab === "interviews" ? "pt-3 px-2 sm:px-2 lg:px-2" : "pt-2 px-4 sm:px-6 lg:px-7"}`}>
+        <div className={`mx-auto flex h-full w-full flex-col gap-2 ${activeTab === "dashboard" || (activeTab === "candidates" && !activeReviewApp) || activeTab === "jobs" || activeTab === "assessments" || activeTab === "brutallyScore" || activeTab === "interviews" ? "" : "max-w-[1440px]"}`}>
           {/* Mobile & Tablet Compact Header + Scrollable Nav */}
           <div className="lg:hidden space-y-3 border-b border-line pb-3">
             <div className="flex items-center justify-between gap-3">
@@ -3417,7 +3417,7 @@ export function AdminDashboard() {
               ))}
             </nav>
           </div>
-          {!viewJobModal && !((activeTab === "dashboard" || (activeTab === "candidates" && !activeReviewApp) || activeTab === "jobs" || activeTab === "assessments" || activeTab === "brutallyScore") && !hasActiveSubPage) && (
+          {!viewJobModal && !(((activeTab === "candidates" && !activeReviewApp) || activeTab === "jobs" || activeTab === "assessments" || activeTab === "brutallyScore" || activeTab === "interviews") && !hasActiveSubPage) && (
             <AdminCommandHeader
               showSearch={false}
             applications={applications}
@@ -3900,7 +3900,7 @@ export function AdminDashboard() {
                               </button>
                             </div>
 
-                            <div className="divide-y divide-line-soft">
+                            <div className="divide-y divide-slate-200">
                               {applications.length === 0 ? (
                                 <div className="px-6 py-8 text-center text-xs text-ink-muted">
                                   No candidates yet. Applicants will appear here once they apply.
@@ -3919,7 +3919,7 @@ export function AdminDashboard() {
                                         {app.jobTitle} · AI score {app.score ?? 0}/100
                                       </div>
                                     </div>
-                                    <div className="hidden sm:block text-xs font-medium text-ink-muted whitespace-nowrap">
+                                    <div className="hidden sm:block flex-1 text-center text-xs font-medium text-ink whitespace-nowrap">
                                       {app.stage?.replace(/_/g, " ") || "Applied"}
                                     </div>
                                     <button
@@ -3943,13 +3943,19 @@ export function AdminDashboard() {
                               <h3 className="text-[16.5px] font-bold text-ink">Upcoming interviews</h3>
                             </div>
 
-                            <div className="divide-y divide-line-soft">
-                              {interviews.length === 0 ? (
-                                <div className="px-5 py-8 text-center text-xs text-ink-muted">
-                                  No upcoming interviews scheduled yet.
-                                </div>
-                              ) : (
-                                interviews.slice(0, 6).map((int) => (
+                            <div className="divide-y divide-slate-200">
+                              {(() => {
+                                const upcoming = interviews.filter(
+                                  (int) => !int.scheduledAt || new Date(int.scheduledAt).getTime() >= Date.now(),
+                                );
+                                if (upcoming.length === 0) {
+                                  return (
+                                    <div className="px-5 py-8 text-center text-xs text-ink-muted">
+                                      No upcoming interviews scheduled yet.
+                                    </div>
+                                  );
+                                }
+                                return upcoming.slice(0, 6).map((int) => (
                                   <div
                                     key={int.id}
                                     className="flex items-center justify-between gap-3 px-5 py-3.5 hover:bg-canvas/40 transition-colors"
@@ -3959,7 +3965,16 @@ export function AdminDashboard() {
                                         {int.candidateName}
                                       </div>
                                       <div className="text-xs text-ink-muted truncate mt-0.5">
-                                        {int.roundName || "Interview"} · {int.scheduledAt || "Time not set"}
+                                        {int.roundName || "Interview"} ·{" "}
+                                        {int.scheduledAt
+                                          ? new Date(int.scheduledAt).toLocaleString("en-IN", {
+                                              day: "numeric",
+                                              month: "short",
+                                              hour: "numeric",
+                                              minute: "2-digit",
+                                              hour12: true,
+                                            })
+                                          : "Time not set"}
                                       </div>
                                     </div>
                                     <button
@@ -3970,8 +3985,8 @@ export function AdminDashboard() {
                                       Open
                                     </button>
                                   </div>
-                                ))
-                              )}
+                                ));
+                              })()}
                             </div>
                           </Card>
                         </div>
@@ -4823,13 +4838,12 @@ export function AdminDashboard() {
                             <div className="overflow-x-auto">
                               <table className="w-full text-left text-xs">
                                 <thead>
-                                  <tr className="border-b border-line bg-canvas/50 text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
+                                  <tr className="border-b border-line bg-white text-[12px] font-semibold text-ink-muted">
                                     <th className="py-3.5 pl-6 pr-4">Candidate</th>
                                     <th className="py-3.5 px-4">Job</th>
-                                    <th className="py-3.5 px-4">AI Score</th>
+                                    <th className="py-3.5 px-4">AI score</th>
                                     <th className="py-3.5 px-4">Stage</th>
                                     <th className="py-3.5 px-4">Next step</th>
-                                    <th className="py-3.5 px-4">Updated</th>
                                     <th className="py-3.5 pr-6 text-right">Actions</th>
                                   </tr>
                                 </thead>
@@ -4841,16 +4855,13 @@ export function AdminDashboard() {
                                       onClick={() => setActiveReviewApp(app)}
                                     >
                                       <td className="py-3.5 pl-6 pr-4">
-                                        <div className="flex items-center gap-3">
-                                          <Avatar name={app.candidateName || app.email} size={34} />
-                                          <div className="min-w-0">
-                                            <span className="font-bold text-ink block truncate group-hover:text-brand transition-colors">
-                                              {app.candidateName || app.email.split("@")[0]}
-                                            </span>
-                                            <span className="text-[11px] text-ink-muted truncate block">
-                                              {app.email}{app.city ? ` • ${app.city}` : ""}
-                                            </span>
-                                          </div>
+                                        <div className="min-w-0">
+                                          <span className="font-bold text-ink block truncate group-hover:text-[#007EA7] transition-colors">
+                                            {app.candidateName || app.email.split("@")[0]}
+                                          </span>
+                                          <span className="text-[11px] text-ink-muted truncate block">
+                                            {app.email}
+                                          </span>
                                         </div>
                                       </td>
                                       <td className="py-3.5 px-4">
@@ -4859,16 +4870,12 @@ export function AdminDashboard() {
                                           {app.department || app.experience || "—"}
                                         </span>
                                       </td>
-                                      <td className="py-3.5 px-4">
-                                        <ScoreBadge score={app.score} threshold={threshold} />
+                                      <td className="py-3.5 px-4 whitespace-nowrap">
+                                        <span className="font-bold text-ink">{app.score ?? 0}</span>
+                                        <span className="text-ink-muted">/100</span>
                                       </td>
-                                      <td className="py-3.5 px-4">
-                                        {isProfileOnlyApp(app) ? <RegisteredOnlyBadge /> : <CandidateStageCell
-                                          stage={app.stage}
-                                          overview={computeCandidateRoundStatuses(app as unknown as RoundSourceApp)}
-                                          rejectionReason={app.rejectionReason}
-                                          holdReason={app.holdReason}
-                                        />}
+                                      <td className="py-3.5 px-4 text-xs font-medium text-ink whitespace-nowrap">
+                                        {app.stage?.replace(/_/g, " ") || "Applied"}
                                       </td>
                                       <td className="py-3.5 px-4" onClick={(e) => e.stopPropagation()}>
                                         <div className="flex items-center gap-2">
@@ -4889,9 +4896,6 @@ export function AdminDashboard() {
                                           )}
                                         </div>
                                       </td>
-                                      <td className="py-3.5 px-4 text-ink-muted whitespace-nowrap">
-                                        {formatAppliedTime(app.submittedAt)}
-                                      </td>
                                       <td className="py-3.5 pr-6 text-right" onClick={(e) => e.stopPropagation()}>
                                         <div className="flex items-center justify-end gap-1.5">
                                           <button
@@ -4899,7 +4903,7 @@ export function AdminDashboard() {
                                             onClick={() => setActiveReviewApp(app)}
                                             aria-label={`Review ${app.candidateName || app.email}`}
                                             title="Review"
-                                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-line bg-white text-ink hover:border-brand hover:text-brand transition-colors cursor-pointer"
+                                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-line bg-white text-[#007EA7] hover:bg-[#E6F4F9] hover:border-[#007EA7] transition-colors cursor-pointer"
                                           >
                                             <Eye size={15} />
                                           </button>
@@ -4908,7 +4912,7 @@ export function AdminDashboard() {
                                             onClick={() => handleOpenEditCandidate(app)}
                                             aria-label={`Edit ${app.candidateName || app.email}`}
                                             title="Edit candidate"
-                                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-line bg-white text-ink hover:border-brand hover:text-brand transition-colors cursor-pointer"
+                                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-line bg-white text-[#007EA7] hover:bg-[#E6F4F9] hover:border-[#007EA7] transition-colors cursor-pointer"
                                           >
                                             <Pencil size={14} />
                                           </button>
@@ -5015,7 +5019,7 @@ export function AdminDashboard() {
                               <div className="overflow-x-auto">
                                 <table className="w-full text-left text-xs">
                                   <thead>
-                                    <tr className="border-b border-line bg-canvas/50 text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
+                                    <tr className="border-b border-line bg-white text-[12px] font-semibold text-ink-muted">
                                       <th className="py-3.5 pl-6 pr-4">Job</th>
                                       <th className="py-3.5 px-4">Status</th>
                                       <th className="py-3.5 px-4 text-right">Applicants</th>
@@ -5042,7 +5046,7 @@ export function AdminDashboard() {
                                           <td className="py-4 px-4">
                                             <span
                                               className={`inline-flex items-center rounded-full px-2.5 py-1 text-[11px] font-semibold ${isOpen
-                                                ? "bg-[#E6F7FC] text-[#0B4F6C]"
+                                                ? "bg-emerald-50 text-emerald-700"
                                                 : "bg-amber-50 text-amber-800"
                                                 }`}
                                             >

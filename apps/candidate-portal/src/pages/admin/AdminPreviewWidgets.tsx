@@ -164,7 +164,7 @@ export function AdminCommandHeader({
   }, [now]);
 
   return (
-    <div className="relative z-50 -mx-4 sm:-mx-6 lg:-mx-7 -mt-1 flex shrink-0 items-center gap-2 sm:gap-3 border-b border-line bg-[#F5F7F6] px-4 sm:px-6 lg:px-7 py-2">
+    <div className="relative z-50 -mx-4 sm:-mx-6 lg:-mx-7 -mt-1 flex shrink-0 items-center gap-2 sm:gap-3 border-b border-line bg-transparent px-4 sm:px-6 lg:px-7 py-2">
       {showSearch && (
         <div className="relative flex-1 min-w-0 max-w-[440px]">
           <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-muted" />
