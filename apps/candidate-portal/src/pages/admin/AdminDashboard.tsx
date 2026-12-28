@@ -3417,7 +3417,7 @@ export function AdminDashboard() {
               ))}
             </nav>
           </div>
-          {!viewJobModal && !(((activeTab === "candidates" && !activeReviewApp) || activeTab === "jobs" || activeTab === "assessments" || activeTab === "brutallyScore" || activeTab === "interviews") && !hasActiveSubPage) && (
+          {!viewJobModal && !((activeTab === "candidates" || activeTab === "jobs" || activeTab === "assessments" || activeTab === "brutallyScore" || activeTab === "interviews") && !hasActiveSubPage) && (
             <AdminCommandHeader
               showSearch={false}
             applications={applications}
