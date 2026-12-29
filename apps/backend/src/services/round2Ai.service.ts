@@ -311,38 +311,55 @@ export async function generateRound2LiveQuestions(input: {
 
   const parsed = await callAiJson<{ questions?: Array<Record<string, unknown>> }>({
     systemPrompt:
-      "You are a senior technical hiring panelist creating practical Round 2 live-task questions. " +
-      "Output ONLY valid JSON matching {\"questions\": [...]}. Never return fewer or more than 10 questions.",
-    message: `Generate EXACTLY 10 practical, scenario-based Round 2 live-task questions for this candidate and role.
-Each question must test real hands-on knowledge and practical understanding (not textbook definitions) by combining the job requirements with the candidate's resume skills and experience.
+      "You are a senior hiring panelist designing 10 completely distinct, role-specific hands-on Round 2 live tasks. " +
+      "Work across ANY industry or role (engineering, chemical/process, data, QA, finance, operations, sales, marketing, HR, design, etc.) by deeply understanding the Job Description and candidate's resume. " +
+      "Output ONLY valid JSON matching {\"questions\": [...]}. Never return fewer or more than 10 tasks.",
+    message: `Generate EXACTLY 10 completely different, practical, scenario-based Round 2 live tasks tailored to this Job Description and candidate profile.
+
+STRICT DIVERSITY RULE — each of the 10 tasks MUST use a DIFFERENT task archetype (no two tasks may look, read, or test the same pattern):
+1. Troubleshooting / Root-Cause Diagnosis (diagnose a real failure from concrete symptoms/numbers)
+2. Design / Architecture / Workflow Creation (design a practical solution with clear constraints)
+3. Quantitative Calculation / Estimation / Sizing (require specific numeric reasoning or formulas)
+4. Quality Assurance / Testing / Verification Plan (define measurable checks and pass/fail criteria)
+5. Safety / Risk / Compliance / Governance Audit (identify violations, risks, and controls)
+6. Optimization / Performance / Cost Improvement (improve an underperforming metric with constraints)
+7. Review & Critique (find concrete flaws in a short flawed proposal/artifact and fix them)
+8. Trade-off & Prioritization Decision (choose between competing options under tight time/budget)
+9. End-to-End Execution / Rollout Plan (step-by-step delivery with milestones and rollback)
+10. Incident Recovery / Edge-Case Handling (handle an unexpected failure or edge case live)
 
 Job Title: ${input.jobTitle}
 Domain: ${input.domain}
 Seniority: ${input.seniority}
-Job Description: ${(input.jobDescription || "").slice(0, 1500)}
+Job Description: ${(input.jobDescription || "").slice(0, 1800)}
 Required Skills: ${input.requiredSkills.join(", ") || "N/A"}
 Preferred Skills: ${input.preferredSkills.join(", ") || "N/A"}
 Candidate Skills (from resume): ${resumeSkills.join(", ") || "N/A"}
 Candidate Experience: ${experience || "N/A"}
 Resume Excerpt: ${resumeSnippet || "N/A"}
 
+Rules:
+- Every task must test a DIFFERENT skill/responsibility drawn from the JD and resume (no repeating the same skill tag or template wording).
+- Include concrete realistic inputs, numbers, constraints, or artifacts inside each prompt — never ask generic textbook definitions.
+- sampleAnswerPoints must be precise, verifiable grading criteria tailored to that exact task.
+- Vary difficulty across EASY (3), MEDIUM (4), and HARD (3).
+
 Return JSON:
 {
   "questions": [
     {
       "id": "q1",
-      "title": "Short practical title",
-      "prompt": "Clear scenario-based question tailored to the job and resume (2-4 sentences)",
-      "skillTag": "Specific skill tested",
+      "title": "Short specific task title (unique)",
+      "prompt": "Concrete hands-on scenario with realistic data/constraints and exact deliverable expected (3-5 sentences)",
+      "skillTag": "Specific skill tested (unique across tasks)",
       "difficulty": "EASY" | "MEDIUM" | "HARD",
-      "expectedFocus": ["point 1", "point 2", "point 3"],
-      "sampleAnswerPoints": ["strong answer signal 1", "strong answer signal 2", "strong answer signal 3"]
+      "expectedFocus": ["concrete check 1", "concrete check 2", "concrete check 3"],
+      "sampleAnswerPoints": ["precise grading signal 1", "precise grading signal 2", "precise grading signal 3", "precise grading signal 4"]
     }
   ]
-}
-Vary difficulty across EASY (3), MEDIUM (4), and HARD (3). Make every question unique.`,
-    temperature: 0.3,
-    timeoutMs: 45_000,
+}`,
+    temperature: 0.55,
+    timeoutMs: 60_000,
   }).catch((err) => {
     logger.warn({ err }, "Round 2 live-question AI generation failed; using tailored fallback");
     return null;
@@ -351,13 +368,17 @@ Vary difficulty across EASY (3), MEDIUM (4), and HARD (3). Make every question u
   const raw = Array.isArray(parsed?.questions) ? parsed.questions : [];
   const valid: Round2LiveQuestion[] = [];
   const seenPrompts = new Set<string>();
+  const seenTitles = new Set<string>();
   for (let i = 0; i < raw.length && valid.length < LIVE_QUESTION_COUNT; i++) {
     const q = raw[i];
     if (!q || typeof q !== "object") continue;
     const prompt = String(q.prompt ?? "").trim();
     const title = String(q.title ?? "").trim();
-    if (!prompt || prompt.length < 20 || seenPrompts.has(prompt.toLowerCase())) continue;
-    seenPrompts.add(prompt.toLowerCase());
+    const promptKey = prompt.toLowerCase().slice(0, 100);
+    const titleKey = title.toLowerCase();
+    if (!prompt || prompt.length < 25 || seenPrompts.has(promptKey) || (titleKey && seenTitles.has(titleKey))) continue;
+    seenPrompts.add(promptKey);
+    if (titleKey) seenTitles.add(titleKey);
     valid.push({
       id: `q${valid.length + 1}`,
       title: title || `Practical Question ${valid.length + 1}`,

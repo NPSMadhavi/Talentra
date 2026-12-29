@@ -146,9 +146,6 @@ export function GazeCalibrationModal({
       {!started ? (
         <div className="relative h-full w-full flex items-center justify-center p-4">
           <div className="relative z-10 w-full max-w-sm rounded-[22px] border border-[#e3e8ef] bg-white p-6 text-center shadow-[0_24px_60px_rgba(15,27,61,0.1)] space-y-5">
-            <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl bg-[#eaf4f9] border border-[#d3e8f2] text-[#1a77a7] text-lg">
-              👁
-            </div>
             <div className="space-y-1.5">
               <h3 className="font-display text-lg font-bold text-[#0f1b3d]">Follow the dot</h3>
               <p className="text-[13.5px] text-[#5d6985] leading-relaxed">
@@ -156,30 +153,31 @@ export function GazeCalibrationModal({
               </p>
             </div>
 
-            {/* 5-point path diagram */}
-            <div className="relative h-28 rounded-xl border border-[#e3e8ef] bg-[#f5f7f9] p-3">
-              <svg viewBox="0 0 200 90" className="w-full h-full">
-                <polyline
-                  points="100,45 20,15 180,15 180,75 20,75"
+            {/* 5-point diamond path diagram matching the live eye-gaze screen */}
+            <div className="relative h-32 rounded-xl border border-[#e3e8ef] bg-[#f5f7f9] p-3">
+              <svg viewBox="0 0 200 100" className="w-full h-full">
+                <path
+                  d="M100 14 L172 50 L100 86 L28 50 Z"
                   fill="none"
                   stroke="#8b95ad"
-                  strokeWidth="1.8"
-                  strokeDasharray="5 5"
+                  strokeWidth="1.5"
+                  strokeDasharray="4 4"
                 />
+                <line x1="100" y1="50" x2="100" y2="14" stroke="#1b9ab8" strokeWidth="1.8" strokeDasharray="4 4" />
                 {[
-                  { x: 100, y: 45, n: 1 },
-                  { x: 20, y: 15, n: 2 },
-                  { x: 180, y: 15, n: 3 },
-                  { x: 180, y: 75, n: 4 },
-                  { x: 20, y: 75, n: 5 },
+                  { x: 100, y: 50, n: 1 },
+                  { x: 100, y: 14, n: 2 },
+                  { x: 172, y: 50, n: 3 },
+                  { x: 100, y: 86, n: 4 },
+                  { x: 28, y: 50, n: 5 },
                 ].map((pt) => (
                   <g key={pt.n}>
-                    <circle cx={pt.x} cy={pt.y} r="8" fill="#1a77a7" />
+                    <circle cx={pt.x} cy={pt.y} r="9" fill="#1a77a7" />
                     <text
                       x={pt.x}
                       y={pt.y + 3}
                       textAnchor="middle"
-                      fontSize="8.5"
+                      fontSize="9"
                       fontWeight="bold"
                       fill="#ffffff"
                     >

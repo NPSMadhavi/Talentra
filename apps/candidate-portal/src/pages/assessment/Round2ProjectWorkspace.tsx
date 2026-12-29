@@ -168,6 +168,8 @@ export function Round2ProjectWorkspace({
   const [liveProgress, setLiveProgress] = useState<Round2LiveQuestionProgressDto | null>(
     () => spec.liveQuestionProgress ?? null,
   );
+  const [camPos, setCamPos] = useState<{ x: number; y: number } | null>(null);
+  const camDragRef = useRef<{ offsetX: number; offsetY: number } | null>(null);
   const [liveAnswer, setLiveAnswer] = useState<string>(() => {
     const qId = spec.liveQuestionProgress?.currentQuestion?.id;
     const saved = qId ? readDraft().liveAnswers?.[qId] : undefined;
@@ -651,18 +653,42 @@ export function Round2ProjectWorkspace({
         </div>
       )}
 
-      {/* Fixed Top-Right Candidate Camera PIP */}
-      <aside className="fixed right-4 top-20 z-30 w-[196px] overflow-hidden rounded-xl border border-line bg-white shadow-lg">
+      {/* Draggable Candidate Camera PIP (defaults to top-right) */}
+      <aside
+        style={
+          camPos
+            ? { left: `${camPos.x}px`, top: `${camPos.y}px` }
+            : { right: "16px", top: "80px" }
+        }
+        onPointerDown={(e) => {
+          const rect = e.currentTarget.getBoundingClientRect();
+          camDragRef.current = { offsetX: e.clientX - rect.left, offsetY: e.clientY - rect.top };
+          e.currentTarget.setPointerCapture(e.pointerId);
+        }}
+        onPointerMove={(e) => {
+          if (!camDragRef.current) return;
+          const cardW = 196;
+          const cardH = 140;
+          const x = Math.max(8, Math.min(window.innerWidth - cardW - 8, e.clientX - camDragRef.current.offsetX));
+          const y = Math.max(8, Math.min(window.innerHeight - cardH - 8, e.clientY - camDragRef.current.offsetY));
+          setCamPos({ x, y });
+        }}
+        onPointerUp={(e) => {
+          camDragRef.current = null;
+          e.currentTarget.releasePointerCapture(e.pointerId);
+        }}
+        className="fixed z-30 w-[196px] overflow-hidden rounded-xl border border-line bg-white shadow-lg cursor-grab active:cursor-grabbing select-none touch-none"
+      >
         <div className="flex items-center justify-between px-2.5 py-1 text-[10px] font-bold">
           <span className="inline-flex items-center gap-1 text-ink">
             <span className={clsx("h-1.5 w-1.5 rounded-full", proctor.camera ? "bg-emerald-500 animate-pulse" : "bg-amber-400")} />
-            Camera
+            Camera · Drag
           </span>
           <span className={clsx(violationReports.length ? "text-amber-700" : "text-emerald-700")}>
             {violationReports.length}/5 alerts
           </span>
         </div>
-        <div className="relative aspect-video w-full bg-slate-950">
+        <div className="relative aspect-video w-full bg-slate-950 pointer-events-none">
           <video ref={camPreviewRef} autoPlay muted playsInline className="h-full w-full object-cover" />
           {!proctor.camera && (
             <div className="absolute inset-0 flex items-center justify-center text-[10px] text-slate-300">Camera starting…</div>
@@ -791,92 +817,8 @@ export function Round2ProjectWorkspace({
 
         </div>
 
-        {/* Right pane: live-task question (1 at a time) + code editor or live plant simulation (independently scrollable) */}
+        {/* Right pane: live-task workspace (code editor or live plant simulation, independently scrollable) */}
         <div className="lg:col-span-8 min-w-0 space-y-4 lg:h-full lg:overflow-y-auto lg:pr-1 pb-6 lg:pt-0">
-          {liveProgress && (
-            <section className="card p-5 space-y-3 border-brand/20">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="rounded-full bg-brand/10 px-2.5 py-0.5 text-[11px] font-bold text-brand">
-                      {liveProgress.completed
-                        ? `All ${liveProgress.total} questions completed`
-                        : `Question ${liveProgress.currentIndex + 1} of ${liveProgress.total}`}
-                    </span>
-                    {liveProgress.currentQuestion && (
-                      <>
-                        <span className="rounded-full border border-line bg-canvas px-2 py-0.5 text-[10px] font-semibold text-ink-2">
-                          {liveProgress.currentQuestion.skillTag}
-                        </span>
-                        <span
-                          className={clsx(
-                            "rounded-full px-2 py-0.5 text-[10px] font-bold",
-                            liveProgress.currentQuestion.difficulty === "HARD"
-                              ? "bg-rose-50 text-rose-700"
-                              : liveProgress.currentQuestion.difficulty === "MEDIUM"
-                                ? "bg-amber-50 text-amber-800"
-                                : "bg-emerald-50 text-emerald-700",
-                          )}
-                        >
-                          {liveProgress.currentQuestion.difficulty}
-                        </span>
-                      </>
-                    )}
-                  </div>
-                  <p className="mt-1 text-[11px] text-ink-muted">
-                    Randomly selected from your role &amp; resume question set · {liveProgress.answeredCount}/{liveProgress.total} answered
-                  </p>
-                </div>
-                <div className="h-1.5 w-28 overflow-hidden rounded-full bg-line">
-                  <div
-                    className="h-full bg-brand transition-all"
-                    style={{ width: `${Math.round((liveProgress.answeredCount / Math.max(1, liveProgress.total)) * 100)}%` }}
-                  />
-                </div>
-              </div>
-
-              {liveProgress.completed ? (
-                <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-4 py-3 text-xs font-medium text-emerald-800">
-                  You&apos;ve answered all {liveProgress.total} tailored live-task questions. Complete the workspace task below and click Submit when ready.
-                </div>
-              ) : liveProgress.currentQuestion ? (
-                <div className="space-y-3">
-                  <div>
-                    <h3 className="text-sm font-bold text-ink">{liveProgress.currentQuestion.title}</h3>
-                    <p className="mt-1 whitespace-pre-line text-xs leading-relaxed text-ink-2">
-                      {liveProgress.currentQuestion.prompt}
-                    </p>
-                  </div>
-                  {liveProgress.currentQuestion.expectedFocus.length > 0 && (
-                    <div className="flex flex-wrap gap-1.5">
-                      {liveProgress.currentQuestion.expectedFocus.map((pt) => (
-                        <span key={pt} className="rounded-md bg-canvas px-2 py-0.5 text-[10px] text-ink-muted">
-                          Focus: {pt}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                  <textarea
-                    rows={4}
-                    value={liveAnswer}
-                    onChange={(e) => {
-                      setLiveAnswer(e.target.value);
-                      if (questionError) setQuestionError(null);
-                    }}
-                    placeholder="Explain your practical approach, steps, trade-offs, and how you would verify the outcome..."
-                    className="w-full rounded-xl border border-line-2 p-3 text-xs leading-relaxed focus:border-brand focus:outline-none"
-                  />
-                  {questionError && <p className="text-xs font-medium text-rose-700">{questionError}</p>}
-                  <div className="flex justify-end">
-                    <Button size="sm" loading={savingQuestion} disabled={savingQuestion} onClick={() => void handleSaveNextQuestion()}>
-                      {liveProgress.currentIndex + 1 >= liveProgress.total ? "Save Answer & Finish Questions" : "Save & Next Question →"}
-                    </Button>
-                  </div>
-                </div>
-              ) : null}
-            </section>
-          )}
-
           {isChemicalDomain && spec.chemicalSandbox ? (
             <ChemicalSandboxWorkspace
               tenantSlug={tenant.slug}

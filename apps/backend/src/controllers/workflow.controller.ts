@@ -14,12 +14,15 @@ import {
   aiCodeReview,
   buildLiveQuestionProgress,
   candidateTaskSpec,
+  detectOrchestratorProfile,
+  generateRound2LiveQuestions,
   generateRound2TechnicalProject,
   gradeRound2Submission,
   runChemicalChecks,
   shuffleQuestionIds,
   type Round2TaskSpec,
 } from "../services/round2Ai.service.js";
+import { pickLiveTaskQuestionsForCandidate } from "../services/liveTaskBank.service.js";
 import { advanceToNextRound, applyRound2Outcome, ROUND2_EARLY_OPEN_MINUTES } from "../services/round2Automation.service.js";
 import { finalPosition, isLegacyLiveTaskBooking, pipelineForApplication } from "../services/pipeline.service.js";
 import { alertsForApplication, listAttemptAlerts, MAX_PROCTORING_ALERTS } from "../services/proctoringAlerts.service.js";
@@ -635,6 +638,25 @@ export const generateRound2Project = ah(async (req, res) => {
   const summaryParsed = resumeSummarySchema.safeParse(app.resumeSummary ?? {});
   const requiredSkills = app.job.requirements.filter((r) => r.kind === "HARD").flatMap((r) => r.keywords);
   const preferredSkills = app.job.requirements.filter((r) => r.kind === "PREFERRED").flatMap((r) => r.keywords);
+  const profile = detectOrchestratorProfile({
+    jobTitle: app.job.title,
+    jobDescription: app.job.summary,
+    requiredSkills,
+    preferredSkills,
+    responsibilities: app.job.summary,
+  });
+  const liveQuestionsOverride = await pickLiveTaskQuestionsForCandidate(app.jobId, () =>
+    generateRound2LiveQuestions({
+      jobTitle: app.job.title,
+      jobDescription: app.job.summary,
+      requiredSkills,
+      preferredSkills,
+      resumeText: app.resumeText,
+      resumeSummary: summaryParsed.success ? summaryParsed.data : null,
+      domain: profile.domain,
+      seniority: profile.seniority,
+    }),
+  );
 
   const taskSpec = await generateRound2TechnicalProject({
     seed: `${app.id}:${Date.now()}`,
@@ -647,6 +669,7 @@ export const generateRound2Project = ah(async (req, res) => {
     resumeSummary: summaryParsed.success ? summaryParsed.data : null,
     difficulty,
     durationMinutes: Number(durationMinutes) || undefined,
+    liveQuestionsOverride,
   });
 
   const project = await prisma.technicalProjectAssessment.upsert({
@@ -825,10 +848,19 @@ export const startRound2 = ah(async (req, res) => {
 
   const project = await prisma.technicalProjectAssessment.findFirst({
     where: { applicationId: appId, tenantId: tenant.id },
+    include: { application: { select: { stage: true } } },
   });
   if (!project) throw notFound("round2_project");
   if (candidateLinkExpired(project.inviteSentAt, project.candidateOpenedAt)) {
     throw new HttpError(410, "assessment_link_expired");
+  }
+  if (
+    project.hrDecision === "ON_HOLD" ||
+    project.application.stage === "ON_HOLD" ||
+    project.application.stage === "REJECTED" ||
+    project.application.stage === "NOT_SELECTED"
+  ) {
+    throw new HttpError(409, "assessment_on_hold", "This live task is on hold and cannot be retaken.");
   }
 
   if (project.submittedAt) throw new HttpError(409, "already_submitted");

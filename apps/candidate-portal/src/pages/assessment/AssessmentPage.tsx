@@ -118,11 +118,12 @@ export function AssessmentPage() {
           if (data?.project) {
             setRound2Project(data.project);
             const st = data.project.status;
-            if (data.project.submittedAt || ["SUBMITTED", "AI_EVALUATION_COMPLETED", "PASSED", "REJECTED"].includes(st)) {
+            const held = data.project.hrDecision === "ON_HOLD" || st === "ON_HOLD";
+            if (held || data.project.submittedAt || ["SUBMITTED", "AI_EVALUATION_COMPLETED", "PASSED", "REJECTED"].includes(st)) {
               setRound2Result({
                 aiReport: data.project.aiReport || undefined,
                 passedRound2: st === "PASSED",
-                outcome: st === "PASSED" ? "PASSED" : st === "REJECTED" ? "REJECTED" : st === "AI_EVALUATION_COMPLETED" ? "ON_HOLD" : undefined,
+                outcome: st === "PASSED" ? "PASSED" : st === "REJECTED" ? "REJECTED" : held || st === "AI_EVALUATION_COMPLETED" ? "ON_HOLD" : undefined,
               });
               setDone(true);
             }
