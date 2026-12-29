@@ -70,24 +70,31 @@ export function candidateActions(
           effect: { type: "round", round: cur.round, status },
         }
       : null;
-  const holdStage = stageAct("hold", "Put on hold", "ON_HOLD", "neutral", "The application is paused until you resume it.", true);
+  const holdStage = stageAct("hold", "Put on Hold", "ON_HOLD", "neutral", "The application is paused until you resume it.", true);
   const rejectStage = stageAct("reject", "Reject", "NOT_SELECTED", "danger", "The application is closed and the candidate is told.", true);
   const shortlist = stageAct(
     "shortlist",
-    `Shortlist · send ${first?.title ?? "First Round"}`,
+    `Shortlist & Send ${first?.title ?? "Round 1"}`,
     "SHORTLISTED",
     "primary",
     `Resume screening cleared. The ${first?.title ?? "First Round"} (${first?.subtitle ?? "AI assessment"}) link is emailed to the candidate.`,
+  );
+  const sendRound1Invite = stageAct(
+    "shortlist",
+    `Send ${first?.title ?? "Round 1"} Invite`,
+    "SHORTLISTED",
+    "primary",
+    `The ${first?.title ?? "First Round"} (${first?.subtitle ?? "AI assessment"}) link is emailed to the candidate.`,
   );
   const list = (...a: (CandidateAction | null)[]) => a.filter(Boolean) as CandidateAction[];
 
   switch (stage) {
     case "DRAFT":
-      return { actions: [], waitingNote: "Waiting for the candidate to submit the application" };
+      return { actions: [], waitingNote: "Waiting for candidate to submit" };
     case "SUBMITTED":
       return {
         actions: list(
-          stageAct("screen", "Start resume screening", "IN_REVIEW", "primary", "The application moves into resume screening."),
+          stageAct("screen", "Move to Review", "IN_REVIEW", "primary", "The application moves into resume screening."),
           shortlist,
           holdStage,
           rejectStage,
@@ -95,41 +102,41 @@ export function candidateActions(
         waitingNote: null,
       };
     case "SHORTLISTED":
-      return { actions: list(shortlist, holdStage, rejectStage), waitingNote: null };
+      return { actions: list(sendRound1Invite, holdStage, rejectStage), waitingNote: null };
     case "OFFER":
       return {
         actions: [
           {
             id: "offer",
-            label: "Open offer",
+            label: "View Offer",
             tone: "primary",
             confirmTitle: "",
             confirmMessage: "",
             effect: { type: "open", target: "offers" },
           },
         ],
-        waitingNote: null,
+        waitingNote: "Awaiting candidate response",
       };
     case "ONBOARDING":
       return {
         actions: list(
-          stageAct("joined", "Mark as joined", "HIRED", "primary", "The candidate has joined and becomes an employee."),
-          { id: "offer", label: "Open onboarding", tone: "neutral", confirmTitle: "", confirmMessage: "", effect: { type: "open", target: "offers" } },
+          { id: "offer", label: "View Onboarding", tone: "neutral", confirmTitle: "", confirmMessage: "", effect: { type: "open", target: "offers" } },
+          stageAct("joined", "Confirm Joined", "HIRED", "primary", "The candidate has joined and becomes an employee."),
         ),
         waitingNote: null,
       };
     case "HIRED":
       return { actions: [], waitingNote: "Joined" };
     case "WITHDRAWN":
-      return { actions: [], waitingNote: "Withdrawn by the candidate" };
+      return { actions: [], waitingNote: "Withdrawn by candidate" };
     case "REJECTED":
     case "NOT_SELECTED":
-      if (!opts.isAdmin) return { actions: [], waitingNote: "Closed · an admin can reopen it" };
+      if (!opts.isAdmin) return { actions: [], waitingNote: "Closed" };
       return {
         actions: list(
           anyRoundStarted && cur?.started
             ? roundAct("reopen", `Reopen in ${cur.title}`, "PENDING", "neutral", `The application is reopened in the ${cur.title}, pending your decision.`)
-            : stageAct("reopen", "Reopen for screening", "IN_REVIEW", "neutral", "The application is reopened in resume screening."),
+            : stageAct("reopen", "Reopen Review", "IN_REVIEW", "neutral", "The application is reopened in resume screening."),
         ),
         waitingNote: null,
       };
@@ -143,17 +150,17 @@ export function candidateActions(
           roundAct("resume", `Resume ${cur.title}`, "PENDING", "primary", `The ${cur.title} goes back to pending review.`),
           roundAct("reject", "Reject", "REJECTED", "danger", "The application is closed and any upcoming rounds are cancelled.", true),
         ),
-        waitingNote: null,
+        waitingNote: "On hold",
       };
     }
     return {
       actions: list(
         anyRoundStarted
-          ? stageAct("resume", "Resume", cur?.roundKind === "LIVE_INTERVIEW" ? "INTERVIEW" : "ASSESSMENT", "primary", "The application continues where it was paused.")
-          : stageAct("resume", "Resume screening", "IN_REVIEW", "primary", "The application goes back to resume screening."),
+          ? stageAct("resume", `Resume ${cur?.title ?? "Round"}`, cur?.roundKind === "LIVE_INTERVIEW" ? "INTERVIEW" : "ASSESSMENT", "primary", "The application continues where it was paused.")
+          : stageAct("resume", "Resume Review", "IN_REVIEW", "primary", "The application goes back to resume screening."),
         rejectStage,
       ),
-      waitingNote: null,
+      waitingNote: "On hold",
     };
   }
 
@@ -166,33 +173,33 @@ export function candidateActions(
   if (!cur) return { actions: [], waitingNote: null };
   if (overview.completed) {
     return {
-      actions: [{ id: "offer", label: "Open offer", tone: "primary", confirmTitle: "", confirmMessage: "", effect: { type: "open", target: "offers" } }],
-      waitingNote: "Selected in the final round · offer next",
+      actions: [{ id: "offer", label: "Create Offer", tone: "primary", confirmTitle: "", confirmMessage: "", effect: { type: "open", target: "offers" } }],
+      waitingNote: "Ready for offer",
     };
   }
   if (!cur.started) {
     const waiting =
       cur.roundKind === "LIVE_INTERVIEW"
-        ? `Waiting for the candidate to book the ${cur.title}`
-        : `Waiting for the candidate to start the ${cur.title}`;
+        ? `Waiting for candidate to book ${cur.title}`
+        : `Waiting for candidate to start ${cur.title}`;
     return { actions: list(holdStage, rejectStage), waitingNote: waiting };
   }
 
-  const selectLabel = cur.isFinal ? "Select · hire decision" : `Select for ${next?.title ?? "next round"}`;
+  const selectLabel = cur.isFinal ? "Select for Offer" : `Approve & Advance to ${next?.title ?? "Next Round"}`;
   const selectMsg = cur.isFinal
     ? `Selected in the ${cur.title} (the final round). The offer stage starts.`
     : `Selected in the ${cur.title}. The ${next?.title ?? "next round"} (${next?.subtitle ?? ""}) starts and the candidate is emailed the details.`;
   const select = roundAct("select", selectLabel, "SELECTED", "primary", selectMsg);
-  const hold = roundAct("hold", "Put on hold", "ON_HOLD", "neutral", `The ${cur.title} is put on hold and the application paused.`, true);
+  const hold = roundAct("hold", "Put on Hold", "ON_HOLD", "neutral", `The ${cur.title} is put on hold and the application paused.`, true);
   const reject = roundAct("reject", "Reject", "REJECTED", "danger", "The application is closed and any upcoming rounds are cancelled.", true);
-  const resume = roundAct("resume", "Back to pending", "PENDING", "neutral", `The ${cur.title} goes back to pending review.`);
+  const resume = roundAct("resume", `Resume ${cur.title}`, "PENDING", "neutral", `The ${cur.title} goes back to pending review.`);
 
   let waitingNote: string | null = null;
   if (cur.status === "PENDING" && cur.roundKind === "LIVE_INTERVIEW" && cur.scheduledStart && new Date(cur.scheduledStart) > new Date()) {
     waitingNote = `Interview booked for ${fmtDate(cur.scheduledStart)}`;
   }
-  if (cur.status === "ON_HOLD") return { actions: list(resume, select, reject), waitingNote };
-  if (cur.status === "REJECTED") return { actions: opts.isAdmin ? list(resume) : [], waitingNote: "Rejected" };
+  if (cur.status === "ON_HOLD") return { actions: list(resume, select, reject), waitingNote: "On hold" };
+  if (cur.status === "REJECTED") return { actions: opts.isAdmin ? list(resume) : [], waitingNote: "Closed" };
   return { actions: list(select, hold, reject), waitingNote };
 }
 
@@ -243,7 +250,7 @@ export function CandidateActionMenu({
       }}
       className="h-9 rounded-xl border border-line bg-white px-3 text-xs font-semibold text-ink focus:border-[#007EA7] focus:outline-none cursor-pointer disabled:opacity-60 disabled:cursor-wait"
     >
-      <option value="">{busy ? "Working…" : label ?? (primary ? primary.label : "Actions")}</option>
+      <option value="" disabled hidden>{busy ? "Working…" : label ?? "Select next step"}</option>
       {result.actions.map((a) => (
         <option key={a.id} value={a.id}>
           {a.label}

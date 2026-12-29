@@ -252,11 +252,25 @@ export function OverviewPage() {
   const queryIsRound2 =
     interviewQuery.data?.sequence === 2 ||
     /round\s*2|live\s*task/i.test(interviewQuery.data?.title || "");
+  const heldRound = o.rounds?.rounds?.find((r) => r.status === "ON_HOLD") ?? null;
+  const currentRoundFromServer =
+    o.rounds?.rounds?.some((r) => r.started) && o.rounds.currentRound >= 1
+      ? Math.min(4, 1 + o.rounds.currentRound)
+      : null;
+
   const currentIdx = (() => {
     if (st === "HIRED") return 7;
-    if (actionIsRound2 || action?.type === "TAKE_LIVE_TASK") return 3;
     if (st === "ONBOARDING") return 6;
     if (st === "OFFER" || st === "SELECTED") return 5;
+    if (st === "ON_HOLD") {
+      if (heldRound) return Math.min(4, 1 + heldRound.round);
+      if (currentRoundFromServer !== null) return currentRoundFromServer;
+      return 1;
+    }
+    if (st === "ROUND3_PENDING_FINAL_HR_APPROVAL") return 4;
+    if (st === "ROUND2_PENDING_HR_APPROVAL") return 3;
+    if (st === "ROUND1_PENDING_HR_APPROVAL") return 2;
+    if (actionIsRound2 || action?.type === "TAKE_LIVE_TASK") return 3;
     if (st.includes("ROUND_2") || st.includes("LIVE_TASK") || st === "ROUND_1_PASSED" || (st === "INTERVIEW" && (actionIsRound2 || queryIsRound2))) return 3;
     if (st.includes("FINAL") || st.includes("ROUND_3") || st === "INTERVIEW") return 4;
     if (
@@ -268,7 +282,7 @@ export function OverviewPage() {
     ) {
       return 2;
     }
-    if (st === "IN_REVIEW" || st === "UNDER_REVIEW" || st === "ON_HOLD" || st === "REJECTED") return 1;
+    if (st === "IN_REVIEW" || st === "UNDER_REVIEW" || st === "REJECTED") return 1;
     return 1;
   })();
 
@@ -323,11 +337,19 @@ export function OverviewPage() {
         : "This application is closed. Thank you for your interest.";
     bottomLeft = "";
   } else if (o.stage === "ON_HOLD") {
+    const heldLabel =
+      currentIdx === 4
+        ? "Interview"
+        : currentIdx === 3
+          ? "Live task"
+          : currentIdx === 2
+            ? "Assessment"
+            : "Application";
     pillLabel = "On hold";
     pillTone = "wait";
-    nextTitle = "Assessment placed on hold";
+    nextTitle = `${heldLabel} placed on hold`;
     nextSub =
-      "Your assessment is currently on hold for hiring team review. You cannot retake it unless HR resumes your session.";
+      `Your ${heldLabel.toLowerCase()} is currently on hold for hiring team review. You cannot retake it unless HR resumes your session.`;
     bottomLeft = "Nothing to do right now. We will notify you once reviewed.";
     nextHref = null;
     nextCta = "";
