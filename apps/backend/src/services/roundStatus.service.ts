@@ -387,15 +387,8 @@ export async function setRoundStatus(params: {
     );
   }
   if (laterStarted && (status === "PENDING" || status === "ON_HOLD")) {
-    // Roll back un-decided downstream interview placeholders so the candidate can't proceed while this round is reverted.
-    await prisma.interviewRound.updateMany({
-      where: {
-        applicationId: app.id,
-        sequence: { gt: round },
-        status: { in: ["AWAITING_BOOKING", "SCHEDULED"] },
-      },
-      data: { status: "CANCELLED" },
-    });
+    // Roll back un-decided downstream interviews and free their recruiter slots so the candidate can't proceed while this round is reverted.
+    await cancelUpcomingRounds(app.id, round + 1);
   }
   if (!current.started && status !== "PENDING") {
     throw new HttpError(409, "round_not_started", `The ${name} hasn't started for this candidate yet.`);
@@ -432,7 +425,16 @@ export async function setRoundStatus(params: {
 
   /** Selected in a round that isn't the last: start the next round (its invite is the selection email). */
   const moveOn = async () => {
-    await prisma.application.update({ where: { id: app.id }, data: { holdReason: null, closedAt: null } });
+    const nextDef = pipeline[round];
+    const nextStage = ["ON_HOLD", "IN_REVIEW", "SUBMITTED", "REJECTED", "NOT_SELECTED"].includes(app.stage)
+      ? nextDef?.kind === "LIVE_INTERVIEW"
+        ? "INTERVIEW"
+        : "ASSESSMENT"
+      : undefined;
+    await prisma.application.update({
+      where: { id: app.id },
+      data: { holdReason: null, closedAt: null, ...(nextStage ? { stage: nextStage } : {}) },
+    });
     const next = await advanceToNextRound({
       applicationId: app.id,
       tenant,
@@ -442,7 +444,7 @@ export async function setRoundStatus(params: {
     emailed = next?.emailed ?? null;
     warning = next?.warning;
     if (!emailed) {
-      const nextName = pipeline[round]?.name ?? "next round";
+      const nextName = nextDef?.name ?? "next round";
       emailed = await email("round_selected", { nextStep: `The hiring team will send you the details of the ${nextName} shortly.` });
     }
   };

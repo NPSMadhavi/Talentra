@@ -70,8 +70,15 @@ export async function buildOverview(applicationId: string, now = new Date()): Pr
   const hasAssessment = Boolean(app.job.assessmentTemplateId) || app.assessmentInvites.length > 0;
   const track = buildTrack(reachedStage, hasAssessment, reachedAt, app.stage === "HIRED");
 
+  const rounds = await candidateRounds(app.id);
+
   const pendingInvite = app.assessmentInvites.find(
-    (i) => (i.status === "INVITED" || i.status === "IN_PROGRESS") && i.dueAt > now && (!i.scheduledSlotStart || i.emailSentAt !== null),
+    (i) =>
+      (i.status === "INVITED" || i.status === "IN_PROGRESS") &&
+      i.hrReviewStatus !== "APPROVED" &&
+      i.hrReviewStatus !== "REJECTED" &&
+      i.dueAt > now &&
+      (!i.scheduledSlotStart || i.emailSentAt !== null),
   );
   // Only the final round is booked; a Round 2 booking left from before is ignored.
   const toBook = app.interviewRounds.find((r) => r.status === "AWAITING_BOOKING" && !isLegacyLiveTaskBooking(r));
@@ -97,21 +104,29 @@ export async function buildOverview(applicationId: string, now = new Date()): Pr
   // "HIRED" is only ever recorded on the last round of the pipeline (the hire decision).
   const finalSelected = app.interviewRounds.some((r) => r.hrDecision === "HIRED");
 
-  const pastRound1 = [
-    "ROUND2_PENDING_HR_APPROVAL",
-    "INTERVIEW",
-    "ROUND3_PENDING_FINAL_HR_APPROVAL",
-    "OFFER",
-    "ONBOARDING",
-    "HIRED",
-  ].includes(app.stage);
-  const pastRound2 = [
-    "INTERVIEW",
-    "ROUND3_PENDING_FINAL_HR_APPROVAL",
-    "OFFER",
-    "ONBOARDING",
-    "HIRED",
-  ].includes(app.stage);
+  const pastRound1 =
+    rounds.rounds[0]?.status === "SELECTED" ||
+    rounds.currentRound >= 2 ||
+    rounds.completed ||
+    [
+      "ROUND2_PENDING_HR_APPROVAL",
+      "INTERVIEW",
+      "ROUND3_PENDING_FINAL_HR_APPROVAL",
+      "OFFER",
+      "ONBOARDING",
+      "HIRED",
+    ].includes(app.stage);
+  const pastRound2 =
+    rounds.rounds[1]?.status === "SELECTED" ||
+    rounds.currentRound >= 3 ||
+    rounds.completed ||
+    [
+      "INTERVIEW",
+      "ROUND3_PENDING_FINAL_HR_APPROVAL",
+      "OFFER",
+      "ONBOARDING",
+      "HIRED",
+    ].includes(app.stage);
 
   let nextAction: NextAction;
   if (app.stage === "DRAFT") nextAction = { type: "COMPLETE_APPLICATION" };
@@ -128,7 +143,7 @@ export async function buildOverview(applicationId: string, now = new Date()): Pr
     else nextAction = { type: "READY_TO_START", startDate: confirmedStart };
   } else if (app.offer?.status === "SENT")
     nextAction = { type: "RESPOND_TO_OFFER", respondBy: app.offer.respondBy.toISOString(), missingDocuments: requiredOpenTasks.length };
-  else if (finalSelected && (!app.offer || app.offer.status === "DRAFT")) nextAction = { type: "AWAIT_OFFER" };
+  else if ((finalSelected || rounds.completed) && (!app.offer || app.offer.status === "DRAFT")) nextAction = { type: "AWAIT_OFFER" };
   else if (pendingInvite && !pastRound1)
     nextAction = {
       type: "TAKE_ASSESSMENT",
@@ -218,7 +233,7 @@ export async function buildOverview(applicationId: string, now = new Date()): Pr
       offer: app.offer?.status === "SENT" ? 1 : 0,
       onboarding: onboardingOpen ? requiredOpenTasks.length : 0,
     },
-    rounds: await candidateRounds(app.id),
+    rounds,
     screening: screeningState(app, now),
   };
 }

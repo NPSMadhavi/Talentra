@@ -267,6 +267,9 @@ export function OverviewPage() {
       if (currentRoundFromServer !== null) return currentRoundFromServer;
       return 1;
     }
+    if (st === "DRAFT" || st === "SUBMITTED" || st === "IN_REVIEW" || st === "UNDER_REVIEW" || st === "REJECTED") return 1;
+    if (o.rounds?.completed) return 5;
+    if (currentRoundFromServer !== null) return currentRoundFromServer;
     if (st === "ROUND3_PENDING_FINAL_HR_APPROVAL") return 4;
     if (st === "ROUND2_PENDING_HR_APPROVAL") return 3;
     if (st === "ROUND1_PENDING_HR_APPROVAL") return 2;
@@ -387,10 +390,14 @@ export function OverviewPage() {
     bottomLeft = action.ready ? "" : "This page updates on its own when the task is ready.";
     afterText = "";
   } else if (currentIdx === 3 && (o.stage === "ROUND2_PENDING_HR_APPROVAL" || action?.type === "AWAIT_DECISION")) {
-    pillLabel = "Under review";
+    const r2Started = Boolean(o.rounds?.rounds?.find((r) => r.round === 2)?.started);
+    const r2Submitted = o.stage === "ROUND2_PENDING_HR_APPROVAL" || r2Started;
+    pillLabel = r2Submitted ? "Under review" : "Preparing";
     pillTone = "wait";
-    nextTitle = "Live task submitted";
-    nextSub = "Your live task has been submitted and is with the hiring team for review. We'll notify you once there's an update.";
+    nextTitle = r2Submitted ? "Live task submitted" : "Preparing your Round 2 live task";
+    nextSub = r2Submitted
+      ? "Your live task has been submitted and is with the hiring team for review. We'll notify you once there's an update."
+      : "You passed Round 1. Your Round 2 live task is being prepared and will appear here shortly.";
     chips = [];
     nextHref = null;
     nextCta = "";

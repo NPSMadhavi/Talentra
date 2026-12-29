@@ -296,8 +296,8 @@ export const useOverview = (slug: string, id: string) =>
       if (d?.screening === "CHECKING") return 3000;
       // The live task is being generated: show its button as soon as it is ready.
       if (d?.nextAction.type === "TAKE_LIVE_TASK" && !d.nextAction.ready) return 5000;
-      // Keep interview status current while the page stays open.
-      return 60_000;
+      // Keep status current while the page stays open.
+      return 30_000;
     },
   });
 
@@ -399,7 +399,7 @@ export const useInterviews = (slug: string, appId: string) =>
     queryKey: qk.interviews(slug, appId),
     queryFn: () => api<{ items: InterviewRoundDto[] }>(tp(slug, `/applications/${appId}/interviews`)).then((r) => r.items),
     enabled: Boolean(slug && appId),
-    refetchInterval: 60_000,
+    refetchInterval: 30_000,
   });
 
 export const useInterview = (slug: string, id: string) =>
@@ -407,7 +407,7 @@ export const useInterview = (slug: string, id: string) =>
     queryKey: qk.interview(slug, id),
     queryFn: () => api<InterviewRoundDto>(tp(slug, `/interviews/${id}`)),
     enabled: Boolean(slug && id),
-    refetchInterval: 60_000,
+    refetchInterval: 30_000,
   });
 
 export function useBookSlot(slug: string, roundId: string, appId: string) {
@@ -435,6 +435,7 @@ export const useOffer = (slug: string, appId: string) =>
     queryFn: () => api<OfferDto>(tp(slug, `/applications/${appId}/offer`)),
     enabled: Boolean(slug && appId),
     retry: false,
+    refetchInterval: 30_000,
   });
 
 export function useAcceptOffer(slug: string, appId: string) {
@@ -459,6 +460,7 @@ export const useOnboarding = (slug: string, appId: string) =>
     queryFn: () => api<OnboardingDto>(tp(slug, `/applications/${appId}/onboarding`)),
     enabled: Boolean(slug && appId),
     retry: false,
+    refetchInterval: 30_000,
   });
 
 export function useUploadOnboardingFile(slug: string, appId: string) {
