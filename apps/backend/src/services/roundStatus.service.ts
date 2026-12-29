@@ -1,4 +1,4 @@
-import { prisma, type Prisma, type Tenant } from "@verity/db";
+import { prisma, Prisma, type Tenant } from "@verity/db";
 import type { JobRoundDto, RoundOutcomeKey, RoundsOverviewDto, RoundStatusDto } from "@verity/shared";
 import { HttpError } from "../utils/errors.js";
 import { logger } from "../utils/logger.js";
@@ -6,6 +6,7 @@ import { sendTrackedTemplate } from "./email.service.js";
 import { internalEvent, publishMilestone } from "./notification.service.js";
 import { FINAL_ROUND_SELECTED, finalRoundOf, generateOfferDraft } from "./offerFlow.service.js";
 import { isLegacyLiveTaskBooking, pipelineForApplication, pipelinesFor, ROUND_KIND_LABEL } from "./pipeline.service.js";
+import { getLiveTaskQuestionBank } from "./liveTaskBank.service.js";
 import { advanceToNextRound } from "./round2Automation.service.js";
 import { releaseRoundSlot } from "./slots.service.js";
 
@@ -450,19 +451,56 @@ export async function setRoundStatus(params: {
   };
 
   if (def.kind === "AI_ASSESSMENT") {
-    await prisma.assessmentInvite.updateMany({
-      where: { applicationId: app.id, roundNumber: 1 },
-      data: {
-        hrReviewStatus: status === "SELECTED" ? "APPROVED" : status,
-        hrReviewedBy: actorEmail,
-        hrReviewedAt: now,
-        ...(note ? { hrComments: note } : {}),
-      },
-    });
+    const retryDueAt = new Date(now.getTime() + 7 * 86_400_000);
+    if (status === "PENDING") {
+      await prisma.assessmentAttempt.deleteMany({
+        where: { invite: { applicationId: app.id, roundNumber: 1 } },
+      });
+      await prisma.assessmentInvite.updateMany({
+        where: { applicationId: app.id, roundNumber: 1 },
+        data: {
+          status: "INVITED",
+          hrReviewStatus: "PENDING",
+          hrReviewedBy: actorEmail,
+          hrReviewedAt: now,
+          dueAt: retryDueAt,
+          ...(note ? { hrComments: note } : {}),
+        },
+      });
+    } else {
+      await prisma.assessmentInvite.updateMany({
+        where: { applicationId: app.id, roundNumber: 1 },
+        data: {
+          hrReviewStatus: status === "SELECTED" ? "APPROVED" : status,
+          hrReviewedBy: actorEmail,
+          hrReviewedAt: now,
+          ...(note ? { hrComments: note } : {}),
+        },
+      });
+    }
     if (status === "SELECTED") await moveOn();
   } else if (def.kind === "AI_LIVE_TASK") {
     if (app.technicalProject) {
       const project = app.technicalProject;
+      const retryDueAt = new Date(now.getTime() + 7 * 86_400_000);
+      const slotExpired = project.scheduledSlotEnd ? project.scheduledSlotEnd <= now : false;
+      const dueExpired = project.dueAt ? project.dueAt <= now : true;
+      let nextTaskSpec: Prisma.InputJsonValue | undefined;
+      if (status === "PENDING") {
+        const bank = await getLiveTaskQuestionBank(app.jobId).catch(() => null);
+        if (bank && bank.questions.length > 0) {
+          const picked =
+            bank.selectedIds.length > 0
+              ? bank.questions.filter((q) => bank.selectedIds.includes(q.id))
+              : bank.questions;
+          const pool = picked.length > 0 ? picked : bank.questions;
+          const existingSpec =
+            project.taskSpec && typeof project.taskSpec === "object" && !Array.isArray(project.taskSpec)
+              ? (project.taskSpec as Record<string, unknown>)
+              : {};
+          nextTaskSpec = { ...existingSpec, liveQuestions: pool.slice(0, 10) } as unknown as Prisma.InputJsonValue;
+        }
+      }
       await prisma.technicalProjectAssessment.update({
         where: { id: project.id },
         data: {
@@ -471,8 +509,20 @@ export async function setRoundStatus(params: {
             ? { status: "PASSED", submittedAt: project.submittedAt ?? now }
             : status === "REJECTED"
               ? { status: "REJECTED" }
-              : status === "PENDING" && ["PASSED", "REJECTED", "REVISION_REQUESTED"].includes(project.status)
-                ? { status: project.submittedAt ? "SUBMITTED" : "INVITED" }
+              : status === "PENDING"
+                ? {
+                    status: "INVITED",
+                    startedAt: null,
+                    submittedAt: null,
+                    submissionFiles: Prisma.DbNull,
+                    submissionMeta: Prisma.DbNull,
+                    aiReport: Prisma.DbNull,
+                    evaluatedAt: null,
+                    evaluatedModel: null,
+                    ...(nextTaskSpec ? { taskSpec: nextTaskSpec } : {}),
+                    ...(dueExpired ? { dueAt: retryDueAt } : {}),
+                    ...(slotExpired ? { scheduledSlotStart: null, scheduledSlotEnd: null } : {}),
+                  }
                 : {}),
           hrDecisionBy: actorEmail,
           hrDecisionAt: now,
@@ -515,9 +565,30 @@ export async function setRoundStatus(params: {
       offerError = result.offerError;
       finalHandledClose = true;
     } else if (finalRound) {
+      const reopenForRetry =
+        status === "PENDING" &&
+        (finalRound.status === "COMPLETED" ||
+          finalRound.status === "CANCELLED" ||
+          (finalRound.scheduledEnd ? finalRound.scheduledEnd <= now : false));
+      if (reopenForRetry) await releaseRoundSlot(finalRound.id);
       await prisma.interviewRound.update({
         where: { id: finalRound.id },
-        data: { hrDecision: status, hrDecidedBy: actorEmail, hrDecidedAt: now, ...(note ? { hrFeedback: note } : {}) },
+        data: {
+          hrDecision: status,
+          hrDecidedBy: actorEmail,
+          hrDecidedAt: now,
+          ...(reopenForRetry
+            ? {
+                status: "AWAITING_BOOKING",
+                scheduledStart: null,
+                scheduledEnd: null,
+                attendanceJoinedAt: null,
+                attendanceLeftAt: null,
+                bookByAt: new Date(now.getTime() + 7 * 86_400_000),
+              }
+            : {}),
+          ...(note ? { hrFeedback: note } : {}),
+        },
       });
     }
   } else {
@@ -527,6 +598,12 @@ export async function setRoundStatus(params: {
       throw new HttpError(409, "round_not_held", `You can select the candidate once the ${name} has taken place.`);
     }
     if (row) {
+      const reopenForRetry =
+        status === "PENDING" &&
+        (row.status === "COMPLETED" ||
+          row.status === "CANCELLED" ||
+          (row.scheduledEnd ? row.scheduledEnd <= now : false));
+      if (reopenForRetry) await releaseRoundSlot(row.id);
       await prisma.interviewRound.update({
         where: { id: row.id },
         data: {
@@ -534,6 +611,16 @@ export async function setRoundStatus(params: {
           hrDecidedBy: actorEmail,
           hrDecidedAt: now,
           ...(status === "SELECTED" ? { status: "COMPLETED" } : {}),
+          ...(reopenForRetry
+            ? {
+                status: "AWAITING_BOOKING",
+                scheduledStart: null,
+                scheduledEnd: null,
+                attendanceJoinedAt: null,
+                attendanceLeftAt: null,
+                bookByAt: new Date(now.getTime() + 7 * 86_400_000),
+              }
+            : {}),
           ...(note ? { hrFeedback: note } : {}),
         },
       });
