@@ -36,7 +36,7 @@ export async function buildOverview(applicationId: string, now = new Date()): Pr
       offer: true,
       onboardingTasks: true,
       joiningDetails: true,
-      technicalProject: { select: { status: true, taskSpec: true, durationMinutes: true, dueAt: true, startedAt: true, submittedAt: true, scheduledSlotStart: true, scheduledSlotEnd: true } },
+      technicalProject: { select: { status: true, hrDecision: true, taskSpec: true, durationMinutes: true, dueAt: true, startedAt: true, submittedAt: true, scheduledSlotStart: true, scheduledSlotEnd: true } },
     },
   });
 
@@ -76,11 +76,17 @@ export async function buildOverview(applicationId: string, now = new Date()): Pr
   // Only the final round is booked; a Round 2 booking left from before is ignored.
   const toBook = app.interviewRounds.find((r) => r.status === "AWAITING_BOOKING" && !isLegacyLiveTaskBooking(r));
   const liveTask = app.technicalProject;
-  // The live task shows once it is being generated, booked (Round 2 slot) or started; while a slot
-  // still needs booking, the Round 2 booking below takes over.
+  const liveTaskPassed =
+    liveTask?.status === "PASSED" ||
+    liveTask?.hrDecision === "APPROVED" ||
+    liveTask?.status === "REJECTED" ||
+    liveTask?.hrDecision === "REJECTED";
+  // The live task shows once it is being generated, booked (Round 2 slot) or started; never once
+  // submitted or decided by HR (e.g. manually marked Selected to advance to the next round).
   const liveTaskOpen =
     liveTask &&
     !liveTask.submittedAt &&
+    !liveTaskPassed &&
     (liveTask.status === "PENDING_GENERATION" ||
       liveTask.status === "IN_PROGRESS" ||
       (liveTask.status === "INVITED" && (liveTask.scheduledSlotEnd ?? liveTask.dueAt ?? now) > now));

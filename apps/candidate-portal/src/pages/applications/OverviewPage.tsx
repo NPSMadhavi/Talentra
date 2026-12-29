@@ -456,8 +456,11 @@ export function OverviewPage() {
       pillLabel = "Booked";
       pillTone = "ok";
       nextTitle = isSlotBooked ? "Your interview is booked" : "Your interview is ready";
-      const rId = action?.type === "BOOK_INTERVIEW" || action?.type === "ATTEND_INTERVIEW" ? action.roundId : "round-3";
-      nextHref = `${base}/interviews/${rId}`;
+      const rId =
+        action?.type === "BOOK_INTERVIEW" || action?.type === "ATTEND_INTERVIEW"
+          ? action.roundId
+          : interviewQuery.data?.id || "round-3";
+      nextHref = `${base}/interviews/${rId}/join`;
       nextCta = "Join interview";
     } else if (slotDays.length > 0) {
       pillLabel = "";
@@ -1031,12 +1034,25 @@ export function OverviewPage() {
             <>
               <div className="l" />
               <div className="r">
-                {nextHref && (
-                  <button type="button" className="v19-btn p" onClick={() => navigate(nextHref!)}>
-                    <Video size={16} />
-                    {nextCta}
-                  </button>
-                )}
+                {nextHref && (() => {
+                  const joinOpensMs = bookedStartDate ? bookedStartDate.getTime() - 10 * 60_000 : null;
+                  const canJoinNow = currentIdx !== 4 || joinOpensMs === null || Date.now() >= joinOpensMs;
+                  const joinOpensLabel = joinOpensMs
+                    ? new Date(joinOpensMs).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })
+                    : "";
+                  return (
+                    <button
+                      type="button"
+                      className="v19-btn p"
+                      disabled={!canJoinNow}
+                      onClick={() => canJoinNow && navigate(nextHref!)}
+                      title={canJoinNow ? undefined : `Join opens 10 minutes before the interview`}
+                    >
+                      <Video size={16} />
+                      {canJoinNow ? nextCta : `Join opens at ${joinOpensLabel}`}
+                    </button>
+                  );
+                })()}
               </div>
             </>
           ) : currentIdx === 7 ? (

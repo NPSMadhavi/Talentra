@@ -377,13 +377,25 @@ export async function setRoundStatus(params: {
   if (round > 1 && status !== "PENDING" && before.rounds[round - 2]!.status !== "SELECTED") {
     throw new HttpError(409, "previous_round_not_selected", `Select the candidate in the ${pipeline[round - 2]!.name} first.`);
   }
+  const laterDecided = before.rounds.slice(round).some((r) => r.status === "SELECTED" || r.status === "REJECTED");
   const laterStarted = before.rounds.slice(round).some((r) => r.started);
-  if (laterStarted && (status === "PENDING" || status === "ON_HOLD")) {
+  if (laterDecided && (status === "PENDING" || status === "ON_HOLD")) {
     throw new HttpError(
       409,
       "later_round_started",
-      `The candidate has already moved past the ${name}. Change the status of the later round instead.`,
+      `The candidate has already been decided in a later round. Change the status of the later round instead.`,
     );
+  }
+  if (laterStarted && (status === "PENDING" || status === "ON_HOLD")) {
+    // Roll back un-decided downstream interview placeholders so the candidate can't proceed while this round is reverted.
+    await prisma.interviewRound.updateMany({
+      where: {
+        applicationId: app.id,
+        sequence: { gt: round },
+        status: { in: ["AWAITING_BOOKING", "SCHEDULED"] },
+      },
+      data: { status: "CANCELLED" },
+    });
   }
   if (!current.started && status !== "PENDING") {
     throw new HttpError(409, "round_not_started", `The ${name} hasn't started for this candidate yet.`);
@@ -454,7 +466,7 @@ export async function setRoundStatus(params: {
         data: {
           hrDecision: status === "SELECTED" ? "APPROVED" : status,
           ...(status === "SELECTED"
-            ? { status: "PASSED" }
+            ? { status: "PASSED", submittedAt: project.submittedAt ?? now }
             : status === "REJECTED"
               ? { status: "REJECTED" }
               : status === "PENDING" && ["PASSED", "REJECTED", "REVISION_REQUESTED"].includes(project.status)

@@ -160,6 +160,12 @@ function isInterviewPast(item: InterviewItem): boolean {
       const durMin = Math.max(15, Number(item.durationMinutes) || 45);
       endMs = startMs + durMin * 60_000;
     }
+  } else if (item.scheduledAt) {
+    const parsedStart = getInterviewScheduleDetails(item.scheduledAt).startDateTime;
+    if (parsedStart && Number.isFinite(parsedStart.getTime())) {
+      const durMin = Math.max(15, Number(item.durationMinutes) || 45);
+      endMs = parsedStart.getTime() + durMin * 60_000;
+    }
   }
   return endMs !== null && Date.now() > endMs;
 }
@@ -249,8 +255,10 @@ export function InterviewsModule({
     return interviews.filter((item) => {
       if (!isFaceToFaceFinalRound(item)) return false;
 
-      const isPast = isInterviewPast(item);
-      if ((interviewTab === "PAST") !== isPast) return false;
+      if (interviewTab !== "ALL") {
+        const isPast = isInterviewPast(item);
+        if ((interviewTab === "PAST") !== isPast) return false;
+      }
 
       return true;
     });
@@ -670,6 +678,23 @@ export function InterviewsModule({
                     </>
                   ) : isOnHold ? (
                     <span className="rounded-full bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-800">On hold</span>
+                  ) : isInterviewPast(int) ? (
+                    <>
+                      <span className="text-sm font-semibold text-[#65736D]">
+                        {schedule.dayLabel} · {schedule.timeLabel}
+                      </span>
+                      <span className="rounded-full bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-800">
+                        Candidate not joined
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedInterviewId(int.id)}
+                        aria-label={`View ${int.candidateName} interview details`}
+                        className="flex h-9 w-8 items-center justify-center text-[#65736D] transition-colors hover:text-[#007EA7]"
+                      >
+                        <ChevronRight size={19} />
+                      </button>
+                    </>
                   ) : (
                     <>
                       <span className="text-sm font-semibold text-[#33423C]">
