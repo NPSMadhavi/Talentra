@@ -24,3 +24,46 @@
     background-color: rgba(255, 255, 255, 0.94);
     color: #0B1F4D;
 }
+
+.talentra-interview-room .lk-prejoin {
+    background: transparent !important;
+    color: #0B1F4D !important;
+    padding: 0 !important;
+}
+
+.talentra-interview-room .lk-prejoin .lk-video-container {
+    border-radius: 16px;
+    border: 1px solid #d3dae5;
+    background: #0f1b3d;
+    overflow: hidden;
+}
+
+.talentra-interview-room .lk-prejoin .lk-button-group-container .lk-button,
+.talentra-interview-room .lk-prejoin .lk-button-group-menu .lk-button {
+    background-color: #ffffff !important;
+    color: #0B1F4D !important;
+    border: 1px solid #d3dae5 !important;
+}
+
+.talentra-interview-room .lk-prejoin .lk-button-group-container .lk-button:hover {
+    background-color: #edf3f9 !important;
+}
+
+.talentra-interview-room .lk-prejoin input.lk-form-control {
+    background-color: #ffffff !important;
+    color: #0B1F4D !important;
+    border: 1px solid #d3dae5 !important;
+    border-radius: 10px !important;
+}
+
+.talentra-interview-room .lk-prejoin .lk-join-button {
+    background-color: #007EA7 !important;
+    color: #ffffff !important;
+    border: none !important;
+    border-radius: 12px !important;
+    font-weight: 700 !important;
+}
+
+.talentra-interview-room .lk-prejoin .lk-join-button:hover {
+    background-color: #006a8d !important;
+}

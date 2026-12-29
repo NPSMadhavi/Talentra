@@ -459,7 +459,17 @@ export function OverviewPage() {
     bottomLeft = "";
   } else if (action?.type === "BOOK_INTERVIEW" || action?.type === "ATTEND_INTERVIEW" || currentIdx === 4) {
     const canJoinNow = isSlotBooked || action?.type === "ATTEND_INTERVIEW";
-    if (canJoinNow) {
+    const interviewDone = !canJoinNow && o.sections?.interviews === "done";
+    if (interviewDone) {
+      pillLabel = "Under review";
+      pillTone = "wait";
+      nextTitle = "Interview completed";
+      nextSub = "Your interview has ended and is with the hiring team for final review. We'll notify you once there's an update.";
+      chips = [];
+      nextHref = null;
+      nextCta = "";
+      bottomLeft = "Nothing to do right now.";
+    } else if (canJoinNow) {
       pillLabel = "Booked";
       pillTone = "ok";
       nextTitle = isSlotBooked ? "Your interview is booked" : "Your interview is ready";
@@ -469,22 +479,28 @@ export function OverviewPage() {
           : interviewQuery.data?.id || "round-3";
       nextHref = `${base}/interviews/${rId}/join`;
       nextCta = "Join interview";
+      nextSub = "";
+      chips = ["60 min", "Video call", `with ${tenant.name || "Hiring Team"}`];
+      bottomLeft = "";
     } else if (slotDays.length > 0) {
       pillLabel = "";
       pillTone = "primary";
       nextTitle = "Choose a time for your interview";
       nextHref = null;
       nextCta = "";
+      nextSub = "";
+      chips = ["60 min", "Video call", `with ${tenant.name || "Hiring Team"}`];
+      bottomLeft = "";
     } else {
       pillLabel = "";
       pillTone = "wait";
       nextTitle = "Interview slots pending";
       nextHref = null;
       nextCta = "";
+      nextSub = "";
+      chips = ["60 min", "Video call", `with ${tenant.name || "Hiring Team"}`];
+      bottomLeft = "";
     }
-    nextSub = "";
-    chips = ["60 min", "Video call", `with ${tenant.name || "Hiring Team"}`];
-    bottomLeft = "";
   } else if (action?.type === "RESPOND_TO_OFFER" || currentIdx === 5) {
     const offerDeclined = offer.data?.status === "DECLINED";
     const offerAccepted = offer.data?.status === "ACCEPTED";

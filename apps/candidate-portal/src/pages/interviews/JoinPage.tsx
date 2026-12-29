@@ -18,6 +18,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { LiveKitRoom } from "./LiveKitRoom";
+import "./LiveKitRoom.css";
 
 export function JoinPage() {
   const { enterFullscreen, exitFullscreen } = useInterviewFullscreen();
@@ -611,7 +612,10 @@ export function JoinPage() {
             <p className="mt-1 text-xs text-ink-muted">Check your camera and microphone, then join the live call.</p>
           </div>
           {error ? <InlineError error={error} /> : null}
-          <div className="w-full max-w-xl overflow-hidden rounded-2xl border border-line bg-[#111827] p-3">
+          <div
+            data-lk-theme="default"
+            className="talentra-interview-room w-full max-w-xl overflow-hidden rounded-2xl border border-[#e3e8ef] bg-[#F4F8FC] p-4 shadow-xs"
+          >
             <PreJoin
               defaults={{
                 username: candidateInfo.name || me.data?.displayName || "Candidate",
