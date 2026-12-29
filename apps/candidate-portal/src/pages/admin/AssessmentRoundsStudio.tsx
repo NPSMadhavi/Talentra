@@ -1025,8 +1025,46 @@ export function AssessmentRoundsStudio({ jobs, applications, tenant }: Assessmen
     >
   >({});
 
+  const [selectedLiveTaskIdsByJob, setSelectedLiveTaskIdsByJob] = useState<Record<string, string[]>>({});
+  const [expandedLiveTaskId, setExpandedLiveTaskId] = useState<string | null>(null);
+  const [liveTaskSaving, setLiveTaskSaving] = useState(false);
+
   const activeLiveTaskJobId = selectedJobId !== "default" ? selectedJobId : jobs[0]?.id || "";
   const activeLiveTaskQuestions = activeLiveTaskJobId ? liveTaskQuestionsByJob[activeLiveTaskJobId] || [] : [];
+  const activeSelectedLiveTaskIds = activeLiveTaskJobId ? selectedLiveTaskIdsByJob[activeLiveTaskJobId] || [] : [];
+
+  const saveLiveTaskBank = async (
+    nextQuestions: Array<{
+      id: string;
+      title: string;
+      prompt: string;
+      skillTag: string;
+      difficulty: "EASY" | "MEDIUM" | "HARD";
+      expectedFocus: string[];
+      sampleAnswerPoints: string[];
+    }>,
+    nextSelectedIds: string[],
+  ) => {
+    if (!activeLiveTaskJobId || jobs.length === 0) return;
+    setLiveTaskSaving(true);
+    try {
+      await api(`/t/${tenant.slug}/admin/jobs/${activeLiveTaskJobId}/live-task-questions`, {
+        method: "PUT",
+        json: { questions: nextQuestions, selectedIds: nextSelectedIds },
+      });
+    } catch {
+      // Keep UI responsive
+    } finally {
+      setLiveTaskSaving(false);
+    }
+  };
+
+  const toggleLiveTaskSelect = (qId: string) => {
+    const cur = activeSelectedLiveTaskIds;
+    const next = cur.includes(qId) ? cur.filter((id) => id !== qId) : [...cur, qId];
+    setSelectedLiveTaskIdsByJob((prev) => ({ ...prev, [activeLiveTaskJobId]: next }));
+    void saveLiveTaskBank(activeLiveTaskQuestions, next);
+  };
 
   const loadLiveTaskQuestions = async (force = false) => {
     if (!activeLiveTaskJobId || jobs.length === 0) return;
@@ -1045,12 +1083,17 @@ export function AssessmentRoundsStudio({ jobs, applications, tenant }: Assessmen
           expectedFocus: string[];
           sampleAnswerPoints: string[];
         }>;
+        selectedIds?: string[];
       }>(`/t/${tenant.slug}/admin/jobs/${activeLiveTaskJobId}/live-task-questions`, {
         method: "POST",
-        json: {},
+        json: { forceRegenerate: force },
       });
       if (Array.isArray(res?.questions)) {
         setLiveTaskQuestionsByJob((prev) => ({ ...prev, [activeLiveTaskJobId]: res.questions }));
+        setSelectedLiveTaskIdsByJob((prev) => ({
+          ...prev,
+          [activeLiveTaskJobId]: Array.isArray(res.selectedIds) ? res.selectedIds : [],
+        }));
       }
     } catch (err) {
       setLiveTaskError(err instanceof Error ? err.message : "Could not load live task questions.");
@@ -2749,6 +2792,26 @@ SESSION DETAILS:
                             className="w-full sm:w-72 rounded-xl border border-line bg-white px-3 py-1.5 text-xs text-ink focus:border-brand focus:outline-none"
                           />
                           <div className="flex flex-wrap items-center gap-2">
+                            {jobs.length > 0 && activeLiveTaskQuestions.length > 0 && (
+                              <span className="rounded-full border border-line bg-white px-2.5 py-1 text-[11px] font-semibold text-ink-2">
+                                {activeSelectedLiveTaskIds.length > 0
+                                  ? `${activeSelectedLiveTaskIds.length} selected (sent to candidates)`
+                                  : "0 selected · sends random 10"}
+                                {liveTaskSaving ? " · Saving…" : ""}
+                              </span>
+                            )}
+                            {jobs.length > 0 && activeSelectedLiveTaskIds.length > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setSelectedLiveTaskIdsByJob((prev) => ({ ...prev, [activeLiveTaskJobId]: [] }));
+                                  void saveLiveTaskBank(activeLiveTaskQuestions, []);
+                                }}
+                                className="text-[11px] font-semibold text-ink-muted hover:text-rose-600 cursor-pointer"
+                              >
+                                Clear
+                              </button>
+                            )}
                             <button
                               type="button"
                               onClick={() => {
@@ -2866,11 +2929,34 @@ SESSION DETAILS:
                                   q.skillTag.toLowerCase().includes(needle)
                                 );
                               })
-                              .map(({ q, qIdx }) => (
-                                <div key={q.id || qIdx} className="rounded-xl border border-line bg-canvas p-4 space-y-2.5 text-xs">
+                              .map(({ q, qIdx }) => {
+                                const qId = q.id || `q-${qIdx}`;
+                                const isSelected = activeSelectedLiveTaskIds.includes(qId);
+                                const isExpanded = expandedLiveTaskId === qId;
+                                return (
+                                <div
+                                  key={qId}
+                                  onClick={() => setExpandedLiveTaskId(isExpanded ? null : qId)}
+                                  className={`rounded-xl border p-4 space-y-2.5 text-xs transition cursor-pointer ${
+                                    isSelected
+                                      ? "border-[#007EA7] bg-[#F0F9FC]"
+                                      : "border-line bg-white hover:border-slate-300"
+                                  }`}
+                                >
                                   <div className="flex flex-wrap items-center justify-between gap-2">
                                     <div className="flex flex-wrap items-center gap-2">
-                                      <span className="font-bold text-ink">Q{qIdx + 1}</span>
+                                      <label
+                                        className="inline-flex items-center gap-1.5 cursor-pointer select-none"
+                                        onClick={(e) => e.stopPropagation()}
+                                      >
+                                        <input
+                                          type="checkbox"
+                                          checked={isSelected}
+                                          onChange={() => toggleLiveTaskSelect(qId)}
+                                          className="h-4 w-4 rounded border-slate-300 text-[#007EA7] focus:ring-[#007EA7] cursor-pointer"
+                                        />
+                                        <span className="font-bold text-ink">Q{qIdx + 1}</span>
+                                      </label>
                                       <span className="rounded-full border border-line bg-white px-2 py-0.5 text-[10px] font-semibold text-ink-2">
                                         {q.skillTag}
                                       </span>
@@ -2886,12 +2972,17 @@ SESSION DETAILS:
                                         {q.difficulty}
                                       </span>
                                     </div>
+                                    <span className="text-[10px] font-semibold text-[#007EA7]">
+                                      {isExpanded ? "Hide details ▲" : "View complete question ▼"}
+                                    </span>
                                   </div>
                                   <div>
                                     <p className="text-sm font-bold text-ink">{q.title}</p>
-                                    <p className="mt-1 whitespace-pre-line text-xs leading-relaxed text-ink-2">{q.prompt}</p>
+                                    <p className={`mt-1 whitespace-pre-line text-xs leading-relaxed text-ink-2 ${isExpanded ? "" : "line-clamp-2"}`}>
+                                      {q.prompt}
+                                    </p>
                                   </div>
-                                  {q.expectedFocus?.length > 0 && (
+                                  {isExpanded && q.expectedFocus?.length > 0 && (
                                     <div className="flex flex-wrap gap-1.5">
                                       {q.expectedFocus.map((pt) => (
                                         <span key={pt} className="rounded-md border border-line bg-white px-2 py-0.5 text-[10px] text-ink-muted">
@@ -2900,7 +2991,7 @@ SESSION DETAILS:
                                       ))}
                                     </div>
                                   )}
-                                  {q.sampleAnswerPoints?.length > 0 && (
+                                  {isExpanded && q.sampleAnswerPoints?.length > 0 && (
                                     <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 p-3">
                                       <p className="mb-1 text-[10px] font-bold uppercase tracking-wide text-emerald-800">
                                         Expected Answer Points
@@ -2913,7 +3004,8 @@ SESSION DETAILS:
                                     </div>
                                   )}
                                 </div>
-                              ))
+                                );
+                              })
                           )}
                         </div>
 

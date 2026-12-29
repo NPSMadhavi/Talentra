@@ -60,7 +60,7 @@ export function ProctoringAlertDock({
 }) {
   if (!toast && !softBanner && !noPersonAlert) return null;
   return createPortal(
-    <div role="alert" aria-live="assertive" className="fixed bottom-4 left-4 z-[9998] flex w-[min(380px,calc(100vw-2rem))] flex-col gap-2">
+    <div role="alert" aria-live="assertive" className="fixed bottom-4 right-4 z-[9998] flex w-[min(380px,calc(100vw-2rem))] flex-col gap-2">
       {noPersonAlert && (
         <div className="flex items-center gap-2 rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2.5 text-xs font-bold text-rose-800 shadow-lg">
           <Alert size={15} className="shrink-0 text-rose-600" />

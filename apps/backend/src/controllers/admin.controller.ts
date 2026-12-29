@@ -44,7 +44,8 @@ import { randomToken } from "../utils/crypto.js";
 import { logger } from "../utils/logger.js";
 import { formatInTimeZone } from "../utils/time.js";
 import { ah, conflict, notFound, parse } from "../utils/errors.js";
-import { detectOrchestratorProfile, generateRound2LiveQuestions } from "../services/round2Ai.service.js";
+import { detectOrchestratorProfile, generateRound2LiveQuestions, type Round2LiveQuestion } from "../services/round2Ai.service.js";
+import { getLiveTaskQuestionBank, saveLiveTaskQuestionBank } from "../services/liveTaskBank.service.js";
 import { tenantOf, userOf } from "../utils/request.js";
 import { addMs, minutes } from "../utils/time.js";
 
@@ -180,10 +181,35 @@ export const updateTenantTimezone = ah(async (req, res) => {
   res.json({ timezone: t.timezone });
 });
 
+export const getLiveTaskQuestions = ah(async (req, res) => {
+  const tenant = tenantOf(req);
+  const jobId = String(req.params.jobId || "");
+  const job = await prisma.job.findFirst({ where: { id: jobId, tenantId: tenant.id }, select: { id: true, title: true } });
+  if (!job) throw notFound("job");
+  const bank = await getLiveTaskQuestionBank(job.id);
+  res.json({ ok: true, jobId: job.id, jobTitle: job.title, questions: bank.questions, selectedIds: bank.selectedIds, updatedAt: bank.updatedAt });
+});
+
+export const saveLiveTaskQuestions = ah(async (req, res) => {
+  const tenant = tenantOf(req);
+  const jobId = String(req.params.jobId || "");
+  const job = await prisma.job.findFirst({ where: { id: jobId, tenantId: tenant.id }, select: { id: true, title: true } });
+  if (!job) throw notFound("job");
+  const rawQuestions = Array.isArray(req.body?.questions) ? (req.body.questions as Round2LiveQuestion[]) : null;
+  const rawSelectedIds = Array.isArray(req.body?.selectedIds)
+    ? req.body.selectedIds.filter((id: unknown): id is string => typeof id === "string")
+    : undefined;
+  const existing = await getLiveTaskQuestionBank(job.id);
+  const nextQuestions = rawQuestions ?? existing.questions;
+  const nextSelected = rawSelectedIds ?? existing.selectedIds;
+  const saved = await saveLiveTaskQuestionBank(job.id, nextQuestions, nextSelected);
+  res.json({ ok: true, jobId: job.id, jobTitle: job.title, questions: saved.questions, selectedIds: saved.selectedIds, updatedAt: saved.updatedAt });
+});
+
 /**
  * POST /api/t/:tenantSlug/admin/jobs/:jobId/live-task-questions
- * Generates a role-tailored preview of the 10 Round 2 live-task questions
- * (including expected answer points) for HR review in the Assessments studio.
+ * Generates and persists 10 role-tailored Round 2 live-task questions in the DB
+ * so the Admin panel and Candidate workspace always stay in sync.
  */
 export const previewLiveTaskQuestions = ah(async (req, res) => {
   const tenant = tenantOf(req);
@@ -193,6 +219,21 @@ export const previewLiveTaskQuestions = ah(async (req, res) => {
     include: { requirements: true },
   });
   if (!job) throw notFound("job");
+
+  const forceRegenerate = Boolean(req.body?.forceRegenerate);
+  if (!forceRegenerate) {
+    const existing = await getLiveTaskQuestionBank(job.id);
+    if (existing.questions.length > 0) {
+      return res.json({
+        ok: true,
+        jobId: job.id,
+        jobTitle: job.title,
+        questions: existing.questions,
+        selectedIds: existing.selectedIds,
+        updatedAt: existing.updatedAt,
+      });
+    }
+  }
 
   const requiredSkills = job.requirements.filter((r) => r.kind === "HARD").flatMap((r) => r.keywords);
   const preferredSkills = job.requirements.filter((r) => r.kind === "PREFERRED").flatMap((r) => r.keywords);
@@ -213,7 +254,16 @@ export const previewLiveTaskQuestions = ah(async (req, res) => {
     seniority: profile.seniority,
   });
 
-  res.json({ ok: true, jobId: job.id, jobTitle: job.title, domain: profile.domain, questions });
+  const saved = await saveLiveTaskQuestionBank(job.id, questions, []);
+  res.json({
+    ok: true,
+    jobId: job.id,
+    jobTitle: job.title,
+    domain: profile.domain,
+    questions: saved.questions,
+    selectedIds: saved.selectedIds,
+    updatedAt: saved.updatedAt,
+  });
 });
 
 export const listStaff = ah(async (req, res) => {

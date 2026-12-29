@@ -364,6 +364,16 @@ export function OverviewPage() {
     nextCta = action.ready ? (action.started ? "Resume live task" : "Open live task") : "";
     bottomLeft = action.ready ? "" : "This page updates on its own when the task is ready.";
     afterText = "";
+  } else if (currentIdx === 3 && (o.stage === "ROUND2_PENDING_HR_APPROVAL" || action?.type === "AWAIT_DECISION")) {
+    pillLabel = "Under review";
+    pillTone = "wait";
+    nextTitle = "Live task submitted";
+    nextSub = "Your live task has been submitted and is with the hiring team for review. We'll notify you once there's an update.";
+    chips = [];
+    nextHref = null;
+    nextCta = "";
+    bottomLeft = "Nothing to do right now.";
+    afterText = "";
   } else if (currentIdx === 3) {
     if (isSlotBooked) {
       pillLabel = "Booked";
@@ -729,7 +739,7 @@ export function OverviewPage() {
           )}
 
           {/* Stage 3 & 4: Slot Picker / Booked Summary */}
-          {(currentIdx === 3 || currentIdx === 4) && !o.closed && (
+          {(currentIdx === 3 || currentIdx === 4) && !o.closed && !(currentIdx === 3 && (o.stage === "ROUND2_PENDING_HR_APPROVAL" || action?.type === "AWAIT_DECISION")) && (
             <div>
               {isSlotBooked && bookedStartDate ? (
                 <div>
@@ -967,7 +977,7 @@ export function OverviewPage() {
 
         {/* Bottom Action Bar */}
         <div className="v19-ab">
-          {(currentIdx === 3 || currentIdx === 4) && !isSlotBooked && slotDays.length > 0 ? (
+          {(currentIdx === 3 || currentIdx === 4) && !(currentIdx === 3 && (o.stage === "ROUND2_PENDING_HR_APPROVAL" || action?.type === "AWAIT_DECISION")) && !isSlotBooked && slotDays.length > 0 ? (
             <>
               <div className="l">
                 {selectedDayObj && selectedSlotObj ? (
@@ -995,7 +1005,7 @@ export function OverviewPage() {
                 </button>
               </div>
             </>
-          ) : (currentIdx === 3 || currentIdx === 4) && isSlotBooked ? (
+          ) : (currentIdx === 3 || currentIdx === 4) && !(currentIdx === 3 && (o.stage === "ROUND2_PENDING_HR_APPROVAL" || action?.type === "AWAIT_DECISION")) && isSlotBooked ? (
             <>
               <div className="l" />
               <div className="r">

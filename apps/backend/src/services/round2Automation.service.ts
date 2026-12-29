@@ -13,7 +13,8 @@ import { sendTrackedTemplate } from "./email.service.js";
 import { emailRecruiters, internalEvent } from "./notification.service.js";
 import { pipelineForApplication, roundAt, snapshotPipeline } from "./pipeline.service.js";
 import type { JobRoundDto } from "@verity/shared";
-import { generateRound2TechnicalProject, type Round2AiReport } from "./round2Ai.service.js";
+import { detectOrchestratorProfile, generateRound2LiveQuestions, generateRound2TechnicalProject, type Round2AiReport } from "./round2Ai.service.js";
+import { pickLiveTaskQuestionsForCandidate } from "./liveTaskBank.service.js";
 import { logger } from "../utils/logger.js";
 import { formatInTimeZone } from "../utils/time.js";
 
@@ -100,15 +101,37 @@ export async function inviteRound2LiveTask(applicationId: string): Promise<{ inv
   await prisma.application.update({ where: { id: app.id }, data: { stage: "ASSESSMENT", holdReason: null } });
 
   const summary = resumeSummarySchema.safeParse(app.resumeSummary ?? {});
+  const requiredSkills = app.job.requirements.filter((r) => r.kind === "HARD").flatMap((r) => r.keywords);
+  const preferredSkills = app.job.requirements.filter((r) => r.kind === "PREFERRED").flatMap((r) => r.keywords);
+  const profile = detectOrchestratorProfile({
+    jobTitle: app.job.title,
+    jobDescription: app.job.summary,
+    requiredSkills,
+    preferredSkills,
+    responsibilities: app.job.summary,
+  });
+  const liveQuestionsOverride = await pickLiveTaskQuestionsForCandidate(app.jobId, () =>
+    generateRound2LiveQuestions({
+      jobTitle: app.job.title,
+      jobDescription: app.job.summary,
+      requiredSkills,
+      preferredSkills,
+      resumeText: app.resumeText,
+      resumeSummary: summary.success ? summary.data : null,
+      domain: profile.domain,
+      seniority: profile.seniority,
+    }),
+  );
   const spec = await generateRound2TechnicalProject({
     seed: `${app.id}:${Date.now()}`,
     jobTitle: app.job.title,
     jobDescription: app.job.summary,
-    requiredSkills: app.job.requirements.filter((r) => r.kind === "HARD").flatMap((r) => r.keywords),
-    preferredSkills: app.job.requirements.filter((r) => r.kind === "PREFERRED").flatMap((r) => r.keywords),
+    requiredSkills,
+    preferredSkills,
     responsibilities: app.job.summary,
     resumeText: app.resumeText,
     resumeSummary: summary.success ? summary.data : null,
+    liveQuestionsOverride,
   });
 
   // Round 2 is run and checked by the AI, so no recruiter slot is needed: the task opens now and

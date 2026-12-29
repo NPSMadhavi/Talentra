@@ -193,7 +193,7 @@ export function useClientVisionProctor({
             runningMode: "VIDEO",
             // Only the classes the rules use: nothing else can ever be reported as a phone.
             categoryAllowlist: ["cell phone", "person"],
-            scoreThreshold: 0.35,
+            scoreThreshold: 0.28,
             maxResults: 8,
           });
           return ObjectDetector.createFromOptions(vision, opts("GPU")).catch(() =>

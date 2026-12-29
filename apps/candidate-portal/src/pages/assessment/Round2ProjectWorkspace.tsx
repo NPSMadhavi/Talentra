@@ -503,20 +503,56 @@ export function Round2ProjectWorkspace({
   }, [leftSeconds, isDisqualified]);
 
   if (isDisqualified) {
+    const alertCount = Math.max(5, violationReports.length);
     return (
-      <div className="mx-auto max-w-2xl py-10">
-        <div className="card border-amber-200 bg-amber-50/70 p-8 text-center space-y-4">
-          <Alert size={36} className="mx-auto text-amber-600" />
-          <h2 className="text-xl font-bold text-amber-950">Assessment Placed On Hold — Under Review</h2>
-          <p className="text-sm text-amber-900">
-            Your session has been paused and placed on hold for review. Your current deliverables will be logged with the session report, and our team will contact you shortly.
-          </p>
-          <div className="flex justify-center gap-3">
-            <Button loading={submitting} onClick={() => void handleSubmitProject()}>
-              Record & Exit Session
+      <div className="flex min-h-[70vh] items-center justify-center px-4 py-12 animate-in fade-in duration-300">
+        <div className="w-full max-w-xl flex flex-col items-center text-center gap-5 py-10 px-6">
+          {/* Shield + Badge Icon */}
+          <div className="relative flex h-24 w-24 items-center justify-center rounded-full bg-cyan-50/80 ring-8 ring-cyan-50/40">
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.9"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className="h-11 w-11 text-[#0d2366]"
+              aria-hidden="true"
+            >
+              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+              <line x1="12" y1="8" x2="12" y2="12.5" />
+              <circle cx="12" cy="15.5" r="0.6" fill="currentColor" />
+            </svg>
+            <span className="absolute -bottom-0.5 -right-0.5 flex h-7 w-7 items-center justify-center rounded-full bg-[#10b5b5] text-white text-xs font-extrabold shadow-sm">
+              {alertCount}
+            </span>
+          </div>
+
+          <div className="space-y-2.5">
+            <h1 className="text-2xl sm:text-3xl font-extrabold text-[#0d2366] tracking-tight">
+              Live Task On Hold
+            </h1>
+            <p className="text-slate-600 text-sm sm:text-base max-w-md mx-auto leading-relaxed">
+              Your live task has been paused due to {alertCount} warning alerts for policy violations. Please contact the
+              recruitment team for further assistance.
+            </p>
+          </div>
+
+          <div className="w-full max-w-md border-t border-slate-200/90 my-1" />
+
+          <div className="flex flex-wrap items-center justify-center gap-3">
+            <Button
+              loading={submitting}
+              onClick={() => void handleSubmitProject()}
+              className="rounded-full bg-[#0d2366] hover:bg-[#091a4d] text-white font-semibold px-7 py-3 text-sm shadow-sm"
+            >
+              Record &amp; Exit Session
             </Button>
-            <Link to={`/${tenant.slug}/applications/${appId}`} className="inline-flex items-center px-4 py-2 text-sm font-semibold text-ink">
-              Return to Overview
+            <Link
+              to={`/${tenant.slug}/applications/${appId}`}
+              className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white hover:bg-slate-50 text-[#0d2366] font-semibold px-7 py-3 text-sm shadow-sm no-underline transition-colors"
+            >
+              <span>Return to Portal</span>
             </Link>
           </div>
         </div>
@@ -615,10 +651,29 @@ export function Round2ProjectWorkspace({
         </div>
       )}
 
-      {/* Split-Screen Workspace: Left = Task + Notes + Camera | Right = Compiler OR Live Chemical Lab */}
-      <div className="grid gap-5 lg:grid-cols-12 items-start">
-        {/* Left pane: task, samples, notes, camera */}
-        <div className="lg:col-span-4 space-y-4">
+      {/* Fixed Top-Right Candidate Camera PIP */}
+      <aside className="fixed right-4 top-20 z-30 w-[196px] overflow-hidden rounded-xl border border-line bg-white shadow-lg">
+        <div className="flex items-center justify-between px-2.5 py-1 text-[10px] font-bold">
+          <span className="inline-flex items-center gap-1 text-ink">
+            <span className={clsx("h-1.5 w-1.5 rounded-full", proctor.camera ? "bg-emerald-500 animate-pulse" : "bg-amber-400")} />
+            Camera
+          </span>
+          <span className={clsx(violationReports.length ? "text-amber-700" : "text-emerald-700")}>
+            {violationReports.length}/5 alerts
+          </span>
+        </div>
+        <div className="relative aspect-video w-full bg-slate-950">
+          <video ref={camPreviewRef} autoPlay muted playsInline className="h-full w-full object-cover" />
+          {!proctor.camera && (
+            <div className="absolute inset-0 flex items-center justify-center text-[10px] text-slate-300">Camera starting…</div>
+          )}
+        </div>
+      </aside>
+
+      {/* Split-Screen Workspace: Fits viewport with independent scrolling for Task and Questions/Lab */}
+      <div className="grid gap-4 lg:h-[calc(100vh-128px)] lg:grid-cols-12 lg:overflow-hidden items-stretch">
+        {/* Left pane: task, samples, notes (independently scrollable) */}
+        <div className="lg:col-span-4 space-y-4 lg:h-full lg:overflow-y-auto lg:pr-1 pb-6">
           <section className="card p-5 space-y-3.5">
             <h2 className="text-sm font-bold text-ink">Task</h2>
             <p className="whitespace-pre-line text-xs leading-relaxed text-ink-2">{spec.problemStatement || spec.description}</p>
@@ -734,36 +789,10 @@ export function Round2ProjectWorkspace({
             />
           </section>
 
-          <section className="card p-3.5 space-y-2.5">
-            <div className="flex items-center justify-between text-xs">
-              <span className="font-bold text-ink">Proctoring</span>
-              <span className={clsx("text-[11px] font-medium", violationReports.length ? "text-amber-700" : "text-emerald-700")}>
-                {violationReports.length}/5 alerts
-              </span>
-            </div>
-            <div className="relative aspect-video w-full overflow-hidden rounded-xl border border-line bg-slate-950">
-              <video ref={camPreviewRef} autoPlay muted playsInline className="h-full w-full object-cover" />
-              {!proctor.camera && (
-                <div className="absolute inset-0 flex items-center justify-center text-[11px] text-slate-300">Camera initializing...</div>
-              )}
-            </div>
-            <p className="text-[11px] leading-relaxed text-ink-muted">
-              Each alert pops up at the bottom left. At 5 alerts the live task is paused and placed on hold for review by the hiring team; alerts do not change your technical score.
-            </p>
-            {violationReports.length > 0 && (
-              <ul className="space-y-1 text-[11px] text-amber-900">
-                {violationReports.slice(-3).map((v) => (
-                  <li key={v.id} className="rounded-lg bg-amber-50 px-2 py-1">
-                    #{v.incidentNumber} {v.description}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
         </div>
 
-        {/* Right pane: live-task question (1 at a time) + code editor or live plant simulation */}
-        <div className="lg:col-span-8 min-w-0 space-y-4">
+        {/* Right pane: live-task question (1 at a time) + code editor or live plant simulation (independently scrollable) */}
+        <div className="lg:col-span-8 min-w-0 space-y-4 lg:h-full lg:overflow-y-auto lg:pr-1 pb-6 lg:pt-0">
           {liveProgress && (
             <section className="card p-5 space-y-3 border-brand/20">
               <div className="flex flex-wrap items-center justify-between gap-2">

@@ -150,13 +150,13 @@ export function isPlausiblePhoneBox(b: NormalizedBox): boolean {
 }
 
 /** A detection below this is ignored outright (COCO "cell phone" misfires on hands, remotes and dark shapes at 0.3–0.45). */
-export const PHONE_MIN_CONFIDENCE = 0.45;
+export const PHONE_MIN_CONFIDENCE = 0.30;
 /** One frame this confident is enough on its own. */
-export const PHONE_INSTANT_CONFIDENCE = 0.9;
+export const PHONE_INSTANT_CONFIDENCE = 0.70;
 /** Two sightings of the same object with this mean score confirm a phone (~0.35–0.7 s). */
-export const PHONE_PAIR_MEAN = 0.62;
+export const PHONE_PAIR_MEAN = 0.42;
 /** Three sightings of the same object with this mean score confirm a phone (~0.7–1.1 s). */
-export const PHONE_TRIPLE_MEAN = 0.52;
+export const PHONE_TRIPLE_MEAN = 0.35;
 /** Sightings older than this no longer count. */
 export const PHONE_TRACK_WINDOW_MS = 2_500;
 
@@ -175,7 +175,7 @@ export function phoneBoxOnFace(p: NormalizedBox, faces: NormalizedBox[]): boolea
     if (f.w <= 0 || f.h <= 0) return false;
     const inner = { x: f.x + f.w * 0.2, y: f.y + f.h * 0.2, w: f.w * 0.6, h: f.h * 0.6 };
     const centreInside = cx >= inner.x && cx <= inner.x + inner.w && cy >= inner.y && cy <= inner.y + inner.h;
-    return centreInside || computeBoxIoU(p, f) > 0.45;
+    return centreInside || computeBoxIoU(p, f) > 0.7;
   });
 }
 
@@ -620,7 +620,7 @@ export const ABSENCE_DURATION_MS = 5_000;
 export const ABSENCE_REPEAT_MS = 10_000;
 
 /** Gaze must stay off the screen this long; brief glances never count. */
-export const GAZE_DURATION_MS = 3_000;
+export const GAZE_DURATION_MS = 1_000;
 export const GAZE_ALERT_COOLDOWN_MS = 10_000;
 /** Back on screen this long ends an off-screen episode (noise shorter than this is ignored). */
 export const GAZE_RETURN_RESET_MS = 700;

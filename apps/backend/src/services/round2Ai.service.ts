@@ -395,21 +395,25 @@ export async function generateRound2TechnicalProject(input: {
   difficulty?: "EASY" | "MEDIUM" | "HARD";
   durationMinutes?: number;
   useAi?: boolean;
+  liveQuestionsOverride?: Round2LiveQuestion[];
 }): Promise<Round2TaskSpec> {
   const role = input.jobTitle.trim() || "Engineer";
   const difficulty = input.difficulty || "MEDIUM";
   const profile = detectOrchestratorProfile(input);
   const generatedAt = new Date().toISOString();
-  const liveQuestionsPromise = generateRound2LiveQuestions({
-    jobTitle: role,
-    jobDescription: input.jobDescription,
-    requiredSkills: input.requiredSkills || [],
-    preferredSkills: input.preferredSkills || [],
-    resumeText: input.resumeText,
-    resumeSummary: input.resumeSummary,
-    domain: profile.domain,
-    seniority: profile.seniority,
-  });
+  const liveQuestionsPromise =
+    input.liveQuestionsOverride && input.liveQuestionsOverride.length > 0
+      ? Promise.resolve(input.liveQuestionsOverride)
+      : generateRound2LiveQuestions({
+          jobTitle: role,
+          jobDescription: input.jobDescription,
+          requiredSkills: input.requiredSkills || [],
+          preferredSkills: input.preferredSkills || [],
+          resumeText: input.resumeText,
+          resumeSummary: input.resumeSummary,
+          domain: profile.domain,
+          seniority: profile.seniority,
+        });
 
   if (profile.domain === "CHEMICAL") {
     const scenario = chemicalScenario(input.seed);
