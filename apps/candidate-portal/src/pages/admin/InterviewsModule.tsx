@@ -617,7 +617,7 @@ export function InterviewsModule({
             const minsUntilStart = hasValidStart
               ? Math.ceil((parsedStart.getTime() - Date.now()) / 60000)
               : 0;
-            const canJoinNow = isInProgress || !hasValidStart || minsUntilStart <= 5;
+            const canJoinNow = hasValidStart && (isInProgress || minsUntilStart <= 5);
             const joinAt = hasValidStart
               ? new Date(parsedStart.getTime() - 5 * 60000).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })
               : "";
@@ -685,6 +685,20 @@ export function InterviewsModule({
                       </span>
                       <span className="rounded-full bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-800">
                         Candidate not joined
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedInterviewId(int.id)}
+                        aria-label={`View ${int.candidateName} interview details`}
+                        className="flex h-9 w-8 items-center justify-center text-[#65736D] transition-colors hover:text-[#007EA7]"
+                      >
+                        <ChevronRight size={19} />
+                      </button>
+                    </>
+                  ) : !hasValidStart ? (
+                    <>
+                      <span className="inline-flex items-center rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs font-semibold text-slate-600">
+                        Awaiting slot booking
                       </span>
                       <button
                         type="button"

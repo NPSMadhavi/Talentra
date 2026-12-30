@@ -62,7 +62,7 @@ const schema = z.object({
   LIVEKIT_URL: z.string().min(1),
   LIVEKIT_API_KEY: z.string().min(1),
   LIVEKIT_API_SECRET: z.string().min(1),
-  INTERVIEW_JOIN_EARLY_MINUTES: z.coerce.number().int().min(0).default(10),
+  INTERVIEW_JOIN_EARLY_MINUTES: z.coerce.number().int().min(0).default(5),
   INTERVIEW_JOIN_LATE_MINUTES: z.coerce.number().int().min(0).default(15),
 
   AI_BASE_URL: optional,

@@ -222,20 +222,33 @@ export function CandidateRoundStatusesCard({
                 <label htmlFor={`round-status-${r.round}`} className="text-[11px] font-medium text-ink-muted">
                   Update status
                 </label>
-                <select
-                  id={`round-status-${r.round}`}
-                  value={r.status}
-                  disabled={savingRound !== null || !r.started}
-                  title={r.started ? "The candidate is emailed when you change this" : "Available once the candidate reaches this round"}
-                  onChange={(e) => onChangeRoundStatus(r.round, e.target.value as RoundOutcomeStatus)}
-                  className="rounded-lg border border-line bg-white px-2 py-1 text-[11px] font-semibold text-ink shadow-xs focus:border-brand focus:outline-none cursor-pointer disabled:cursor-not-allowed disabled:opacity-60"
-                >
-                  {ROUND_STATUS_OPTIONS.map((o) => (
-                    <option key={o} value={o}>
-                      {ROUND_STATUS_META[o].label}
-                    </option>
-                  ))}
-                </select>
+                <div className="flex items-center gap-1.5">
+                  {r.started && r.status === "PENDING" && r.decidedAt && (
+                    <button
+                      type="button"
+                      disabled={savingRound !== null}
+                      onClick={() => onChangeRoundStatus(r.round, "PENDING")}
+                      title="Reset this round so the candidate can take it again"
+                      className="rounded-lg border border-brand/30 bg-brand/5 px-2 py-1 text-[11px] font-semibold text-brand hover:bg-brand/10 cursor-pointer disabled:cursor-not-allowed disabled:opacity-60"
+                    >
+                      Allow retry
+                    </button>
+                  )}
+                  <select
+                    id={`round-status-${r.round}`}
+                    value={r.status}
+                    disabled={savingRound !== null || !r.started}
+                    title={r.started ? "The candidate is emailed when you change this" : "Available once the candidate reaches this round"}
+                    onChange={(e) => onChangeRoundStatus(r.round, e.target.value as RoundOutcomeStatus)}
+                    className="rounded-lg border border-line bg-white px-2 py-1 text-[11px] font-semibold text-ink shadow-xs focus:border-brand focus:outline-none cursor-pointer disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    {ROUND_STATUS_OPTIONS.map((o) => (
+                      <option key={o} value={o}>
+                        {ROUND_STATUS_META[o].label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
               {savingRound === r.round && <p className="mt-1.5 text-[11px] text-brand">Saving and emailing the candidate…</p>}
             </div>

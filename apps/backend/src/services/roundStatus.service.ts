@@ -372,7 +372,19 @@ export async function setRoundStatus(params: {
 
   const before = await roundStatusesOf(app.id);
   const current = before.rounds[round - 1]!;
-  if (current.status === status) return { changed: false, emailed: null, rounds: before };
+  const needsRetryReset =
+    status === "PENDING" &&
+    current.started &&
+    ((def.kind === "AI_ASSESSMENT" && Boolean(current.decidedAt || current.score !== null)) ||
+      (def.kind === "AI_LIVE_TASK" &&
+        Boolean(
+          app.technicalProject &&
+            (app.technicalProject.submittedAt ||
+              app.technicalProject.status !== "INVITED" ||
+              app.technicalProject.aiReport !== null),
+        )) ||
+      (def.kind === "LIVE_INTERVIEW" && Boolean(current.decidedAt)));
+  if (current.status === status && !needsRetryReset) return { changed: false, emailed: null, rounds: before };
 
   const name = def.name;
   if (round > 1 && status !== "PENDING" && before.rounds[round - 2]!.status !== "SELECTED") {

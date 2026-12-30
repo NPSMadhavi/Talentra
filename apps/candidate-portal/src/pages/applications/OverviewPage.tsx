@@ -787,7 +787,7 @@ export function OverviewPage() {
           )}
 
           {/* Stage 3 & 4: Slot Picker / Booked Summary */}
-          {(currentIdx === 3 || currentIdx === 4) && !o.closed && !(currentIdx === 3 && (o.stage === "ROUND2_PENDING_HR_APPROVAL" || action?.type === "AWAIT_DECISION")) && (
+          {(currentIdx === 3 || currentIdx === 4) && !o.closed && !(currentIdx === 3 && (o.stage === "ROUND2_PENDING_HR_APPROVAL" || action?.type === "AWAIT_DECISION")) && !(currentIdx === 4 && !isSlotBooked && o.sections?.interviews === "done") && (
             <div>
               {isSlotBooked && bookedStartDate ? (
                 <div>
@@ -1058,7 +1058,7 @@ export function OverviewPage() {
               <div className="l" />
               <div className="r">
                 {nextHref && (() => {
-                  const joinOpensMs = bookedStartDate ? bookedStartDate.getTime() - 10 * 60_000 : null;
+                  const joinOpensMs = bookedStartDate ? bookedStartDate.getTime() - 5 * 60_000 : null;
                   const canJoinNow = currentIdx !== 4 || joinOpensMs === null || Date.now() >= joinOpensMs;
                   const joinOpensLabel = joinOpensMs
                     ? new Date(joinOpensMs).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })
@@ -1069,7 +1069,7 @@ export function OverviewPage() {
                       className="v19-btn p"
                       disabled={!canJoinNow}
                       onClick={() => canJoinNow && navigate(nextHref!)}
-                      title={canJoinNow ? undefined : `Join opens 10 minutes before the interview`}
+                      title={canJoinNow ? undefined : `Join opens 5 minutes before the interview`}
                     >
                       <Video size={16} />
                       {canJoinNow ? nextCta : `Join opens at ${joinOpensLabel}`}

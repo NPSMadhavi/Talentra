@@ -43,7 +43,7 @@ import { resolveCompanyRecord } from "../services/tenantDbManager.service.js";
 import { randomToken } from "../utils/crypto.js";
 import { logger } from "../utils/logger.js";
 import { formatInTimeZone } from "../utils/time.js";
-import { ah, conflict, notFound, parse } from "../utils/errors.js";
+import { ah, conflict, HttpError, notFound, parse } from "../utils/errors.js";
 import { detectOrchestratorProfile, generateRound2LiveQuestions, type Round2LiveQuestion } from "../services/round2Ai.service.js";
 import { getLiveTaskQuestionBank, saveLiveTaskQuestionBank } from "../services/liveTaskBank.service.js";
 import { tenantOf, userOf } from "../utils/request.js";
@@ -1289,7 +1289,16 @@ export const cancelInterview = ah(async (req, res) => {
 
 export const createStaffJoinToken = ah(async (req, res) => {
   const round = await tenantRound(req, req.params.id!);
-  if (round.status !== "SCHEDULED" || !round.scheduledEnd) throw conflict("interview_not_scheduled");
+  if (round.status !== "SCHEDULED" || !round.scheduledStart || !round.scheduledEnd) {
+    throw conflict("interview_not_scheduled");
+  }
+  const now = Date.now();
+  const opens = round.scheduledStart.getTime() - minutes(env.INTERVIEW_JOIN_EARLY_MINUTES);
+  const closes = round.scheduledEnd.getTime() + minutes(env.INTERVIEW_JOIN_LATE_MINUTES);
+  if (now < opens) {
+    throw new HttpError(425, "join_not_open_yet", `Join opens ${env.INTERVIEW_JOIN_EARLY_MINUTES} minutes before the interview starts.`);
+  }
+  if (now > closes) throw conflict("join_window_closed");
   const user = userOf(req);
   const tenant = tenantOf(req);
   const staff = await prisma.admin.findUnique({
