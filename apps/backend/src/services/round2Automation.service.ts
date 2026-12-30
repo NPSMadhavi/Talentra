@@ -11,7 +11,7 @@ import { prisma, type Prisma, type Tenant } from "@verity/db";
 import { resumeSummarySchema } from "@verity/shared";
 import { sendTrackedTemplate } from "./email.service.js";
 import { emailRecruiters, internalEvent } from "./notification.service.js";
-import { pipelineForApplication, roundAt, snapshotPipeline } from "./pipeline.service.js";
+import { isLegacyLiveTaskBooking, pipelineForApplication, roundAt, snapshotPipeline } from "./pipeline.service.js";
 import type { JobRoundDto } from "@verity/shared";
 import { detectOrchestratorProfile, generateRound2LiveQuestions, generateRound2TechnicalProject, type Round2AiReport } from "./round2Ai.service.js";
 import { pickLiveTaskQuestionsForCandidate } from "./liveTaskBank.service.js";
@@ -202,11 +202,13 @@ export async function openBookableRound(
   tenant: TenantLite,
   opts: { sequence: number; title: string; description: string; minutes: number; roomPrefix: string; panel?: { name: string; title: string }; notifyIfEmpty?: boolean },
 ) {
-  const existingRows = await prisma.interviewRound.findMany({
-    where: { applicationId, sequence: opts.sequence },
-    include: { slots: true },
-    orderBy: { createdAt: "desc" },
-  });
+  const existingRows = (
+    await prisma.interviewRound.findMany({
+      where: { applicationId, sequence: opts.sequence },
+      include: { slots: true },
+      orderBy: { createdAt: "desc" },
+    })
+  ).filter((r) => !isLegacyLiveTaskBooking(r));
   let round = existingRows.find((r) => r.status !== "CANCELLED") ?? existingRows[0] ?? null;
   const now = new Date();
   const bookByAt = new Date(now.getTime() + BOOKING_WINDOW_DAYS * 86_400_000);
@@ -235,7 +237,14 @@ export async function openBookableRound(
         scheduledEnd: null,
         attendanceJoinedAt: null,
         attendanceLeftAt: null,
+        emailSentAt: null,
+        candidateOpenedAt: null,
         hrDecision: "PENDING",
+        hrFeedback: null,
+        hrScore: null,
+        hrDecidedAt: null,
+        hrDecidedBy: null,
+        decisionEmailSentAt: null,
         bookByAt,
       },
     });

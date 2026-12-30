@@ -216,13 +216,16 @@ export const submitAttempt = ah(async (req, res) => {
     if (Array.isArray(given) && given.length === q.correct.length && given.every((g) => q.correct.includes(g))) earned += q.points;
   }
 
-  await prisma.$transaction([
-    prisma.assessmentAttempt.update({
-      where: { id: attempt.id },
+  const claimed = await prisma.$transaction(async (tx) => {
+    const upd = await tx.assessmentAttempt.updateMany({
+      where: { id: attempt.id, submittedAt: null },
       data: { submittedAt: now, autoScore: possible ? Math.round((100 * earned) / possible) : null },
-    }),
-    prisma.assessmentInvite.update({ where: { id: attempt.inviteId }, data: { status: "SUBMITTED" } }),
-  ]);
+    });
+    if (upd.count !== 1) return false;
+    await tx.assessmentInvite.update({ where: { id: attempt.inviteId }, data: { status: "SUBMITTED" } });
+    return true;
+  });
+  if (!claimed) throw conflict("attempt_submitted");
   if (late) await internalEvent(attempt.invite.applicationId, "assessment_submitted_late", { attemptId: attempt.id });
   await publishMilestone({
     applicationId: attempt.invite.applicationId,

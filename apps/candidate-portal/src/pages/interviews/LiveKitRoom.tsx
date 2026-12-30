@@ -268,8 +268,8 @@ export function LiveKitRoom({
         serverUrl={conn.url}
         token={conn.token}
         connect
-        video={choices.videoEnabled ? { deviceId: choices.videoDeviceId } : false}
-        audio={choices.audioEnabled ? { deviceId: choices.audioDeviceId } : false}
+        video={choices.videoEnabled ? (choices.videoDeviceId ? { deviceId: choices.videoDeviceId } : true) : false}
+        audio={choices.audioEnabled ? (choices.audioDeviceId ? { deviceId: choices.audioDeviceId } : true) : false}
         onDisconnected={onLeave}
         onError={onError}
         className="relative h-full"

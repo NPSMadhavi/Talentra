@@ -86,8 +86,8 @@ export function useLogout(portal?: "admin" | "candidate") {
     mutationFn: () => api<void>(`/auth/logout?portal=${resolvedPortal}`, { method: "POST", portal: resolvedPortal }),
     onSuccess: () => {
       claimBrowserStorage(resolvedPortal, null);
+      qc.clear();
       qc.setQueryData(qk.me(resolvedPortal), null);
-      void qc.invalidateQueries({ queryKey: qk.me(resolvedPortal) });
     },
   });
 }
@@ -389,8 +389,13 @@ export const sendProctoringEvents = (slug: string, attemptId: string, events: Pr
 export const uploadRecordingChunk = (slug: string, attemptId: string, kind: "camera" | "screen", seq: number, blob: Blob) =>
   api<void>(tp(slug, `/attempts/${attemptId}/recordings/${kind}/${seq}`), { method: "POST", body: blob, contentType: "video/webm" });
 
-export const useSubmitAttempt = (slug: string, attemptId: string) =>
-  useMutation({ mutationFn: () => api<{ ok: true }>(tp(slug, `/attempts/${attemptId}/submit`), { method: "POST" }) });
+export const useSubmitAttempt = (slug: string, attemptId: string) => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => api<{ ok: true }>(tp(slug, `/attempts/${attemptId}/submit`), { method: "POST" }),
+    onSuccess: () => invalidateApplication(qc, slug),
+  });
+};
 
 // ── Interviews ─────────────────────────
 
@@ -421,8 +426,13 @@ export function useBookSlot(slug: string, roundId: string, appId: string) {
   });
 }
 
-export const useRescheduleRequest = (slug: string, roundId: string) =>
-  useMutation({ mutationFn: (message: string) => api<{ ok: true }>(tp(slug, `/interviews/${roundId}/reschedule-request`), { json: { message } }) });
+export const useRescheduleRequest = (slug: string, roundId: string) => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (message: string) => api<{ ok: true }>(tp(slug, `/interviews/${roundId}/reschedule-request`), { json: { message } }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: qk.interview(slug, roundId) }),
+  });
+};
 
 export const fetchJoinToken = (slug: string, roundId: string) =>
   api<JoinTokenDto>(tp(slug, `/interviews/${roundId}/join-token`), { method: "POST" });

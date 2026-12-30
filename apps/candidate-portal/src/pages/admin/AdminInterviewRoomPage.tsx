@@ -533,7 +533,10 @@ export function AdminInterviewRoomPage() {
     setCompleting(true);
     try {
       if (interviewId && !interviewId.startsWith("int-")) {
-        await api(tp(tenantSlug, `/admin/interviews/${encodeURIComponent(interviewId)}/complete?notify=false`), { method: "POST" });
+        await api(tp(tenantSlug, `/admin/interviews/${encodeURIComponent(interviewId)}/complete?notify=false`), {
+          method: "POST",
+          json: notes.trim() ? { notes: notes.trim() } : {},
+        });
       } else if (interviewId.startsWith("int-")) {
         const stored = JSON.parse(localStorage.getItem("bh_admin_interviews") || "[]") as Array<Record<string, unknown>>;
         if (!Array.isArray(stored) || !stored.some((item) => item.id === interviewId)) throw new Error("Interview not found in local storage.");

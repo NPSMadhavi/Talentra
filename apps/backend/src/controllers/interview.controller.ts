@@ -218,6 +218,9 @@ export const downloadCalendar = ah(async (req, res) => {
 export const createJoinToken = ah(async (req, res) => {
   const round = await ownedRound(req, req.params.id!);
   if (round.status !== "SCHEDULED" || !round.scheduledStart || !round.scheduledEnd) throw conflict("interview_not_scheduled");
+  if (["ON_HOLD", "REJECTED", "NOT_SELECTED", "WITHDRAWN"].includes(round.application.stage)) {
+    throw new HttpError(403, "application_not_active", "This application is currently closed or on hold.");
+  }
   const now = Date.now();
   const opens = round.scheduledStart.getTime() - minutes(env.INTERVIEW_JOIN_EARLY_MINUTES);
   const closes = round.scheduledEnd.getTime() + minutes(env.INTERVIEW_JOIN_LATE_MINUTES);

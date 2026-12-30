@@ -196,6 +196,7 @@ export async function autoPopulateEmployeePayroll(
 
   const joiningDate =
     opts.joiningDate ||
+    app.joiningDetails?.confirmedDate ||
     app.joiningDetails?.proposedDate ||
     app.joiningDetails?.startDate ||
     new Date(Date.now() + 14 * 24 * 60 * 60 * 1000);

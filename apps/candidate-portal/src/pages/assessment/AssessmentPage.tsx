@@ -482,7 +482,8 @@ export function AssessmentPage() {
 
   const supported = proctoringSupported();
   const cameraStable = proctor.checks.camera === "ok" && Boolean(proctor.camera);
-  const faceAndGazeReady = precheckLab.baselineOk && precheckLab.calibrated;
+  // Gaze calibration already confirms face detection; don't deadlock on a silent baseline timeout.
+  const faceAndGazeReady = precheckLab.calibrated;
   const ready = !inv.proctored || (cameraStable && proctor.checks.screen === "ok" && faceAndGazeReady);
   const open = inv.status === "INVITED" || inv.status === "IN_PROGRESS";
 

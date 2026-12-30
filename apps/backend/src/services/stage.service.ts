@@ -26,9 +26,14 @@ export async function changeStage(applicationId: string, to: ApplicationStage, a
   return updated;
 }
 
-/** Advance only if the application is behind `to` (creating an invite shouldn't move it backwards). */
+const CLOSED_OR_HELD = new Set<ApplicationStage>(["ON_HOLD", "NOT_SELECTED", "REJECTED", "WITHDRAWN"]);
+
+/** Advance only if the application is active and behind `to` (never reopens closed/held apps or moves backwards). */
 export async function advanceTo(applicationId: string, to: ApplicationStage, actorUserId: string | null) {
   const app = await prisma.application.findUniqueOrThrow({ where: { id: applicationId } });
-  if (ORDER.indexOf(app.stage) < ORDER.indexOf(to)) return changeStage(applicationId, to, actorUserId);
+  if (CLOSED_OR_HELD.has(app.stage)) return app;
+  const curIdx = ORDER.indexOf(app.stage);
+  const targetIdx = ORDER.indexOf(to);
+  if (curIdx >= 0 && targetIdx >= 0 && curIdx < targetIdx) return changeStage(applicationId, to, actorUserId);
   return app;
 }

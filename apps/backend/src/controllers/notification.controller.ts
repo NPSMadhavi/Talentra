@@ -42,7 +42,7 @@ export const markAllRead = ah(async (req, res) => {
 
 export const markRead = ah(async (req, res) => {
   await prisma.notification.updateMany({
-    where: { id: req.params.id, userId: userOf(req).id, readAt: null },
+    where: { id: req.params.id, userId: userOf(req).id, tenantId: tenantOf(req).id, readAt: null },
     data: { readAt: new Date() },
   });
   res.status(204).end();

@@ -25,8 +25,9 @@ export const loadSession: RequestHandler = async (req, res, next) => {
     let token = req.cookies?.[primaryCookie] as string | undefined;
     let activeCookieName = primaryCookie;
 
-    // File downloads/previews in <img> or <a> may not carry x-talentra-portal; allow either portal cookie.
-    if (!token && req.path.startsWith("/files/")) {
+    // File downloads/previews and Offer PDFs in <img>, <iframe>, or <a> may not carry x-talentra-portal; allow either portal cookie.
+    const isMediaOrPdf = req.path.startsWith("/files/") || /\/lifecycle\/offers\/[^/]+\/pdf$/i.test(req.path);
+    if (!token && isMediaOrPdf) {
       const altCookie = portal === "admin" ? CANDIDATE_SESSION_COOKIE : ADMIN_SESSION_COOKIE;
       if (req.cookies?.[altCookie]) {
         token = req.cookies[altCookie];
@@ -34,8 +35,8 @@ export const loadSession: RequestHandler = async (req, res, next) => {
       }
     }
 
-    // A browser can be signed in to both portals; file access is checked against both accounts.
-    if (req.path.startsWith("/files/") && activeCookieName === primaryCookie) {
+    // A browser can be signed in to both portals; file/PDF access is checked against both accounts.
+    if (isMediaOrPdf && activeCookieName === primaryCookie) {
       const altCookie = portal === "admin" ? CANDIDATE_SESSION_COOKIE : ADMIN_SESSION_COOKIE;
       const altToken = req.cookies?.[altCookie] as string | undefined;
       if (altToken) {
@@ -71,7 +72,7 @@ export function requireUser(req: Request, _res: Response, next: NextFunction) {
   next();
 }
 
-const DIRECT_NAV_ALLOW_RE = /^\/(?:health$|auth\/oidc\/|files\/|t\/[^/]+\/(?:interviews\/[^/]+\/calendar|.*\/download|.*\/letter|.*\/ics))/i;
+const DIRECT_NAV_ALLOW_RE = /^\/(?:health$|auth\/oidc\/|files\/|t\/[^/]+\/(?:interviews\/[^/]+\/calendar|lifecycle\/offers\/[^/]+\/pdf|.*\/download|.*\/letter|.*\/ics))/i;
 
 /** Reject direct browser address-bar navigation to JSON API endpoints so raw data is never dumped in a tab. */
 export function blockDirectApiNavigation(req: Request, _res: Response, next: NextFunction) {

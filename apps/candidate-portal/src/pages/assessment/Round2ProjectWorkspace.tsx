@@ -469,8 +469,8 @@ export function Round2ProjectWorkspace({
     return () => document.body.classList.remove("exam-mode");
   }, []);
 
-  const handleSubmitProject = async () => {
-    if (finishedRef.current) return;
+  const handleSubmitProject = async (force = false) => {
+    if (!force && finishedRef.current) return;
     finishedRef.current = true;
     setSubmitting(true);
     setSubmitError(null);
@@ -563,7 +563,7 @@ export function Round2ProjectWorkspace({
           <div className="flex flex-wrap items-center justify-center gap-3">
             <Button
               loading={submitting}
-              onClick={() => void handleSubmitProject()}
+              onClick={() => void handleSubmitProject(true)}
               className="rounded-full bg-[#0d2366] hover:bg-[#091a4d] text-white font-semibold px-7 py-3 text-sm shadow-sm"
             >
               Record &amp; Exit Session

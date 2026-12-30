@@ -90,6 +90,7 @@ const router = createBrowserRouter([
           { path: "/applications/:appId/assessment/:inviteId", element: <AssessmentPage /> },
           { path: "/applications/:appId/interviews", element: <InterviewsPage /> },
           { path: "/applications/:appId/interviews/:roundId", element: <InterviewPage /> },
+          { path: "/applications/:appId/interviews/:roundId/join", element: <JoinPage /> },
           { path: "/applications/:appId/offer", element: <OfferPage /> },
           { path: "/applications/:appId/onboarding", element: <OnboardingPage /> },
           { path: "/notifications", element: <NotificationsPage /> },

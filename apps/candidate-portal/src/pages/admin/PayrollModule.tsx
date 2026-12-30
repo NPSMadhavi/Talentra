@@ -167,7 +167,12 @@ export function PayrollModule({ tenant }: { tenant: { slug: string; name: string
         setNotice(`Employee profile (${d.employeeId.trim()}) saved for ${d.fullName}.`);
         window.setTimeout(() => setNotice(null), 3500);
         void loadPayroll();
+      } else {
+        const errData = await res.json().catch(() => null);
+        setNotice(`Could not save employee: ${errData?.error?.message || `HTTP ${res.status}`}`);
       }
+    } catch (err) {
+      setNotice(`Could not save employee: ${err instanceof Error ? err.message : "Network error"}`);
     } finally {
       setSavingId(null);
     }
@@ -186,7 +191,12 @@ export function PayrollModule({ tenant }: { tenant: { slug: string; name: string
         setNotice(`AI refreshed employee & salary fields (up through Annual Salary) for ${emp.fullName}.`);
         window.setTimeout(() => setNotice(null), 3500);
         await loadPayroll();
+      } else {
+        const errData = await res.json().catch(() => null);
+        setNotice(`AI refresh failed: ${errData?.error?.message || `HTTP ${res.status}`}`);
       }
+    } catch (err) {
+      setNotice(`AI refresh failed: ${err instanceof Error ? err.message : "Network error"}`);
     } finally {
       setRefreshingId(null);
     }

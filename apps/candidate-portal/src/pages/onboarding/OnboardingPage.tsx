@@ -3,7 +3,8 @@ import { clsx } from "clsx";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useParams } from "react-router-dom";
-import { useOnboarding, useUploadOnboardingFile } from "@/api/hooks";
+import { useQueryClient } from "@tanstack/react-query";
+import { invalidateApplication, useOnboarding, useUploadOnboardingFile } from "@/api/hooks";
 import { useTenantCtx } from "@/components/layout/TenantContext";
 import { Button } from "@/components/ui/Button";
 import { Pill, type Tone } from "@/components/ui/Card";
@@ -87,6 +88,7 @@ const NEGOTIATION_LABEL: Record<NonNullable<OnboardingDto["negotiation"]>["statu
 
 function JoiningDateCard({ appId, data, onChanged }: { appId: string; data: OnboardingDto; onChanged: () => void }) {
   const tenant = useTenantCtx();
+  const qc = useQueryClient();
   const n = data.negotiation;
   const [mode, setMode] = useState<"idle" | "change">("idle");
   const [requestedDate, setRequestedDate] = useState("");
@@ -111,6 +113,7 @@ function JoiningDateCard({ appId, data, onChanged }: { appId: string; data: Onbo
       setMode("idle");
       setRequestedDate("");
       setReason("");
+      invalidateApplication(qc, tenant.slug, appId);
       onChanged();
     } catch (e) {
       setError(e);
@@ -160,8 +163,8 @@ function JoiningDateCard({ appId, data, onChanged }: { appId: string; data: Onbo
       {n.history.length > 0 && (
         <div className="flex flex-col gap-1 border-t border-line-soft pt-2">
           <span className="text-[10px] font-bold uppercase text-ink-muted">History</span>
-          {n.history.map((h) => (
-            <div key={h.at} className="text-[12px] text-ink-2">
+          {n.history.map((h, idx) => (
+            <div key={`${h.at}-${idx}`} className="text-[12px] text-ink-2">
               <strong>{h.actor === "HR" ? "HR" : "You"}</strong>{" "}
               {h.action === "PROPOSE" ? "proposed" : h.action === "COUNTER" ? (h.actor === "HR" ? "proposed instead" : "asked for") : h.action === "ACCEPT" ? "accepted" : h.action === "JOINED" ? "confirmed joining on" : h.action.toLowerCase()}{" "}
               {calendarDate(h.date)}

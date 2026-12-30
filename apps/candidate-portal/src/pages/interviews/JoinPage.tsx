@@ -256,27 +256,36 @@ export function JoinPage() {
     "// Interactive Live Technical Whiteboard\n// Candidate and Panel can collaborate live here:\n\nfunction calculateIdempotencyKey(payload: any): string {\n  return crypto.createHash('sha256').update(JSON.stringify(payload)).digest('hex');\n}"
   );
 
-  // Round 1 & Round 2 use the Technical Assessment page (Image 2).
-  // If candidate navigates to join video room for round 1 or 2, redirect them to the assessment URL.
+  // Round 1 & Round 2 use the Technical Assessment page.
   useEffect(() => {
     if (isRound1 || isRound2) {
-      const suffix = isRound2 ? "-round-2" : "";
-      let assessmentUrl = `/${tenant.slug}/applications/${appId}/assessments/invite-${appId}${suffix}`;
-
-      if (assessmentUrl.startsWith("http")) {
-        try {
-          const u = new URL(assessmentUrl);
-          if (typeof window !== "undefined" && u.origin === window.location.origin) {
-            navigate(u.pathname + u.search + u.hash, { replace: true });
-            return;
-          }
-        } catch { }
-        window.location.href = assessmentUrl;
-      } else {
-        navigate(assessmentUrl, { replace: true });
-      }
+      const target = isRound2
+        ? `/${tenant.slug}/applications/${appId}/assessments/round-2?round=2`
+        : `/${tenant.slug}/applications/${appId}/assessments/invite-${appId}`;
+      navigate(target, { replace: true });
     }
   }, [isRound1, isRound2, tenant.slug, appId, navigate]);
+
+  useEffect(() => {
+    if (isRound1 || isRound2 || !choices || conn || left) return;
+    let active = true;
+    let stream: MediaStream | null = null;
+    navigator.mediaDevices
+      ?.getUserMedia({ video: true, audio: true })
+      .then((s) => {
+        if (!active) {
+          s.getTracks().forEach((tr) => tr.stop());
+          return;
+        }
+        stream = s;
+        if (localVideoRef.current) localVideoRef.current.srcObject = s;
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+      stream?.getTracks().forEach((tr) => tr.stop());
+    };
+  }, [isRound1, isRound2, choices, conn, left]);
 
   if (isRound1 || isRound2) {
     return (
@@ -301,22 +310,9 @@ export function JoinPage() {
     scheduledStart: new Date().toISOString(),
     scheduledEnd: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
     panelists: [{ name: panelName }],
-    joinEarlyMinutes: 15,
+    joinEarlyMinutes: 5,
     joinLateMinutes: 30,
   };
-
-  useEffect(() => {
-    if (choices && !conn && !left) {
-      navigator.mediaDevices
-        ?.getUserMedia({ video: true, audio: true })
-        .then((stream) => {
-          if (localVideoRef.current) {
-            localVideoRef.current.srcObject = stream;
-          }
-        })
-        .catch(() => undefined);
-    }
-  }, [choices, conn, left]);
 
   if (round.isPending && !round.data) return <PageLoader />;
 
@@ -431,7 +427,7 @@ export function JoinPage() {
               </Button>
             </div>
           </div>
-          <LiveKitRoom conn={conn} choices={choices} onLeave={() => setLeft(true)} onError={setError} />
+          <LiveKitRoom conn={conn} choices={choices} onLeave={() => void handleConcludeCall()} onError={setError} />
         </div>
       ) : choices && !left ? (
         /* Interactive In-App WebRTC Video Conference Room */

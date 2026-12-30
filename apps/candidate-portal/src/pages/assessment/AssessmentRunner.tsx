@@ -110,11 +110,11 @@ export function AssessmentRunner({
     try {
       const now = Date.now();
       const dl = attempt.deadlineAt ? new Date(attempt.deadlineAt).getTime() : NaN;
-      if (!isNaN(dl) && dl > now) {
+      if (!isNaN(dl)) {
         return Math.max(0, Math.floor((dl - now) / 1000));
       }
     } catch { }
-    return 45 * 60; // 45 minutes default in seconds
+    return 45 * 60;
   });
   const pending = useRef<Record<string, number[] | string>>({});
   const saveTimer = useRef<number>();

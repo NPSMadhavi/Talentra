@@ -4479,7 +4479,10 @@ export function AdminDashboard() {
                                           await api(tp(tenantSlug, `/workflow/applications/${activeReviewApp.id}/round1/resume`), {
                                             method: "POST",
                                           });
-                                        } catch { }
+                                        } catch (err) {
+                                          showFeedback(adminErrorMessage(err, "Could not resume assessment. Please retry."), "error");
+                                          return;
+                                        }
                                         try {
                                           localStorage.removeItem(`bh_assessment_entered_${activeReviewApp.id}`);
                                           localStorage.removeItem(`bh_assessment_disqualified_${activeReviewApp.id}`);
@@ -4512,9 +4515,12 @@ export function AdminDashboard() {
                                         try {
                                           await api(tp(tenantSlug, `/workflow/applications/${activeReviewApp.id}/round1/terminate`), {
                                             method: "POST",
-                                            body: JSON.stringify({ reason }),
+                                            json: { reason },
                                           });
-                                        } catch { }
+                                        } catch (err) {
+                                          showFeedback(adminErrorMessage(err, "Could not terminate application. Please retry."), "error");
+                                          return;
+                                        }
                                         const updated = applications.map((a) =>
                                           a.id === activeReviewApp.id
                                             ? { ...a, stage: "REJECTED", assessmentTerminated: true, holdReason: reason }
@@ -4740,7 +4746,7 @@ export function AdminDashboard() {
                             if (!showR2) return null;
                             const r2Passed = r2HrRaw === "APPROVED" || r2StatusRaw === "PASSED";
                             const r2Rejected = r2HrRaw === "REJECTED" || r2StatusRaw === "REJECTED";
-                            const r2OnHold = r2HrRaw === "ON_HOLD" || r2Alerts.length >= 5;
+                            const r2OnHold = r2HrRaw === "ON_HOLD" || (r2HrRaw === "PENDING" && activeReviewApp.stage === "ON_HOLD" && r2Alerts.length >= 5);
                             return (
                               <div className="rounded-xl border border-line bg-white">
                                 <button

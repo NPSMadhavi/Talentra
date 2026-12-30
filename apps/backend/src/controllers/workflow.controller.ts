@@ -471,8 +471,8 @@ export const submitRound1 = ah(async (req, res) => {
 
   const now = new Date();
   const attemptId = invite.attempt.id;
-  await prisma.assessmentAttempt.update({
-    where: { id: attemptId },
+  const claimed = await prisma.assessmentAttempt.updateMany({
+    where: { id: attemptId, submittedAt: null },
     data: {
       answers: answers as Prisma.InputJsonValue,
       autoScore,
@@ -480,10 +480,11 @@ export const submitRound1 = ah(async (req, res) => {
       submittedAt: now,
     },
   });
+  if (claimed.count !== 1) throw new HttpError(409, "already_submitted");
 
   const requiredScore = tenant.eligibilityThreshold ?? 70;
   const passedRound1 = !disqualified && autoScore >= requiredScore;
-  const nextStage = passedRound1 ? "ASSESSMENT" : "IN_REVIEW";
+  const nextStage = passedRound1 ? "ASSESSMENT" : disqualified ? "ON_HOLD" : "IN_REVIEW";
   const holdReason = passedRound1
     ? null
     : disqualified
@@ -494,7 +495,11 @@ export const submitRound1 = ah(async (req, res) => {
     where: { id: invite.id },
     data: {
       status: "SUBMITTED",
-      ...(passedRound1 ? { hrReviewStatus: "APPROVED", hrReviewedAt: now } : { hrReviewStatus: "PENDING" }),
+      ...(passedRound1
+        ? { hrReviewStatus: "APPROVED", hrReviewedAt: now }
+        : disqualified
+          ? { hrReviewStatus: "ON_HOLD", hrReviewedAt: now }
+          : { hrReviewStatus: "PENDING" }),
     },
   });
 
@@ -1468,8 +1473,11 @@ export const submitScreeningAuto = ah(async (req, res) => {
     where: { id: appId, tenantId: tenant.id },
   });
   if (!app) throw notFound("application");
+  if (!req.staff && !["SUBMITTED", "IN_REVIEW"].includes(app.stage)) {
+    throw new HttpError(409, "screening_closed", "Screening is no longer open for this application.");
+  }
 
-  const threshold = typeof screeningThreshold === "number" && screeningThreshold > 0 ? screeningThreshold : 70;
+  const threshold = req.staff && typeof screeningThreshold === "number" && screeningThreshold > 0 ? screeningThreshold : undefined;
   const result = await evaluateScreeningAndAutomate(app.id, Array.isArray(answers) ? answers : [], threshold);
   res.json({ ok: true, ...result });
 });
@@ -1552,9 +1560,18 @@ export const resumeRound1Assessment = ah(async (req, res) => {
     },
   });
 
+  // Clear server-recorded proctoring alerts for Round 1 so the resumed candidate isn't instantly re-held.
+  await prisma.proctoringEvent.deleteMany({
+    where: {
+      attempt: { invite: { applicationId: app.id, roundNumber: 1 } },
+      type: { startsWith: "alert:" },
+    },
+  });
+
+  const retryDueAt = new Date(Date.now() + 7 * 86_400_000);
   await prisma.assessmentInvite.updateMany({
     where: { applicationId: app.id, roundNumber: 1, hrReviewStatus: "ON_HOLD" },
-    data: { hrReviewStatus: "PENDING" },
+    data: { hrReviewStatus: "PENDING", dueAt: retryDueAt },
   });
 
   await internalEvent(app.id, "assessment_resumed", { resumedBy: req.user?.email || "Admin" }, app.userId);

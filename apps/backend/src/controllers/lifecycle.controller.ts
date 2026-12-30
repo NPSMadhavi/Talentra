@@ -200,7 +200,8 @@ export const getCandidateOnboardingState = ah(async (req, res) => {
     },
   });
   if (!app) throw notFound("application");
-  res.json({ ok: true, joiningDetails: app.joiningDetails, negotiations: app.negotiations, payroll: app.payroll });
+  // Internal payroll records are staff-only; never expose salary/employee metadata to candidates.
+  res.json({ ok: true, joiningDetails: app.joiningDetails, negotiations: app.negotiations, payroll: req.staff ? app.payroll : null });
 });
 
 /**
@@ -483,9 +484,13 @@ export const uploadCandidateDocument = ah(async (req, res) => {
 
   const task = await prisma.onboardingTask.findFirst({
     where: { id: String(taskId), application: { tenantId: tenant.id } },
-    include: { application: { select: { userId: true } } },
+    include: { application: { select: { userId: true, stage: true, offer: { select: { status: true } } } } },
   });
   if (!task || !(await canAccessApplication(req, task.application.userId))) throw notFound("onboarding task");
+  if (!["OFFER", "ONBOARDING"].includes(task.application.stage)) throw conflict("documents_locked");
+  if (task.application.offer && ["DECLINED", "EXPIRED"].includes(task.application.offer.status)) {
+    throw conflict("offer_closed");
+  }
   if (task.status === "VERIFIED") throw conflict("task_already_verified");
 
   const stored = await storeUpload({
@@ -745,7 +750,7 @@ export const confirmJoined = ah(async (req, res) => {
   if (claimed.count === 0) throw conflict("already_joined");
   await recordNegotiation(app.id, "HR", "JOINED", ymd, `Accepted as employee by ${userOf(req).email}`);
 
-  const employee = await autoPopulateEmployeePayroll(app.id, { joiningDate: ymdToDate(ymd), trigger: "joined", overwriteExisting: true });
+  const employee = await autoPopulateEmployeePayroll(app.id, { joiningDate: ymdToDate(ymd), trigger: "joined", overwriteExisting: false });
   if (employee) {
     await prisma.employeePayroll.update({ where: { id: employee.id }, data: { status: "ACTIVE_EMPLOYEE", joiningDate: ymdToDate(ymd) } });
   }
@@ -808,8 +813,8 @@ export const getOfferPipeline = ah(async (req, res) => {
     const offer = app.offer;
     const attended = Boolean(round.attendanceJoinedAt);
     const hasDecisionOrOffer = Boolean(offer || round.hrDecision === FINAL_ROUND_SELECTED || round.hrDecision === "REJECTED" || app.stage === "HIRED");
-    // Only completed final interviews that the candidate attended appear in Offers & Onboarding.
-    if (!hasDecisionOrOffer && !(round.status === "COMPLETED" && attended)) {
+    // Show completed final interviews even if attendance telemetry was missed or manually completed by HR.
+    if (!hasDecisionOrOffer && round.status !== "COMPLETED") {
       return [];
     }
     const offerStatus = offer?.status === "SENT" && offer.respondBy < now ? "EXPIRED" : offer?.status;

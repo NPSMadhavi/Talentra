@@ -165,6 +165,8 @@ export function OfferPage() {
     try {
       await upload.mutateAsync({ taskId: doc.id, file });
       await offer.refetch();
+    } catch {
+      // InlineError renders the upload error; prevent unhandled rejection.
     } finally {
       setUploadingId(null);
     }

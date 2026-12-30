@@ -13,6 +13,7 @@ import { internalEvent, publishMilestone } from "./notification.service.js";
 import { evaluateScreeningAnswersWithAi, readJobScreeningPolicy, screeningAnswerType, type PerQuestionEvaluation } from "./screeningAi.service.js";
 import { scoreApplication } from "./scoring.service.js";
 import { curateJobMcqBank, drawRandomizedCandidateMcqs, generateMcqBank100, getJobMcqBank } from "./mcqBank.service.js";
+import { listAttemptAlerts, MAX_PROCTORING_ALERTS } from "./proctoringAlerts.service.js";
 
 function getTenantSlotsFilePath(tenantSlug: string) {
   const safe = tenantSlug.replace(/[^a-zA-Z0-9_-]/g, "_");
@@ -715,6 +716,24 @@ export async function onRound1SubmittedAuto(attemptId: string) {
   if (!attempt || attempt.invite.roundNumber !== 1) return;
 
   const app = attempt.invite.application;
+  // Never auto-advance if proctoring placed this attempt/application on hold or disqualified it.
+  if (
+    attempt.invite.hrReviewStatus === "ON_HOLD" ||
+    attempt.invite.hrReviewStatus === "REJECTED" ||
+    ["ON_HOLD", "REJECTED", "NOT_SELECTED", "WITHDRAWN"].includes(app.stage)
+  ) {
+    return;
+  }
+  const alerts = await listAttemptAlerts(attempt.id).catch(() => []);
+  if (alerts.length >= MAX_PROCTORING_ALERTS) {
+    const holdReason = `Round 1 assessment placed on hold after ${alerts.length} proctoring alerts — pending HR review.`;
+    await prisma.application.update({ where: { id: app.id }, data: { stage: "ON_HOLD", holdReason } });
+    await prisma.assessmentInvite.update({
+      where: { id: attempt.invite.id },
+      data: { hrReviewStatus: "ON_HOLD", hrReviewedBy: "automation", hrReviewedAt: new Date() },
+    });
+    return;
+  }
   const threshold = app.tenant.eligibilityThreshold ?? 60;
   const passed = attempt.autoScore !== null && attempt.autoScore >= threshold;
 
