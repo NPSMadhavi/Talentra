@@ -673,6 +673,18 @@ export const candidateJoiningDateAction = ah(async (req, res) => {
   return res.json({ ok: true, joining: updated });
 });
 
+function formatArrivalTime(raw: string | null | undefined): string {
+  const s = String(raw || "").trim();
+  const m = /^(\d{1,2}):(\d{2})$/.exec(s);
+  if (!m) return s;
+  const h24 = Number(m[1]);
+  const min = m[2];
+  if (h24 < 0 || h24 > 23) return s;
+  const suffix = h24 >= 12 ? "PM" : "AM";
+  const h12 = h24 % 12 || 12;
+  return `${h12}:${min} ${suffix}`;
+}
+
 /** POST /api/t/:slug/lifecycle/onboarding/:appId/hr-date-decision (staff) */
 export const hrJoiningDateDecision = ah(async (req, res) => {
   const { tenant, app } = await joiningContext(req);
@@ -680,14 +692,21 @@ export const hrJoiningDateDecision = ah(async (req, res) => {
   if (!joining || joining.negotiationStatus !== "CANDIDATE_REQUESTED" || !joining.candidateRequestedDate) {
     throw conflict("no_candidate_request");
   }
-  const { action, counterDate, reason } = req.body || {};
+  const { action, counterDate, arrivalTime, reason } = req.body || {};
+  const nextArrivalTime = arrivalTime ? String(arrivalTime).slice(0, 40) : joining.arrivalTime ?? "09:30";
 
   if (action === "ACCEPT") {
     const ymd = dateToYmd(joining.candidateRequestedDate);
     if (ymd < todayIn(tenant.timezone)) throw new HttpError(400, "date_in_past", "The requested date has passed; propose a new date instead");
     const updated = await prisma.joiningDetails.update({
       where: { applicationId: app.id },
-      data: { startDate: ymdToDate(ymd), proposedDate: ymdToDate(ymd), confirmedDate: ymdToDate(ymd), negotiationStatus: "CONFIRMED" },
+      data: {
+        startDate: ymdToDate(ymd),
+        proposedDate: ymdToDate(ymd),
+        confirmedDate: ymdToDate(ymd),
+        arrivalTime: nextArrivalTime,
+        negotiationStatus: "CONFIRMED",
+      },
     });
     await recordNegotiation(app.id, "HR", "ACCEPT", ymd, reason || "HR approved the requested joining date");
     const employee = await autoPopulateEmployeePayroll(app.id, {
@@ -701,7 +720,7 @@ export const hrJoiningDateDecision = ah(async (req, res) => {
       actorUserId: userOf(req).id,
       data: { startDate: updated.startDate.toISOString() },
       path: portalPath(tenant.slug, app.id),
-      email: { vars: { startDate: formatYmd(ymd), location: updated.location, arrivalTime: updated.arrivalTime ?? "" } },
+      email: { vars: { startDate: formatYmd(ymd), location: updated.location, arrivalTime: formatArrivalTime(updated.arrivalTime) } },
     });
     return res.json({ ok: true, joining: updated, employee });
   }
@@ -710,7 +729,7 @@ export const hrJoiningDateDecision = ah(async (req, res) => {
   const ymd = requireFutureYmd(counterDate, tenant, "Counter date");
   const updated = await prisma.joiningDetails.update({
     where: { applicationId: app.id },
-    data: { startDate: ymdToDate(ymd), proposedDate: ymdToDate(ymd), negotiationStatus: "HR_COUNTERED" },
+    data: { startDate: ymdToDate(ymd), proposedDate: ymdToDate(ymd), arrivalTime: nextArrivalTime, negotiationStatus: "HR_COUNTERED" },
   });
   await recordNegotiation(app.id, "HR", "COUNTER", ymd, reason);
   await publishMilestone({
@@ -821,7 +840,7 @@ export const getOfferPipeline = ah(async (req, res) => {
     const held = round.status === "COMPLETED" || Boolean(round.scheduledStart && round.scheduledStart <= now);
     const joining = app.joiningDetails;
     let phase: PipelinePhase;
-    if (app.stage === "HIRED" || joining?.negotiationStatus === "ONBOARDED") phase = "EMPLOYEE";
+    if (app.stage === "HIRED" || joining?.negotiationStatus === "ONBOARDED" || joining?.negotiationStatus === "CONFIRMED" || Boolean(app.payroll)) phase = "EMPLOYEE";
     else if (round.hrDecision === "REJECTED") phase = "NOT_SELECTED";
     else if (round.hrDecision === FINAL_ROUND_SELECTED) {
       if (!offer) phase = "NEEDS_OFFER";

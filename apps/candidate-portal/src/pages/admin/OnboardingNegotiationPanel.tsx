@@ -22,6 +22,7 @@ interface OnboardingAppDto {
   onboardingTasks: Array<{ id: string; required: boolean; status: string }>;
   joiningDetails?: {
     startDate: string;
+    arrivalTime?: string | null;
     location: string;
     negotiationStatus: string;
     proposedDate?: string | null;
@@ -42,6 +43,7 @@ export function OnboardingNegotiationPanel({
 }) {
   const [apps, setApps] = useState<OnboardingAppDto[]>([]);
   const [dateInputs, setDateInputs] = useState<Record<string, string>>({});
+  const [timeInputs, setTimeInputs] = useState<Record<string, string>>({});
   const [reasonInputs, setReasonInputs] = useState<Record<string, string>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -61,11 +63,14 @@ export function OnboardingNegotiationPanel({
       );
       setApps(list);
       const initialDates: Record<string, string> = {};
+      const initialTimes: Record<string, string> = {};
       list.forEach((a) => {
         const base = a.joiningDetails?.proposedDate || a.joiningDetails?.startDate || new Date(Date.now() + 14 * 86400_000).toISOString();
         initialDates[a.id] = base.slice(0, 10);
+        initialTimes[a.id] = a.joiningDetails?.arrivalTime || "09:30";
       });
       setDateInputs((prev) => ({ ...initialDates, ...prev }));
+      setTimeInputs((prev) => ({ ...initialTimes, ...prev }));
     } catch {
       // ignore transient error
     }
@@ -84,6 +89,7 @@ export function OnboardingNegotiationPanel({
         method: "POST",
         json: {
           joiningDate,
+          arrivalTime: timeInputs[app.id] || "09:30",
           location: app.job.location,
           notes: reasonInputs[app.id] || undefined,
         },
@@ -108,6 +114,7 @@ export function OnboardingNegotiationPanel({
         json: {
           action,
           counterDate: action === "COUNTER" ? dateInputs[app.id] : undefined,
+          arrivalTime: timeInputs[app.id] || "09:30",
           reason: reasonInputs[app.id] || undefined,
         },
         portal: "admin",
@@ -205,6 +212,17 @@ export function OnboardingNegotiationPanel({
                         type="date"
                         value={dateInputs[app.id] || ""}
                         onChange={(e) => setDateInputs((p) => ({ ...p, [app.id]: e.target.value }))}
+                        className="rounded-lg border border-line px-3 py-1.5 text-xs font-semibold text-ink"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold uppercase text-ink-muted mb-1">
+                        Joining Time
+                      </label>
+                      <input
+                        type="time"
+                        value={timeInputs[app.id] || "09:30"}
+                        onChange={(e) => setTimeInputs((p) => ({ ...p, [app.id]: e.target.value }))}
                         className="rounded-lg border border-line px-3 py-1.5 text-xs font-semibold text-ink"
                       />
                     </div>

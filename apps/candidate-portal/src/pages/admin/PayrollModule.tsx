@@ -103,7 +103,10 @@ export function PayrollModule({ tenant }: { tenant: { slug: string; name: string
 
   const loadPayroll = async () => {
     try {
-      const res = await fetch(`/api/t/${tenant.slug}/lifecycle/state`, { credentials: "include" });
+      const res = await fetch(`/api/t/${tenant.slug}/lifecycle/state`, {
+        credentials: "include",
+        headers: { "x-talentra-portal": "admin" },
+      });
       if (res.ok) {
         const data = await res.json();
         const list: PayrollEmployee[] = Array.isArray(data.payrollEmployees) ? data.payrollEmployees : [];
@@ -113,7 +116,11 @@ export function PayrollModule({ tenant }: { tenant: { slug: string; name: string
           nextDrafts[e.id] = toDraft(e);
         });
         setDrafts(nextDrafts);
+      } else {
+        setNotice(`Could not load HR Payroll (HTTP ${res.status}).`);
       }
+    } catch {
+      setNotice("Could not load HR Payroll. Check your connection.");
     } finally {
       setLoading(false);
     }
@@ -155,7 +162,7 @@ export function PayrollModule({ tenant }: { tenant: { slug: string; name: string
     try {
       const res = await fetch(`/api/t/${tenant.slug}/lifecycle/payroll/${emp.id}/employee`, {
         method: "PUT",
-        headers: { "Content-Type": "application/json", "x-verity-csrf": "1" },
+        headers: { "Content-Type": "application/json", "x-verity-csrf": "1", "x-talentra-portal": "admin" },
         credentials: "include",
         body: JSON.stringify({
           ...d,
@@ -183,7 +190,7 @@ export function PayrollModule({ tenant }: { tenant: { slug: string; name: string
     try {
       const res = await fetch(`/api/t/${tenant.slug}/lifecycle/payroll/${emp.applicationId}/ai-autofill`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", "x-verity-csrf": "1" },
+        headers: { "Content-Type": "application/json", "x-verity-csrf": "1", "x-talentra-portal": "admin" },
         credentials: "include",
         body: JSON.stringify({ overwriteExisting: true }),
       });

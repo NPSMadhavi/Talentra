@@ -236,7 +236,18 @@ export function OnboardingPage() {
           <JoiningDateCard appId={appId} data={data} onChanged={() => void q.refetch()} />
           {joining && (
             <div className="flex flex-col gap-3 border-t border-line-soft pt-4">
-              {kv(<Clock size={20} />, t("onboarding.arrive"), joining.arrivalTime)}
+              {kv(
+                <Clock size={20} />,
+                t("onboarding.arrive"),
+                (() => {
+                  const raw = String(joining.arrivalTime || "").trim();
+                  const m = /^(\d{1,2}):(\d{2})$/.exec(raw);
+                  if (!m) return raw || null;
+                  const h24 = Number(m[1]);
+                  if (h24 < 0 || h24 > 23) return raw;
+                  return `${h24 % 12 || 12}:${m[2]} ${h24 >= 12 ? "PM" : "AM"}`;
+                })(),
+              )}
               {kv(<Pin size={20} />, t("onboarding.where"), joining.location)}
               {kv(<User size={20} />, t("onboarding.contact"), [joining.contactName, joining.contactTitle].filter(Boolean).join(" · ") || null)}
               {kv(<Bag size={20} />, t("onboarding.bring"), joining.whatToBring)}
