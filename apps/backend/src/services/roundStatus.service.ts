@@ -400,8 +400,20 @@ export async function setRoundStatus(params: {
     );
   }
   if (laterStarted && (status === "PENDING" || status === "ON_HOLD")) {
-    // Roll back un-decided downstream interviews and free their recruiter slots so the candidate can't proceed while this round is reverted.
-    await cancelUpcomingRounds(app.id, round + 1);
+    // Cancel all undecided downstream interviews (including past/completed ones with no decision yet) and free their slots.
+    const downstream = await prisma.interviewRound.findMany({
+      where: {
+        applicationId: app.id,
+        sequence: { gte: round + 1 },
+        status: { in: ["AWAITING_BOOKING", "SCHEDULED", "COMPLETED"] },
+        OR: [{ hrDecision: null }, { hrDecision: "PENDING" }],
+      },
+      select: { id: true },
+    });
+    for (const r of downstream) {
+      await prisma.interviewRound.update({ where: { id: r.id }, data: { status: "CANCELLED" } });
+      await releaseRoundSlot(r.id);
+    }
   }
   if (!current.started && status !== "PENDING") {
     throw new HttpError(409, "round_not_started", `The ${name} hasn't started for this candidate yet.`);
@@ -649,9 +661,17 @@ export async function setRoundStatus(params: {
     await cancelUpcomingRounds(app.id, round);
     emailed = await email("round_rejected");
     await publishMilestone({ applicationId: app.id, type: "application_closed", email: false });
-  } else if (status === "PENDING" && ["ON_HOLD", "REJECTED", "NOT_SELECTED"].includes(app.stage)) {
-    const reopen = def.kind === "LIVE_INTERVIEW" ? "INTERVIEW" : "ASSESSMENT";
-    await prisma.application.update({ where: { id: app.id }, data: { stage: reopen, holdReason: null, closedAt: null } });
+  } else if (status === "PENDING") {
+    const targetStage = def.kind === "LIVE_INTERVIEW" ? "INTERVIEW" : "ASSESSMENT";
+    const shouldUpdateStage =
+      ["ON_HOLD", "REJECTED", "NOT_SELECTED", "ROUND2_PENDING_HR_APPROVAL", "ROUND3_PENDING_FINAL_HR_APPROVAL"].includes(app.stage) ||
+      (def.kind !== "LIVE_INTERVIEW" && app.stage === "INTERVIEW");
+    if (shouldUpdateStage) {
+      await prisma.application.update({
+        where: { id: app.id },
+        data: { stage: targetStage, holdReason: null, closedAt: null },
+      });
+    }
   }
 
   await prisma.applicationEvent.create({

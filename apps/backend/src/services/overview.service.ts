@@ -108,25 +108,12 @@ export async function buildOverview(applicationId: string, now = new Date()): Pr
     rounds.rounds[0]?.status === "SELECTED" ||
     rounds.currentRound >= 2 ||
     rounds.completed ||
-    [
-      "ROUND2_PENDING_HR_APPROVAL",
-      "INTERVIEW",
-      "ROUND3_PENDING_FINAL_HR_APPROVAL",
-      "OFFER",
-      "ONBOARDING",
-      "HIRED",
-    ].includes(app.stage);
+    ["OFFER", "ONBOARDING", "HIRED"].includes(app.stage);
   const pastRound2 =
     rounds.rounds[1]?.status === "SELECTED" ||
     rounds.currentRound >= 3 ||
     rounds.completed ||
-    [
-      "INTERVIEW",
-      "ROUND3_PENDING_FINAL_HR_APPROVAL",
-      "OFFER",
-      "ONBOARDING",
-      "HIRED",
-    ].includes(app.stage);
+    ["OFFER", "ONBOARDING", "HIRED"].includes(app.stage);
 
   let nextAction: NextAction;
   if (app.stage === "DRAFT") nextAction = { type: "COMPLETE_APPLICATION" };
@@ -192,10 +179,11 @@ export async function buildOverview(applicationId: string, now = new Date()): Pr
       : app.assessmentInvites.every((i) => i.status !== "INVITED" && i.status !== "IN_PROGRESS")
         ? "done"
         : "available";
+  const activeInterviewRounds = app.interviewRounds.filter((r) => r.status !== "CANCELLED");
   const interviews: SectionAvailability =
-    app.interviewRounds.length === 0
+    activeInterviewRounds.length === 0
       ? "locked"
-      : app.interviewRounds.every((r) => r.status === "COMPLETED" || r.status === "CANCELLED")
+      : activeInterviewRounds.every((r) => r.status === "COMPLETED")
         ? "done"
         : "available";
   const offer: SectionAvailability = !visibleOffer ? "locked" : visibleOffer.status === "SENT" ? "available" : "done";
