@@ -200,7 +200,7 @@ export const ROUND2_START_WITHIN_DAYS = 3;
 export async function openBookableRound(
   applicationId: string,
   tenant: TenantLite,
-  opts: { sequence: number; title: string; description: string; minutes: number; roomPrefix: string; panel?: { name: string; title: string } },
+  opts: { sequence: number; title: string; description: string; minutes: number; roomPrefix: string; panel?: { name: string; title: string }; notifyIfEmpty?: boolean },
 ) {
   const existingRows = await prisma.interviewRound.findMany({
     where: { applicationId, sequence: opts.sequence },
@@ -240,18 +240,20 @@ export async function openBookableRound(
       },
     });
   }
-  const freeTimes = await prisma.recruiterSlot.count({
-    where: {
-      tenantId: tenant.id,
-      sequence: opts.sequence,
-      bookedRoundId: null,
-      startsAt: { gt: new Date(now.getTime() + 5 * 60_000) },
-    },
-  });
-  if (freeTimes === 0) {
-    await emailRecruiters(applicationId, "staff_add_slots", { roundTitle: opts.title }).catch((err) =>
-      logger.warn({ err, applicationId }, "Could not ask recruiters to add slots"),
-    );
+  if (opts.notifyIfEmpty !== false) {
+    const freeTimes = await prisma.recruiterSlot.count({
+      where: {
+        tenantId: tenant.id,
+        sequence: opts.sequence,
+        bookedRoundId: null,
+        startsAt: { gt: new Date(now.getTime() + 5 * 60_000) },
+      },
+    });
+    if (freeTimes === 0) {
+      await emailRecruiters(applicationId, "staff_add_slots", { roundTitle: opts.title }).catch((err) =>
+        logger.warn({ err, applicationId }, "Could not ask recruiters to add slots"),
+      );
+    }
   }
   return prisma.interviewRound.findUniqueOrThrow({ where: { id: round.id }, include: { slots: true, panelists: true } });
 }

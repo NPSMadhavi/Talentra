@@ -1,6 +1,6 @@
 import { roundStatusesOf } from "./roundStatus.service.js";
-import { isLegacyLiveTaskBooking } from "./pipeline.service.js";
-import { ROUND2_EARLY_OPEN_MINUTES } from "./round2Automation.service.js";
+import { isLegacyLiveTaskBooking, pipelineForApplication } from "./pipeline.service.js";
+import { openBookableRound, ROUND2_EARLY_OPEN_MINUTES } from "./round2Automation.service.js";
 import { prisma, type ApplicationStage } from "@verity/db";
 import {
   buildTrack,
@@ -28,6 +28,7 @@ export async function buildOverview(applicationId: string, now = new Date()): Pr
   const app = await prisma.application.findUniqueOrThrow({
     where: { id: applicationId },
     include: {
+      tenant: true,
       job: true,
       recruiter: { include: { admins: true } },
       events: { orderBy: { createdAt: "desc" } },
@@ -70,7 +71,34 @@ export async function buildOverview(applicationId: string, now = new Date()): Pr
   const hasAssessment = Boolean(app.job.assessmentTemplateId) || app.assessmentInvites.length > 0;
   const track = buildTrack(reachedStage, hasAssessment, reachedAt, app.stage === "HIRED");
 
-  const rounds = await candidateRounds(app.id);
+  let rounds = await candidateRounds(app.id);
+
+  // Self-heal: if the candidate has cleared the previous round and is now in a live-interview round
+  // whose InterviewRound row was never created or remained CANCELLED, reopen it for booking now.
+  const curRoundDef = !closed && !["OFFER", "ONBOARDING", "HIRED", "ON_HOLD"].includes(app.stage) && !rounds.completed
+    ? rounds.rounds[rounds.currentRound - 1]
+    : undefined;
+  const prevRoundDef = rounds.currentRound > 1 ? rounds.rounds[rounds.currentRound - 2] : undefined;
+  if (
+    curRoundDef?.roundKind === "LIVE_INTERVIEW" &&
+    (!prevRoundDef || prevRoundDef.status === "SELECTED") &&
+    !app.interviewRounds.some((r) => r.sequence === curRoundDef.round && r.status !== "CANCELLED" && !isLegacyLiveTaskBooking(r))
+  ) {
+    const pipeline = await pipelineForApplication(app.id);
+    const fullDef = pipeline.find((p) => p.position === curRoundDef.round);
+    const reopened = await openBookableRound(app.id, app.tenant, {
+      sequence: curRoundDef.round,
+      title: fullDef?.name ?? curRoundDef.name,
+      description: fullDef?.description || "A live video interview with the hiring team.",
+      minutes: fullDef?.durationMinutes ?? 45,
+      roomPrefix: `bh-iv${curRoundDef.round}`,
+      notifyIfEmpty: false,
+    });
+    const idx = app.interviewRounds.findIndex((r) => r.id === reopened.id);
+    if (idx >= 0) app.interviewRounds[idx] = reopened;
+    else app.interviewRounds.push(reopened);
+    rounds = await candidateRounds(app.id);
+  }
 
   const pendingInvite = app.assessmentInvites.find(
     (i) =>
