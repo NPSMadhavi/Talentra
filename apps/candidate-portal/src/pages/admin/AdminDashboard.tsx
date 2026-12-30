@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import { Link, Navigate, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useTenantCtx } from "@/components/layout/TenantContext";
 import { Button } from "@/components/ui/Button";
@@ -2251,6 +2252,19 @@ export function AdminDashboard() {
   };
 
   const [inviteStaffOpen, setInviteStaffOpen] = useState(false);
+  const [staffRoleFilter, setStaffRoleFilter] = useState<"ALL" | "ADMIN" | "RECRUITER" | "HIRING_MANAGER" | "INTERVIEWER">("ALL");
+  const [staffSearch, setStaffSearch] = useState("");
+  const [dummyEditStaff, setDummyEditStaff] = useState<{
+    id: string;
+    name: string;
+    email: string;
+    role: string;
+    title: string;
+  } | null>(null);
+  const [dummyEditShowPw, setDummyEditShowPw] = useState(false);
+  const [dummyDeleteStaff, setDummyDeleteStaff] = useState<{ id: string; name: string; role: string } | null>(null);
+  const [dummyInviteOpen, setDummyInviteOpen] = useState(false);
+  const [dummyInviteShowPw, setDummyInviteShowPw] = useState(false);
   const [staffEmail, setStaffEmail] = useState("");
   const [staffRole, setStaffRole] = useState<"ADMIN" | "RECRUITER" | "INTERVIEWER">("RECRUITER");
 
@@ -3258,7 +3272,7 @@ export function AdminDashboard() {
                 { id: "brutallyScore", label: "Talentra Score", icon: <Sparkle size={17} />, badge: 0 },
                 { id: "interviewSlots", label: "Interview Slots", icon: <Calendar size={17} />, badge: 0 },
                 { id: "interviews", label: "Interviews", icon: <Video size={17} />, badge: interviews.length },
-                { id: "offers", label: "Offers & Onboarding", icon: <File size={17} />, badge: 0 },
+                { id: "offers", label: "Offers", icon: <File size={17} />, badge: 0 },
                 { id: "documents", label: "Document Checklist", icon: <Shield size={17} />, badge: 0 },
                 { id: "onboarding", label: "Onboarding Tracker", icon: <Check size={17} />, badge: 0 },
                 { id: "payroll", label: "HR Payroll", icon: <Briefcase size={17} />, badge: 0 },
@@ -3385,8 +3399,8 @@ export function AdminDashboard() {
       </div>
 
       {/* Main Content Area */}
-      <main className={`flex h-screen min-w-0 flex-1 flex-col overflow-hidden ${activeTab === "dashboard" ? "pt-4 px-2 sm:px-2 lg:px-2" : (activeTab === "candidates" && !activeReviewApp) || activeTab === "jobs" || activeTab === "assessments" ? "pt-7 px-2 sm:px-2 lg:px-2" : activeTab === "brutallyScore" || activeTab === "interviews" || hasActiveSubPage ? "pt-3 px-2 sm:px-2 lg:px-2" : "pt-2 px-4 sm:px-6 lg:px-7"}`}>
-        <div className={`mx-auto flex h-full w-full flex-col gap-2 ${activeTab === "dashboard" || (activeTab === "candidates" && !activeReviewApp) || activeTab === "jobs" || activeTab === "assessments" || activeTab === "brutallyScore" || activeTab === "interviews" || hasActiveSubPage ? "" : "max-w-[1440px]"}`}>
+      <main className={`flex h-screen min-w-0 flex-1 flex-col overflow-hidden ${activeTab === "dashboard" ? "pt-7 px-2 sm:px-2 lg:px-2" : (activeTab === "candidates" && !activeReviewApp) || activeTab === "jobs" || activeTab === "assessments" ? "pt-7 px-2 sm:px-2 lg:px-2" : activeTab === "brutallyScore" || activeTab === "interviews" || activeTab === "offers" || activeTab === "documents" || activeTab === "onboarding" || activeTab === "payroll" || activeTab === "staff" || activeTab === "settings" || activeTab === "interviewSlots" || hasActiveSubPage ? "pt-7 px-2 sm:px-2 lg:px-2" : "pt-2 px-4 sm:px-6 lg:px-7"}`}>
+        <div className={`mx-auto flex h-full w-full flex-col gap-2 ${activeTab === "dashboard" || (activeTab === "candidates" && !activeReviewApp) || activeTab === "jobs" || activeTab === "assessments" || activeTab === "brutallyScore" || activeTab === "interviews" || activeTab === "offers" || activeTab === "documents" || activeTab === "onboarding" || activeTab === "payroll" || activeTab === "staff" || activeTab === "settings" || activeTab === "interviewSlots" || hasActiveSubPage ? "" : "max-w-[1440px]"}`}>
           {/* Mobile & Tablet Compact Header + Scrollable Nav */}
           <div className="lg:hidden space-y-3 border-b border-line pb-3">
             <div className="flex items-center justify-between gap-3">
@@ -3443,7 +3457,7 @@ export function AdminDashboard() {
               ))}
             </nav>
           </div>
-          {!viewJobModal && !((activeTab === "candidates" || activeTab === "jobs" || activeTab === "assessments" || activeTab === "brutallyScore" || activeTab === "interviews") && !hasActiveSubPage) && (
+          {!viewJobModal && !((activeTab === "candidates" || activeTab === "jobs" || activeTab === "assessments" || activeTab === "brutallyScore" || activeTab === "interviews" || activeTab === "offers" || activeTab === "documents" || activeTab === "onboarding" || activeTab === "payroll" || activeTab === "staff" || activeTab === "settings" || activeTab === "interviewSlots") && !hasActiveSubPage) && (
             <AdminCommandHeader
               showSearch={false}
             applications={applications}
@@ -3842,7 +3856,7 @@ export function AdminDashboard() {
                   <>
                     {/* TAB 1: DASHBOARD / OVERVIEW */}
                     {activeTab === "dashboard" && (
-                      <div className="space-y-6">
+                      <div className="space-y-6 overview-fade-up">
                         {/* Header Banner */}
                         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                           <div>
@@ -3863,7 +3877,7 @@ export function AdminDashboard() {
                         </div>
 
                         {/* Hiring metrics */}
-                        <div className="stagger grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                        <div className="stagger overview-stagger grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
                           <button
                             type="button"
                             onClick={() => setActiveTab("candidates")}
@@ -3913,7 +3927,7 @@ export function AdminDashboard() {
                         </div>
 
                         {/* Recent Candidates & Upcoming Interviews */}
-                        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1.8fr_1fr] items-start">
+                        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1.8fr_1fr] items-start overview-fade-up" style={{ animationDelay: "180ms" }}>
                           <Card className="p-0 overflow-hidden">
                             <div className="flex items-center justify-between border-b border-line px-6 py-4">
                               <h3 className="text-[16.5px] font-bold text-ink">Recent candidates</h3>
@@ -4993,6 +5007,236 @@ export function AdminDashboard() {
                             </select>
 
                           </div>
+                          {dummyEditStaff &&
+                            createPortal(
+                              <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
+                                <div className="w-full max-w-2xl rounded-2xl bg-white shadow-2xl overflow-hidden flex min-h-[340px]">
+                                  <div className="w-56 shrink-0 bg-[#EBF6FA] p-6 flex flex-col">
+                                    <div className="w-10 h-10 rounded-full bg-white border border-sky-100 flex items-center justify-center text-[#007EA7] mb-4">
+                                      <Users size={18} />
+                                    </div>
+                                    <h3 className="text-lg font-bold text-ink">Edit team member</h3>
+                                    <p className="text-xs text-ink-muted mt-1">Editing {dummyEditStaff.name}</p>
+                                  </div>
+                                  <div className="flex-1 p-6 flex flex-col justify-between gap-4">
+                                    <div className="space-y-4 text-xs">
+                                      <div className="grid grid-cols-2 gap-3">
+                                        <div>
+                                          <label className="block font-semibold text-ink mb-1.5">Full name</label>
+                                          <input
+                                            type="text"
+                                            value={dummyEditStaff.name}
+                                            onChange={(e) => setDummyEditStaff((p) => (p ? { ...p, name: e.target.value } : p))}
+                                            className="w-full rounded-lg border-2 border-ink px-3 py-2 text-xs text-ink focus:outline-none"
+                                          />
+                                        </div>
+                                        <div>
+                                          <label className="block font-semibold text-ink mb-1.5">Email address</label>
+                                          <input
+                                            type="email"
+                                            value={dummyEditStaff.email}
+                                            readOnly
+                                            className="w-full rounded-lg border border-slate-200 bg-slate-100 px-3 py-2 text-xs text-ink-muted focus:outline-none"
+                                          />
+                                        </div>
+                                        <div>
+                                          <label className="block font-semibold text-ink mb-1.5">Role</label>
+                                          <select
+                                            value={dummyEditStaff.role}
+                                            onChange={(e) => setDummyEditStaff((p) => (p ? { ...p, role: e.target.value } : p))}
+                                            className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-ink focus:outline-none"
+                                          >
+                                            <option value="ADMIN">Admin</option>
+                                            <option value="RECRUITER">Recruiter</option>
+                                            <option value="HIRING_MANAGER">Hiring manager</option>
+                                            <option value="INTERVIEWER">Interviewer</option>
+                                          </select>
+                                        </div>
+                                        <div>
+                                          <label className="block font-semibold text-ink mb-1.5">Title / designation</label>
+                                          <input
+                                            type="text"
+                                            value={dummyEditStaff.title}
+                                            onChange={(e) => setDummyEditStaff((p) => (p ? { ...p, title: e.target.value } : p))}
+                                            className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-ink focus:outline-none"
+                                          />
+                                        </div>
+                                      </div>
+                                      <div>
+                                        <label className="block font-semibold text-ink mb-1.5">New password (optional)</label>
+                                        <div className="relative">
+                                          <input
+                                            type={dummyEditShowPw ? "text" : "password"}
+                                            placeholder=""
+                                            className="w-full rounded-lg border border-slate-200 px-3 py-2 pr-14 text-xs text-ink focus:outline-none"
+                                          />
+                                          <button
+                                            type="button"
+                                            onClick={() => setDummyEditShowPw((v) => !v)}
+                                            className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-[#007EA7] cursor-pointer"
+                                          >
+                                            {dummyEditShowPw ? "Hide" : "Show"}
+                                          </button>
+                                        </div>
+                                        <p className="text-[11px] text-ink-muted mt-1">
+                                          Leave blank to keep their current password
+                                        </p>
+                                      </div>
+                                    </div>
+                                    <div className="flex items-center justify-end gap-2.5">
+                                      <button
+                                        type="button"
+                                        onClick={() => setDummyEditStaff(null)}
+                                        className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-ink hover:bg-slate-50 cursor-pointer"
+                                      >
+                                        Cancel
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => setDummyEditStaff(null)}
+                                        className="rounded-lg bg-[#007EA7] hover:bg-[#0B1B48] px-4 py-2 text-xs font-semibold text-white shadow-sm transition cursor-pointer"
+                                      >
+                                        Save
+                                      </button>
+                                    </div>
+                                  </div>
+                                </div>
+                              </div>,
+                              document.body,
+                            )}
+                          {dummyDeleteStaff &&
+                            createPortal(
+                              <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
+                                <div className="w-full max-w-xl rounded-2xl bg-white shadow-2xl overflow-hidden flex min-h-[200px]">
+                                  <div className="w-52 shrink-0 bg-[#EBF6FA] p-6 flex flex-col">
+                                    <div className="w-10 h-10 rounded-full bg-white border border-sky-100 flex items-center justify-center text-rose-600 mb-4">
+                                      <Trash size={16} />
+                                    </div>
+                                    <h3 className="text-lg font-bold text-ink">Delete member?</h3>
+                                  </div>
+                                  <div className="flex-1 p-6 flex flex-col justify-between gap-5">
+                                    <div className="rounded-xl border border-rose-200 bg-rose-50/70 px-4 py-3.5 flex items-start gap-2.5 text-xs text-rose-700">
+                                      <span className="shrink-0 font-bold">⚠</span>
+                                      <span>
+                                        Are you sure you want to remove team member &quot;{dummyDeleteStaff.name}&quot; (
+                                        {dummyDeleteStaff.role}) from the hiring team?
+                                      </span>
+                                    </div>
+                                    <div className="flex items-center justify-end gap-2.5">
+                                      <button
+                                        type="button"
+                                        onClick={() => setDummyDeleteStaff(null)}
+                                        className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-ink hover:bg-slate-50 cursor-pointer"
+                                      >
+                                        Cancel
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => setDummyDeleteStaff(null)}
+                                        className="rounded-lg bg-[#BE1E3C] hover:bg-rose-800 px-4 py-2 text-xs font-semibold text-white shadow-sm transition cursor-pointer"
+                                      >
+                                        Delete member
+                                      </button>
+                                    </div>
+                                  </div>
+                                </div>
+                              </div>,
+                              document.body,
+                            )}
+                          {dummyInviteOpen &&
+                            createPortal(
+                              <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
+                                <div className="w-full max-w-2xl rounded-2xl bg-white shadow-2xl overflow-hidden flex min-h-[340px]">
+                                  <div className="w-56 shrink-0 bg-[#EBF6FA] p-6 flex flex-col">
+                                    <div className="w-10 h-10 rounded-full bg-white border border-sky-100 flex items-center justify-center text-[#007EA7] mb-4">
+                                      <Users size={18} />
+                                    </div>
+                                    <h3 className="text-lg font-bold text-ink">Add team member</h3>
+                                    <p className="text-xs text-ink-muted mt-1 leading-relaxed">
+                                      They sign in with your organisation&apos;s secure login.
+                                    </p>
+                                  </div>
+                                  <div className="flex-1 p-6 flex flex-col justify-between gap-4">
+                                    <div className="space-y-4 text-xs">
+                                      <div className="grid grid-cols-2 gap-3">
+                                        <div>
+                                          <label className="block font-semibold text-ink mb-1.5">Full name</label>
+                                          <input
+                                            type="text"
+                                            placeholder="e.g. Priya Sharma"
+                                            className="w-full rounded-lg border-2 border-ink px-3 py-2 text-xs text-ink focus:outline-none"
+                                          />
+                                        </div>
+                                        <div>
+                                          <label className="block font-semibold text-ink mb-1.5">Email address</label>
+                                          <input
+                                            type="email"
+                                            placeholder="name@company.com"
+                                            className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-ink focus:outline-none"
+                                          />
+                                        </div>
+                                        <div>
+                                          <label className="block font-semibold text-ink mb-1.5">Role</label>
+                                          <select
+                                            defaultValue="RECRUITER"
+                                            className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-ink focus:outline-none"
+                                          >
+                                            <option value="ADMIN">Admin</option>
+                                            <option value="RECRUITER">Recruiter</option>
+                                            <option value="HIRING_MANAGER">Hiring manager</option>
+                                            <option value="INTERVIEWER">Interviewer</option>
+                                          </select>
+                                        </div>
+                                        <div>
+                                          <label className="block font-semibold text-ink mb-1.5">Title / designation</label>
+                                          <input
+                                            type="text"
+                                            placeholder="e.g. Senior Tech Recruiter"
+                                            className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-ink focus:outline-none"
+                                          />
+                                        </div>
+                                      </div>
+                                      <div>
+                                        <label className="block font-semibold text-ink mb-1.5">Password (optional)</label>
+                                        <div className="relative">
+                                          <input
+                                            type={dummyInviteShowPw ? "text" : "password"}
+                                            className="w-full rounded-lg border border-slate-200 px-3 py-2 pr-14 text-xs text-ink focus:outline-none"
+                                          />
+                                          <button
+                                            type="button"
+                                            onClick={() => setDummyInviteShowPw((v) => !v)}
+                                            className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-[#007EA7] cursor-pointer"
+                                          >
+                                            {dummyInviteShowPw ? "Hide" : "Show"}
+                                          </button>
+                                        </div>
+                                        <p className="text-[11px] text-ink-muted mt-1">
+                                          Leave blank to let them set one on first login.
+                                        </p>
+                                      </div>
+                                    </div>
+                                    <div className="flex items-center justify-end gap-2.5">
+                                      <button
+                                        type="button"
+                                        onClick={() => setDummyInviteOpen(false)}
+                                        className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-ink hover:bg-slate-50 cursor-pointer"
+                                      >
+                                        Cancel
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => setDummyInviteOpen(false)}
+                                        className="rounded-lg bg-[#007EA7] hover:bg-[#0B1B48] px-4 py-2 text-xs font-semibold text-white shadow-sm transition cursor-pointer"
+                                      >
+                                        Add member
+                                      </button>
+                                    </div>
+                                  </div>
+                                </div>
+                              </div>,
+                              document.body,
+                            )}
                         </div>
 
                         {/* Candidates Table */}
@@ -5175,6 +5419,236 @@ export function AdminDashboard() {
                               Create role
                             </button>
                           </div>
+                          {dummyEditStaff &&
+                            createPortal(
+                              <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
+                                <div className="w-full max-w-2xl rounded-2xl bg-white shadow-2xl overflow-hidden flex min-h-[340px]">
+                                  <div className="w-56 shrink-0 bg-[#EBF6FA] p-6 flex flex-col">
+                                    <div className="w-10 h-10 rounded-full bg-white border border-sky-100 flex items-center justify-center text-[#007EA7] mb-4">
+                                      <Users size={18} />
+                                    </div>
+                                    <h3 className="text-lg font-bold text-ink">Edit team member</h3>
+                                    <p className="text-xs text-ink-muted mt-1">Editing {dummyEditStaff.name}</p>
+                                  </div>
+                                  <div className="flex-1 p-6 flex flex-col justify-between gap-4">
+                                    <div className="space-y-4 text-xs">
+                                      <div className="grid grid-cols-2 gap-3">
+                                        <div>
+                                          <label className="block font-semibold text-ink mb-1.5">Full name</label>
+                                          <input
+                                            type="text"
+                                            value={dummyEditStaff.name}
+                                            onChange={(e) => setDummyEditStaff((p) => (p ? { ...p, name: e.target.value } : p))}
+                                            className="w-full rounded-lg border-2 border-ink px-3 py-2 text-xs text-ink focus:outline-none"
+                                          />
+                                        </div>
+                                        <div>
+                                          <label className="block font-semibold text-ink mb-1.5">Email address</label>
+                                          <input
+                                            type="email"
+                                            value={dummyEditStaff.email}
+                                            readOnly
+                                            className="w-full rounded-lg border border-slate-200 bg-slate-100 px-3 py-2 text-xs text-ink-muted focus:outline-none"
+                                          />
+                                        </div>
+                                        <div>
+                                          <label className="block font-semibold text-ink mb-1.5">Role</label>
+                                          <select
+                                            value={dummyEditStaff.role}
+                                            onChange={(e) => setDummyEditStaff((p) => (p ? { ...p, role: e.target.value } : p))}
+                                            className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-ink focus:outline-none"
+                                          >
+                                            <option value="ADMIN">Admin</option>
+                                            <option value="RECRUITER">Recruiter</option>
+                                            <option value="HIRING_MANAGER">Hiring manager</option>
+                                            <option value="INTERVIEWER">Interviewer</option>
+                                          </select>
+                                        </div>
+                                        <div>
+                                          <label className="block font-semibold text-ink mb-1.5">Title / designation</label>
+                                          <input
+                                            type="text"
+                                            value={dummyEditStaff.title}
+                                            onChange={(e) => setDummyEditStaff((p) => (p ? { ...p, title: e.target.value } : p))}
+                                            className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-ink focus:outline-none"
+                                          />
+                                        </div>
+                                      </div>
+                                      <div>
+                                        <label className="block font-semibold text-ink mb-1.5">New password (optional)</label>
+                                        <div className="relative">
+                                          <input
+                                            type={dummyEditShowPw ? "text" : "password"}
+                                            placeholder=""
+                                            className="w-full rounded-lg border border-slate-200 px-3 py-2 pr-14 text-xs text-ink focus:outline-none"
+                                          />
+                                          <button
+                                            type="button"
+                                            onClick={() => setDummyEditShowPw((v) => !v)}
+                                            className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-[#007EA7] cursor-pointer"
+                                          >
+                                            {dummyEditShowPw ? "Hide" : "Show"}
+                                          </button>
+                                        </div>
+                                        <p className="text-[11px] text-ink-muted mt-1">
+                                          Leave blank to keep their current password
+                                        </p>
+                                      </div>
+                                    </div>
+                                    <div className="flex items-center justify-end gap-2.5">
+                                      <button
+                                        type="button"
+                                        onClick={() => setDummyEditStaff(null)}
+                                        className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-ink hover:bg-slate-50 cursor-pointer"
+                                      >
+                                        Cancel
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => setDummyEditStaff(null)}
+                                        className="rounded-lg bg-[#007EA7] hover:bg-[#0B1B48] px-4 py-2 text-xs font-semibold text-white shadow-sm transition cursor-pointer"
+                                      >
+                                        Save
+                                      </button>
+                                    </div>
+                                  </div>
+                                </div>
+                              </div>,
+                              document.body,
+                            )}
+                          {dummyDeleteStaff &&
+                            createPortal(
+                              <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
+                                <div className="w-full max-w-xl rounded-2xl bg-white shadow-2xl overflow-hidden flex min-h-[200px]">
+                                  <div className="w-52 shrink-0 bg-[#EBF6FA] p-6 flex flex-col">
+                                    <div className="w-10 h-10 rounded-full bg-white border border-sky-100 flex items-center justify-center text-rose-600 mb-4">
+                                      <Trash size={16} />
+                                    </div>
+                                    <h3 className="text-lg font-bold text-ink">Delete member?</h3>
+                                  </div>
+                                  <div className="flex-1 p-6 flex flex-col justify-between gap-5">
+                                    <div className="rounded-xl border border-rose-200 bg-rose-50/70 px-4 py-3.5 flex items-start gap-2.5 text-xs text-rose-700">
+                                      <span className="shrink-0 font-bold">⚠</span>
+                                      <span>
+                                        Are you sure you want to remove team member &quot;{dummyDeleteStaff.name}&quot; (
+                                        {dummyDeleteStaff.role}) from the hiring team?
+                                      </span>
+                                    </div>
+                                    <div className="flex items-center justify-end gap-2.5">
+                                      <button
+                                        type="button"
+                                        onClick={() => setDummyDeleteStaff(null)}
+                                        className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-ink hover:bg-slate-50 cursor-pointer"
+                                      >
+                                        Cancel
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => setDummyDeleteStaff(null)}
+                                        className="rounded-lg bg-[#BE1E3C] hover:bg-rose-800 px-4 py-2 text-xs font-semibold text-white shadow-sm transition cursor-pointer"
+                                      >
+                                        Delete member
+                                      </button>
+                                    </div>
+                                  </div>
+                                </div>
+                              </div>,
+                              document.body,
+                            )}
+                          {dummyInviteOpen &&
+                            createPortal(
+                              <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
+                                <div className="w-full max-w-2xl rounded-2xl bg-white shadow-2xl overflow-hidden flex min-h-[340px]">
+                                  <div className="w-56 shrink-0 bg-[#EBF6FA] p-6 flex flex-col">
+                                    <div className="w-10 h-10 rounded-full bg-white border border-sky-100 flex items-center justify-center text-[#007EA7] mb-4">
+                                      <Users size={18} />
+                                    </div>
+                                    <h3 className="text-lg font-bold text-ink">Add team member</h3>
+                                    <p className="text-xs text-ink-muted mt-1 leading-relaxed">
+                                      They sign in with your organisation&apos;s secure login.
+                                    </p>
+                                  </div>
+                                  <div className="flex-1 p-6 flex flex-col justify-between gap-4">
+                                    <div className="space-y-4 text-xs">
+                                      <div className="grid grid-cols-2 gap-3">
+                                        <div>
+                                          <label className="block font-semibold text-ink mb-1.5">Full name</label>
+                                          <input
+                                            type="text"
+                                            placeholder="e.g. Priya Sharma"
+                                            className="w-full rounded-lg border-2 border-ink px-3 py-2 text-xs text-ink focus:outline-none"
+                                          />
+                                        </div>
+                                        <div>
+                                          <label className="block font-semibold text-ink mb-1.5">Email address</label>
+                                          <input
+                                            type="email"
+                                            placeholder="name@company.com"
+                                            className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-ink focus:outline-none"
+                                          />
+                                        </div>
+                                        <div>
+                                          <label className="block font-semibold text-ink mb-1.5">Role</label>
+                                          <select
+                                            defaultValue="RECRUITER"
+                                            className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-ink focus:outline-none"
+                                          >
+                                            <option value="ADMIN">Admin</option>
+                                            <option value="RECRUITER">Recruiter</option>
+                                            <option value="HIRING_MANAGER">Hiring manager</option>
+                                            <option value="INTERVIEWER">Interviewer</option>
+                                          </select>
+                                        </div>
+                                        <div>
+                                          <label className="block font-semibold text-ink mb-1.5">Title / designation</label>
+                                          <input
+                                            type="text"
+                                            placeholder="e.g. Senior Tech Recruiter"
+                                            className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-ink focus:outline-none"
+                                          />
+                                        </div>
+                                      </div>
+                                      <div>
+                                        <label className="block font-semibold text-ink mb-1.5">Password (optional)</label>
+                                        <div className="relative">
+                                          <input
+                                            type={dummyInviteShowPw ? "text" : "password"}
+                                            className="w-full rounded-lg border border-slate-200 px-3 py-2 pr-14 text-xs text-ink focus:outline-none"
+                                          />
+                                          <button
+                                            type="button"
+                                            onClick={() => setDummyInviteShowPw((v) => !v)}
+                                            className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-[#007EA7] cursor-pointer"
+                                          >
+                                            {dummyInviteShowPw ? "Hide" : "Show"}
+                                          </button>
+                                        </div>
+                                        <p className="text-[11px] text-ink-muted mt-1">
+                                          Leave blank to let them set one on first login.
+                                        </p>
+                                      </div>
+                                    </div>
+                                    <div className="flex items-center justify-end gap-2.5">
+                                      <button
+                                        type="button"
+                                        onClick={() => setDummyInviteOpen(false)}
+                                        className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-ink hover:bg-slate-50 cursor-pointer"
+                                      >
+                                        Cancel
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => setDummyInviteOpen(false)}
+                                        className="rounded-lg bg-[#007EA7] hover:bg-[#0B1B48] px-4 py-2 text-xs font-semibold text-white shadow-sm transition cursor-pointer"
+                                      >
+                                        Add member
+                                      </button>
+                                    </div>
+                                  </div>
+                                </div>
+                              </div>,
+                              document.body,
+                            )}
                         </div>
 
                         {(() => {
@@ -5523,85 +5997,405 @@ export function AdminDashboard() {
                     )}
 
                     {/* TAB 5: STAFF */}
-                    {activeTab === "staff" && canManageTeam && (
-                      <div className="space-y-6">
-                        <div className="flex items-center justify-between">
-                          <div>
-                            <h1 className="text-2xl font-bold tracking-tight text-ink">Team & Hiring Staff</h1>
-                            <p className="text-sm text-ink-muted">Manage recruiters, hiring managers, and interviewers.</p>
+                    {activeTab === "staff" && canManageTeam && (() => {
+                      const rows = staff.map((s) => ({
+                        id: s.id,
+                        name: s.name,
+                        title: s.title,
+                        email: s.email,
+                        role: s.role,
+                        isSelf: s.email.trim().toLowerCase() === loggedInAdmin.email.trim().toLowerCase(),
+                      }));
+                      const adminCount = rows.filter((r) => r.role === "ADMIN").length;
+                      const recruiterCount = rows.filter((r) => r.role === "RECRUITER").length;
+                      const hmCount = rows.filter((r) => (r.role as string) === "HIRING_MANAGER").length;
+                      const interviewerCount = rows.filter((r) => (r.role as string) === "INTERVIEWER").length;
+                      const visibleRows = rows.filter((r) => {
+                        const matchesRole = staffRoleFilter === "ALL" || (r.role as string) === staffRoleFilter;
+                        const q = staffSearch.trim().toLowerCase();
+                        const matchesSearch =
+                          !q ||
+                          r.name.toLowerCase().includes(q) ||
+                          r.email.toLowerCase().includes(q) ||
+                          r.title.toLowerCase().includes(q);
+                        return matchesRole && matchesSearch;
+                      });
+
+                      return (
+                        <div className="space-y-5">
+                          <div className="flex items-center justify-between gap-4">
+                            <div>
+                              <h1 className="text-2xl font-bold tracking-tight text-ink">Team &amp; Hiring Staff</h1>
+                              <p className="text-sm text-ink-muted">Manage recruiters, hiring managers, and interviewers.</p>
+                            </div>
+                            {loggedInAdmin.role === "ADMIN" && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setDummyInviteShowPw(false);
+                                  setDummyInviteOpen(true);
+                                }}
+                                className="rounded-xl bg-[#007EA7] hover:bg-[#0B1B48] px-4 py-2 text-xs font-semibold text-white shadow-sm transition cursor-pointer"
+                              >
+                                + Invite member
+                              </button>
+                            )}
                           </div>
-                          {loggedInAdmin.role === "ADMIN" && (
-                            <Button icon={<Plus size={18} />} onClick={() => setInviteStaffOpen(true)}>
-                              Invite Member
-                            </Button>
-                          )}
-                        </div>
 
-                        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3 stagger">
-                          {staff.map((s) => {
-                            const isSelf = s.email.trim().toLowerCase() === loggedInAdmin.email.trim().toLowerCase();
-                            const canManageTeam = loggedInAdmin.role === "ADMIN";
-                            const canDelete = !isSelf;
+                          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                            <div className="inline-flex flex-wrap items-center gap-1.5 rounded-xl bg-slate-200/60 p-1">
+                              {[
+                                { id: "ALL" as const, label: "All", count: rows.length },
+                                { id: "ADMIN" as const, label: "Admins", count: adminCount },
+                                { id: "RECRUITER" as const, label: "Recruiters", count: recruiterCount },
+                                { id: "HIRING_MANAGER" as const, label: "Hiring managers", count: hmCount },
+                                { id: "INTERVIEWER" as const, label: "Interviewers", count: interviewerCount },
+                              ].map((p) => {
+                                const active = staffRoleFilter === p.id;
+                                return (
+                                  <button
+                                    key={p.id}
+                                    type="button"
+                                    onClick={() => setStaffRoleFilter(p.id)}
+                                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                                      active ? "bg-[#007EA7] text-white shadow-sm" : "text-ink-muted hover:text-ink"
+                                    }`}
+                                  >
+                                    <span>{p.label}</span>
+                                    <span
+                                      className={`inline-flex items-center justify-center min-w-[18px] rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
+                                        active ? "bg-white text-[#007EA7]" : "bg-white text-ink-muted"
+                                      }`}
+                                    >
+                                      {p.count}
+                                    </span>
+                                  </button>
+                                );
+                              })}
+                            </div>
 
-                            return (
-                              <Card key={s.id} className="card-hover rise flex flex-col justify-between gap-4 p-5">
-                                <div className="flex items-start justify-between gap-3">
-                                  <div className="flex items-center gap-3 min-w-0">
-                                    <Avatar name={s.name} size={40} />
-                                    <div className="min-w-0">
-                                      <div className="flex items-center gap-1.5 flex-wrap">
-                                        <span className="font-bold text-sm text-ink truncate">{s.name}</span>
-                                        {isSelf && (
-                                          <span className="rounded-full bg-indigo-50 border border-indigo-200 px-2 py-0.5 text-[10px] font-bold text-indigo-700">
-                                            You
-                                          </span>
-                                        )}
+                            <input
+                              type="text"
+                              placeholder="Search name, email or title..."
+                              value={staffSearch}
+                              onChange={(e) => setStaffSearch(e.target.value)}
+                              className="w-full sm:w-64 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs focus:border-[#007EA7] focus:outline-none"
+                            />
+                          </div>
+
+                          <div className="rounded-2xl border border-slate-200 bg-white divide-y divide-slate-100 shadow-sm">
+                            {visibleRows.length === 0 ? (
+                              <div className="px-5 py-8 text-center text-xs text-ink-muted">
+                                No team members match this filter.
+                              </div>
+                            ) : (
+                              visibleRows.map((s) => (
+                              <div key={s.id} className="px-5 py-4 flex items-center justify-between gap-4">
+                                <div className="flex items-center gap-3.5 min-w-0">
+                                  <div className="relative shrink-0">
+                                    <div className="w-10 h-10 rounded-full bg-[#0B1B48] text-white flex items-center justify-center text-xs font-bold">
+                                      {s.name[0]?.toUpperCase() ?? "U"}
+                                    </div>
+                                    <span className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-emerald-500 ring-2 ring-white" />
+                                  </div>
+                                  <div className="min-w-0">
+                                    <div className="flex items-center gap-2">
+                                      <span className="font-bold text-sm text-ink truncate">{s.name}</span>
+                                      {s.isSelf && <span className="text-xs text-ink-muted">You</span>}
+                                    </div>
+                                    <p className="text-xs text-ink-muted truncate">
+                                      {s.title} · {s.email}
+                                    </p>
+                                  </div>
+                                </div>
+
+                                <div className="flex items-center gap-2.5 shrink-0">
+                                  <span
+                                    className={`rounded-full px-3 py-1 text-[11px] font-semibold ${
+                                      s.role === "ADMIN"
+                                        ? "bg-amber-50 text-amber-800"
+                                        : "bg-[#EBF6FA] text-[#007EA7]"
+                                    }`}
+                                  >
+                                    {s.role === "ADMIN" ? "Admin" : s.role === "RECRUITER" ? "Recruiter" : s.role}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const real = staff.find((st) => st.id === s.id);
+                                      if (real) {
+                                        handleOpenEditStaff(real);
+                                      } else {
+                                        setDummyEditShowPw(false);
+                                        setDummyEditStaff({
+                                          id: s.id,
+                                          name: s.name,
+                                          email: s.email,
+                                          role: s.role,
+                                          title: s.title,
+                                        });
+                                      }
+                                    }}
+                                    aria-label={`Edit ${s.name}`}
+                                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-ink-2 hover:bg-slate-50 cursor-pointer"
+                                  >
+                                    <Pencil size={14} />
+                                  </button>
+                                  {!s.isSelf && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        const real = staff.find((st) => st.id === s.id);
+                                        if (real) {
+                                          requestDeleteStaff(real);
+                                        } else {
+                                          setDummyDeleteStaff({ id: s.id, name: s.name, role: s.role });
+                                        }
+                                      }}
+                                      aria-label={`Remove ${s.name}`}
+                                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-rose-200 bg-white text-rose-500 hover:bg-rose-50 cursor-pointer"
+                                    >
+                                      <Trash size={14} />
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            ))
+                            )}
+                          </div>
+                          {dummyEditStaff &&
+                            createPortal(
+                              <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
+                                <div className="w-full max-w-2xl rounded-2xl bg-white shadow-2xl overflow-hidden flex min-h-[340px]">
+                                  <div className="w-56 shrink-0 bg-[#EBF6FA] p-6 flex flex-col">
+                                    <div className="w-10 h-10 rounded-full bg-white border border-sky-100 flex items-center justify-center text-[#007EA7] mb-4">
+                                      <Users size={18} />
+                                    </div>
+                                    <h3 className="text-lg font-bold text-ink">Edit team member</h3>
+                                    <p className="text-xs text-ink-muted mt-1">Editing {dummyEditStaff.name}</p>
+                                  </div>
+                                  <div className="flex-1 p-6 flex flex-col justify-between gap-4">
+                                    <div className="space-y-4 text-xs">
+                                      <div className="grid grid-cols-2 gap-3">
+                                        <div>
+                                          <label className="block font-semibold text-ink mb-1.5">Full name</label>
+                                          <input
+                                            type="text"
+                                            value={dummyEditStaff.name}
+                                            onChange={(e) => setDummyEditStaff((p) => (p ? { ...p, name: e.target.value } : p))}
+                                            className="w-full rounded-lg border-2 border-ink px-3 py-2 text-xs text-ink focus:outline-none"
+                                          />
+                                        </div>
+                                        <div>
+                                          <label className="block font-semibold text-ink mb-1.5">Email address</label>
+                                          <input
+                                            type="email"
+                                            value={dummyEditStaff.email}
+                                            readOnly
+                                            className="w-full rounded-lg border border-slate-200 bg-slate-100 px-3 py-2 text-xs text-ink-muted focus:outline-none"
+                                          />
+                                        </div>
+                                        <div>
+                                          <label className="block font-semibold text-ink mb-1.5">Role</label>
+                                          <select
+                                            value={dummyEditStaff.role}
+                                            onChange={(e) => setDummyEditStaff((p) => (p ? { ...p, role: e.target.value } : p))}
+                                            className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-ink focus:outline-none"
+                                          >
+                                            <option value="ADMIN">Admin</option>
+                                            <option value="RECRUITER">Recruiter</option>
+                                            <option value="HIRING_MANAGER">Hiring manager</option>
+                                            <option value="INTERVIEWER">Interviewer</option>
+                                          </select>
+                                        </div>
+                                        <div>
+                                          <label className="block font-semibold text-ink mb-1.5">Title / designation</label>
+                                          <input
+                                            type="text"
+                                            value={dummyEditStaff.title}
+                                            onChange={(e) => setDummyEditStaff((p) => (p ? { ...p, title: e.target.value } : p))}
+                                            className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-ink focus:outline-none"
+                                          />
+                                        </div>
                                       </div>
-                                      <p className="text-xs font-medium text-ink-2 truncate">{s.title}</p>
-                                      <p className="text-[11px] text-ink-muted truncate">{s.email}</p>
+                                      <div>
+                                        <label className="block font-semibold text-ink mb-1.5">New password (optional)</label>
+                                        <div className="relative">
+                                          <input
+                                            type={dummyEditShowPw ? "text" : "password"}
+                                            placeholder=""
+                                            className="w-full rounded-lg border border-slate-200 px-3 py-2 pr-14 text-xs text-ink focus:outline-none"
+                                          />
+                                          <button
+                                            type="button"
+                                            onClick={() => setDummyEditShowPw((v) => !v)}
+                                            className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-[#007EA7] cursor-pointer"
+                                          >
+                                            {dummyEditShowPw ? "Hide" : "Show"}
+                                          </button>
+                                        </div>
+                                        <p className="text-[11px] text-ink-muted mt-1">
+                                          Leave blank to keep their current password
+                                        </p>
+                                      </div>
+                                    </div>
+                                    <div className="flex items-center justify-end gap-2.5">
+                                      <button
+                                        type="button"
+                                        onClick={() => setDummyEditStaff(null)}
+                                        className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-ink hover:bg-slate-50 cursor-pointer"
+                                      >
+                                        Cancel
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => setDummyEditStaff(null)}
+                                        className="rounded-lg bg-[#007EA7] hover:bg-[#0B1B48] px-4 py-2 text-xs font-semibold text-white shadow-sm transition cursor-pointer"
+                                      >
+                                        Save
+                                      </button>
                                     </div>
                                   </div>
-                                  <Pill tone={s.role === "ADMIN" ? "amber" : s.role === "RECRUITER" ? "blue" : "gray"}>
-                                    {s.role}
-                                  </Pill>
                                 </div>
-
-                                <div className="flex items-center justify-between border-t border-line/70 pt-3">
-                                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-ok">
-                                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                                    Active
-                                  </span>
-                                  <div className="flex items-center gap-1.5">
-                                    {canManageTeam && (
+                              </div>,
+                              document.body,
+                            )}
+                          {dummyDeleteStaff &&
+                            createPortal(
+                              <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
+                                <div className="w-full max-w-xl rounded-2xl bg-white shadow-2xl overflow-hidden flex min-h-[200px]">
+                                  <div className="w-52 shrink-0 bg-[#EBF6FA] p-6 flex flex-col">
+                                    <div className="w-10 h-10 rounded-full bg-white border border-sky-100 flex items-center justify-center text-rose-600 mb-4">
+                                      <Trash size={16} />
+                                    </div>
+                                    <h3 className="text-lg font-bold text-ink">Delete member?</h3>
+                                  </div>
+                                  <div className="flex-1 p-6 flex flex-col justify-between gap-5">
+                                    <div className="rounded-xl border border-rose-200 bg-rose-50/70 px-4 py-3.5 flex items-start gap-2.5 text-xs text-rose-700">
+                                      <span className="shrink-0 font-bold">⚠</span>
+                                      <span>
+                                        Are you sure you want to remove team member &quot;{dummyDeleteStaff.name}&quot; (
+                                        {dummyDeleteStaff.role}) from the hiring team?
+                                      </span>
+                                    </div>
+                                    <div className="flex items-center justify-end gap-2.5">
                                       <button
                                         type="button"
-                                        onClick={() => handleOpenEditStaff(s)}
-                                        aria-label={`Edit ${s.name}`}
-                                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-canvas hover:bg-line border border-line text-ink-2 transition-colors"
-                                        title="Edit"
+                                        onClick={() => setDummyDeleteStaff(null)}
+                                        className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-ink hover:bg-slate-50 cursor-pointer"
                                       >
-                                        <Pencil size={15} />
+                                        Cancel
                                       </button>
-                                    )}
-                                    {canDelete && (
                                       <button
                                         type="button"
-                                        onClick={() => requestDeleteStaff(s)}
-                                        aria-label={`Remove ${s.name}`}
-                                        className="rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 p-1.5 transition-colors"
-                                        title="Remove"
+                                        onClick={() => setDummyDeleteStaff(null)}
+                                        className="rounded-lg bg-[#BE1E3C] hover:bg-rose-800 px-4 py-2 text-xs font-semibold text-white shadow-sm transition cursor-pointer"
                                       >
-                                        <Trash size={12} />
+                                        Delete member
                                       </button>
-                                    )}
+                                    </div>
                                   </div>
                                 </div>
-                              </Card>
-                            );
-                          })}
+                              </div>,
+                              document.body,
+                            )}
+                          {dummyInviteOpen &&
+                            createPortal(
+                              <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
+                                <div className="w-full max-w-2xl rounded-2xl bg-white shadow-2xl overflow-hidden flex min-h-[340px]">
+                                  <div className="w-56 shrink-0 bg-[#EBF6FA] p-6 flex flex-col">
+                                    <div className="w-10 h-10 rounded-full bg-white border border-sky-100 flex items-center justify-center text-[#007EA7] mb-4">
+                                      <Users size={18} />
+                                    </div>
+                                    <h3 className="text-lg font-bold text-ink">Add team member</h3>
+                                    <p className="text-xs text-ink-muted mt-1 leading-relaxed">
+                                      They sign in with your organisation&apos;s secure login.
+                                    </p>
+                                  </div>
+                                  <div className="flex-1 p-6 flex flex-col justify-between gap-4">
+                                    <div className="space-y-4 text-xs">
+                                      <div className="grid grid-cols-2 gap-3">
+                                        <div>
+                                          <label className="block font-semibold text-ink mb-1.5">Full name</label>
+                                          <input
+                                            type="text"
+                                            placeholder="e.g. Priya Sharma"
+                                            className="w-full rounded-lg border-2 border-ink px-3 py-2 text-xs text-ink focus:outline-none"
+                                          />
+                                        </div>
+                                        <div>
+                                          <label className="block font-semibold text-ink mb-1.5">Email address</label>
+                                          <input
+                                            type="email"
+                                            placeholder="name@company.com"
+                                            className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-ink focus:outline-none"
+                                          />
+                                        </div>
+                                        <div>
+                                          <label className="block font-semibold text-ink mb-1.5">Role</label>
+                                          <select
+                                            defaultValue="RECRUITER"
+                                            className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-ink focus:outline-none"
+                                          >
+                                            <option value="ADMIN">Admin</option>
+                                            <option value="RECRUITER">Recruiter</option>
+                                            <option value="HIRING_MANAGER">Hiring manager</option>
+                                            <option value="INTERVIEWER">Interviewer</option>
+                                          </select>
+                                        </div>
+                                        <div>
+                                          <label className="block font-semibold text-ink mb-1.5">Title / designation</label>
+                                          <input
+                                            type="text"
+                                            placeholder="e.g. Senior Tech Recruiter"
+                                            className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-ink focus:outline-none"
+                                          />
+                                        </div>
+                                      </div>
+                                      <div>
+                                        <label className="block font-semibold text-ink mb-1.5">Password (optional)</label>
+                                        <div className="relative">
+                                          <input
+                                            type={dummyInviteShowPw ? "text" : "password"}
+                                            className="w-full rounded-lg border border-slate-200 px-3 py-2 pr-14 text-xs text-ink focus:outline-none"
+                                          />
+                                          <button
+                                            type="button"
+                                            onClick={() => setDummyInviteShowPw((v) => !v)}
+                                            className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-[#007EA7] cursor-pointer"
+                                          >
+                                            {dummyInviteShowPw ? "Hide" : "Show"}
+                                          </button>
+                                        </div>
+                                        <p className="text-[11px] text-ink-muted mt-1">
+                                          Leave blank to let them set one on first login.
+                                        </p>
+                                      </div>
+                                    </div>
+                                    <div className="flex items-center justify-end gap-2.5">
+                                      <button
+                                        type="button"
+                                        onClick={() => setDummyInviteOpen(false)}
+                                        className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-ink hover:bg-slate-50 cursor-pointer"
+                                      >
+                                        Cancel
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => setDummyInviteOpen(false)}
+                                        className="rounded-lg bg-[#007EA7] hover:bg-[#0B1B48] px-4 py-2 text-xs font-semibold text-white shadow-sm transition cursor-pointer"
+                                      >
+                                        Add member
+                                      </button>
+                                    </div>
+                                  </div>
+                                </div>
+                              </div>,
+                              document.body,
+                            )}
                         </div>
-                      </div>
-                    )}
+                      );
+                    })()}
 
                     {/* TAB 6: MY PROFILE */}
                     {(activeTab === "settings" || visitedTabs.has("settings")) && (
@@ -5611,6 +6405,159 @@ export function AdminDashboard() {
                           <p className="text-sm text-ink-muted">Manage your profile details and login password.</p>
                         </div>
 
+                        <form onSubmit={handleSaveMyProfile} className="grid grid-cols-1 lg:grid-cols-[290px_1fr] gap-6 items-start">
+                          {/* Left Profile Summary Card */}
+                          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm flex flex-col items-center text-center space-y-3">
+                            <div className="w-16 h-16 rounded-full bg-[#0B1B48] text-white flex items-center justify-center text-xl font-bold">
+                              {(profileName || loggedInAdmin.name)[0]?.toUpperCase() ?? "A"}
+                            </div>
+                            <div>
+                              <h2 className="text-base font-bold text-ink">{profileName || loggedInAdmin.name}</h2>
+                              <p className="text-xs text-ink-muted mt-0.5">{loggedInAdmin.email}</p>
+                            </div>
+                            <span className="rounded-full bg-amber-50 px-3 py-1 text-[11px] font-semibold text-amber-800">
+                              {loggedInAdmin.role === "ADMIN" ? "Admin" : loggedInAdmin.role}
+                            </span>
+                            <div className="w-full rounded-xl bg-slate-50 p-3 text-left">
+                              <div className="text-[10px] font-medium text-ink-muted">Title</div>
+                              <div className="text-xs font-bold text-ink mt-0.5 whitespace-nowrap">
+                                {profileTitle || "Primary Company Administrator"}
+                              </div>
+                            </div>
+                            <div className="w-full rounded-xl bg-slate-50 p-3 text-left">
+                              <div className="text-[10px] font-medium text-ink-muted">Organization</div>
+                              <div className="text-xs font-bold text-ink mt-0.5">{tenant.name}</div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={handleSignOut}
+                              className="w-full rounded-xl border border-slate-200 bg-white py-2 text-xs font-semibold text-ink hover:bg-slate-50 cursor-pointer"
+                            >
+                              Sign out
+                            </button>
+                          </div>
+
+                          {/* Right Column */}
+                          <div className="space-y-5">
+                            {/* Profile details */}
+                            <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm space-y-4">
+                              <h3 className="text-[15px] font-bold text-ink">Profile details</h3>
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+                                <div>
+                                  <label className="block font-semibold text-ink mb-1.5">Full name</label>
+                                  <input
+                                    type="text"
+                                    value={profileName}
+                                    onChange={(e) => setProfileName(e.target.value)}
+                                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-ink focus:border-[#007EA7] focus:outline-none"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="block font-semibold text-ink mb-1.5">Title / designation</label>
+                                  <input
+                                    type="text"
+                                    value={profileTitle}
+                                    onChange={(e) => setProfileTitle(e.target.value)}
+                                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-ink focus:border-[#007EA7] focus:outline-none"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="block font-semibold text-ink mb-1.5">Email address</label>
+                                  <input
+                                    type="email"
+                                    value={loggedInAdmin.email}
+                                    readOnly
+                                    className="w-full rounded-lg border border-slate-200 bg-slate-100 px-3 py-2 text-xs text-ink-muted focus:outline-none"
+                                  />
+                                  <p className="text-[11px] text-ink-muted mt-1">Email cannot be changed.</p>
+                                </div>
+                                <div>
+                                  <label className="block font-semibold text-ink mb-1.5">Role</label>
+                                  <input
+                                    type="text"
+                                    value={loggedInAdmin.role === "ADMIN" ? "Admin" : loggedInAdmin.role}
+                                    readOnly
+                                    className="w-full rounded-lg border border-slate-200 bg-slate-100 px-3 py-2 text-xs text-ink-muted focus:outline-none"
+                                  />
+                                  <p className="text-[11px] text-ink-muted mt-1">Set by your organisation.</p>
+                                </div>
+                                <div className="sm:col-span-2">
+                                  <label className="block font-semibold text-ink mb-1.5">Organization</label>
+                                  <input
+                                    type="text"
+                                    value={tenant.name}
+                                    readOnly
+                                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-ink focus:outline-none"
+                                  />
+                                </div>
+                              </div>
+                              <div className="flex justify-end">
+                                <button
+                                  type="submit"
+                                  className="rounded-xl bg-[#007EA7] hover:bg-[#0B1B48] px-4 py-2 text-xs font-semibold text-white shadow-sm transition cursor-pointer"
+                                >
+                                  Save profile
+                                </button>
+                              </div>
+                            </div>
+
+                            {/* Password */}
+                            <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm space-y-4">
+                              <div>
+                                <h3 className="text-[15px] font-bold text-ink">Password</h3>
+                                <p className="text-xs text-ink-muted mt-0.5">Use at least 8 characters.</p>
+                              </div>
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+                                <div>
+                                  <label className="block font-semibold text-ink mb-1.5">New password</label>
+                                  <div className="relative">
+                                    <input
+                                      type={showProfilePassword ? "text" : "password"}
+                                      value={profilePassword}
+                                      onChange={(e) => setProfilePassword(e.target.value)}
+                                      className="w-full rounded-lg border border-slate-200 px-3 py-2 pr-14 text-xs text-ink focus:border-[#007EA7] focus:outline-none"
+                                    />
+                                    <button
+                                      type="button"
+                                      onClick={() => setShowProfilePassword((v) => !v)}
+                                      className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-[#007EA7] cursor-pointer"
+                                    >
+                                      {showProfilePassword ? "Hide" : "Show"}
+                                    </button>
+                                  </div>
+                                </div>
+                                <div>
+                                  <label className="block font-semibold text-ink mb-1.5">Confirm new password</label>
+                                  <div className="relative">
+                                    <input
+                                      type={showProfileConfirmPassword ? "text" : "password"}
+                                      value={profileConfirmPassword}
+                                      onChange={(e) => setProfileConfirmPassword(e.target.value)}
+                                      className="w-full rounded-lg border border-slate-200 px-3 py-2 pr-14 text-xs text-ink focus:border-[#007EA7] focus:outline-none"
+                                    />
+                                    <button
+                                      type="button"
+                                      onClick={() => setShowProfileConfirmPassword((v) => !v)}
+                                      className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-[#007EA7] cursor-pointer"
+                                    >
+                                      {showProfileConfirmPassword ? "Hide" : "Show"}
+                                    </button>
+                                  </div>
+                                </div>
+                              </div>
+                              <div className="flex justify-end">
+                                <button
+                                  type="submit"
+                                  className="rounded-xl bg-[#007EA7] hover:bg-[#0B1B48] px-4 py-2 text-xs font-semibold text-white shadow-sm transition cursor-pointer"
+                                >
+                                  Update password
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        </form>
+
+                        {false && (
                         <form onSubmit={handleSaveMyProfile} className="space-y-6">
                           <Card className="space-y-4">
                             <div className="flex items-center gap-3 pb-3 border-b border-line">
@@ -5708,6 +6655,7 @@ export function AdminDashboard() {
                             </div>
                           </Card>
                         </form>
+                        )}
                       </div>
                     )}
                   </>

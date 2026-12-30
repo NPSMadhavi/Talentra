@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Check, Eye, File, Mail, Search, X } from "@/components/ui/icons";
@@ -139,6 +140,24 @@ export function OnboardingModule({
 }: OnboardingModuleProps) {
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCandidate, setSelectedCandidate] = useState<OnboardedCandidateRow | null>(null);
+  const [trackerFilter, setTrackerFilter] = useState<"ALL" | "ONBOARDED" | "AWAITING_CANDIDATE" | "AWAITING_HR" | "AWAITING_CONFIRMATION">("ALL");
+  const [trackerPage, setTrackerPage] = useState(1);
+  const [expandedRowRef, setExpandedRowRef] = useState<string | null>(null);
+  const [animateTimeline, setAnimateTimeline] = useState(false);
+  useEffect(() => {
+    setAnimateTimeline(false);
+    if (!expandedRowRef) return;
+    const t = window.setTimeout(() => setAnimateTimeline(true), 30);
+    return () => window.clearTimeout(t);
+  }, [expandedRowRef]);
+  const [viewRow, setViewRow] = useState<{
+    name: string;
+    ref: string;
+    role: string;
+    dept: string;
+    ctc: string;
+    date: string;
+  } | null>(null);
   const [lifecycleApps, setLifecycleApps] = useState<LifecycleOnboardingApp[]>([]);
 
   const loadLifecycleApps = useCallback(async () => {
@@ -218,25 +237,340 @@ export function OnboardingModule({
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-ink">
-            Onboarded Candidates
+            Onboarding Tracker
           </h1>
           <p className="text-sm text-ink-muted">
             Track signed offers and candidate joining dates.
           </p>
         </div>
 
-        {onNavigateToOffers && (
-          <Button
-            variant="ghost"
-            onClick={onNavigateToOffers}
-            className="text-xs font-semibold flex items-center gap-1.5 border border-line self-start sm:self-auto"
-          >
-            <File size={14} />
-            <span>View Offers</span>
-          </Button>
-        )}
+        <div className="flex items-center gap-2.5 self-start sm:self-auto">
+          {onNavigateToOffers && (
+            <button
+              type="button"
+              onClick={onNavigateToOffers}
+              className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-ink hover:bg-slate-50 shadow-sm cursor-pointer"
+            >
+              View Offers
+            </button>
+          )}
+          {onNavigateToPayroll && (
+            <button
+              type="button"
+              onClick={onNavigateToPayroll}
+              className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-ink hover:bg-slate-50 shadow-sm cursor-pointer"
+            >
+              Open HR Payroll →
+            </button>
+          )}
+        </div>
       </div>
 
+      {/* Filter Pills */}
+      {(() => {
+        const rows = filteredCandidates.map((c) => ({
+          initials: c.name
+            .split(/\s+/)
+            .slice(0, 2)
+            .map((p) => p[0]?.toUpperCase() ?? "")
+            .join(""),
+          name: c.name,
+          ref: c.referenceNo || c.id.slice(0, 12),
+          role: c.jobTitle,
+          dept: c.department || "Engineering",
+          ctc: c.annualCtc || "—",
+          date: c.joiningDate || "TBD",
+          dateSub: "Joining date",
+          step: 4,
+          stepLabel: "Step 4 of 4 · Confirmed",
+          status: "ONBOARDED" as "ONBOARDED" | "AWAITING_CANDIDATE" | "AWAITING_HR" | "AWAITING_CONFIRMATION",
+          statusLabel: "✓ Onboarded",
+        }));
+        const filteredRows = rows.filter((r) => {
+          const matchesFilter = trackerFilter === "ALL" || r.status === trackerFilter;
+          const q = searchQuery.trim().toLowerCase();
+          const matchesSearch =
+            !q ||
+            r.name.toLowerCase().includes(q) ||
+            r.role.toLowerCase().includes(q) ||
+            r.dept.toLowerCase().includes(q);
+          return matchesFilter && matchesSearch;
+        });
+        const pageSize = 8;
+        const totalPages = Math.max(1, Math.ceil(filteredRows.length / pageSize));
+        const safePage = Math.min(trackerPage, totalPages);
+        const pageRows = filteredRows.slice((safePage - 1) * pageSize, safePage * pageSize);
+        const onboardedCount = rows.filter((r) => r.status === "ONBOARDED").length;
+        const awaitingCandidateCount = rows.filter((r) => r.status === "AWAITING_CANDIDATE").length;
+        const awaitingHrCount = rows.filter((r) => r.status === "AWAITING_HR").length;
+        const awaitingConfirmCount = rows.filter((r) => r.status === "AWAITING_CONFIRMATION").length;
+
+        return (
+          <>
+            <div className="inline-flex flex-wrap items-center gap-1.5 rounded-xl bg-slate-100/80 p-1">
+              {[
+                { id: "ALL" as const, label: "All", count: rows.length },
+                { id: "ONBOARDED" as const, label: "Onboarded", count: onboardedCount },
+                { id: "AWAITING_CANDIDATE" as const, label: "Awaiting candidate", count: awaitingCandidateCount },
+                { id: "AWAITING_HR" as const, label: "Awaiting HR reply", count: awaitingHrCount },
+                { id: "AWAITING_CONFIRMATION" as const, label: "Awaiting confirmation", count: awaitingConfirmCount },
+              ].map((pill) => {
+                const active = trackerFilter === pill.id;
+                return (
+                  <button
+                    key={pill.id}
+                    type="button"
+                    onClick={() => {
+                      setTrackerFilter(pill.id);
+                      setTrackerPage(1);
+                    }}
+                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                      active ? "bg-[#007EA7] text-white shadow-sm" : "text-ink-muted hover:text-ink"
+                    }`}
+                  >
+                    <span>{pill.label}</span>
+                    <span
+                      className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
+                        active ? "bg-white/20 text-white" : "bg-white text-ink-muted"
+                      }`}
+                    >
+                      {pill.count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm space-y-4">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex items-center gap-2.5">
+                  <h3 className="text-[15px] font-bold text-ink">Joining Tracker</h3>
+                  <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700">
+                    {onboardedCount} of {rows.length} onboarded
+                  </span>
+                </div>
+                <div className="relative w-full sm:w-64">
+                  <Search size={13} className="absolute left-3 top-2.5 text-ink-muted" />
+                  <input
+                    type="text"
+                    placeholder="Search name, role or department..."
+                    value={searchQuery}
+                    onChange={(e) => {
+                      setSearchQuery(e.target.value);
+                      setTrackerPage(1);
+                    }}
+                    className="w-full rounded-lg border border-slate-200 pl-8 pr-3 py-2 text-xs focus:border-[#007EA7] focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="border-b border-slate-200 text-[11px] font-semibold text-ink-muted">
+                      <th className="py-2.5 pr-4">Candidate</th>
+                      <th className="py-2.5 pr-4">Role &amp; dept</th>
+                      <th className="py-2.5 pr-4">Annual CTC</th>
+                      <th className="py-2.5 pr-4">Joining date</th>
+                      <th className="py-2.5 pr-4">Progress</th>
+                      <th className="py-2.5 pr-4">Status</th>
+                      <th className="py-2.5 text-right">Details</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 text-xs">
+                    {pageRows.map((r, i) => {
+                      const isExpanded = expandedRowRef === r.ref;
+                      return (
+                        <>
+                          <tr key={r.name + i} className={isExpanded ? "bg-[#EBF6FA]/70" : "hover:bg-slate-50/60"}>
+                            <td className="py-3.5 pr-4">
+                              <div className="flex items-center gap-3">
+                                <div className="w-8 h-8 rounded-full bg-[#0B1B48] text-white flex items-center justify-center text-[11px] font-bold shrink-0">
+                                  {r.initials}
+                                </div>
+                                <div>
+                                  <div className="font-bold text-ink">{r.name}</div>
+                                  <div className="text-[11px] text-ink-muted">{r.ref}</div>
+                                </div>
+                              </div>
+                            </td>
+                            <td className="py-3.5 pr-4">
+                              <div className="font-bold text-ink">{r.role}</div>
+                              <div className="text-[11px] text-ink-muted">{r.dept}</div>
+                            </td>
+                            <td className="py-3.5 pr-4 font-semibold text-ink">{r.ctc}</td>
+                            <td className="py-3.5 pr-4">
+                              <div className="font-bold text-ink">{r.date}</div>
+                              <div className="text-[11px] text-ink-muted">{r.dateSub}</div>
+                            </td>
+                            <td className="py-3.5 pr-4 min-w-[180px]">
+                              <div className="flex items-center gap-1 mb-1">
+                                {[1, 2, 3, 4].map((seg) => (
+                                  <span
+                                    key={seg}
+                                    className={`h-1.5 flex-1 rounded-full ${
+                                      seg <= r.step
+                                        ? r.step === 4
+                                          ? "bg-emerald-600"
+                                          : "bg-[#007EA7]"
+                                        : "bg-slate-200"
+                                    }`}
+                                  />
+                                ))}
+                              </div>
+                              <div className="text-[11px] text-ink-muted">{r.stepLabel}</div>
+                            </td>
+                            <td className="py-3.5 pr-4">
+                              <span
+                                className={`inline-flex items-center rounded-full px-2.5 py-1 text-[11px] font-semibold ${
+                                  r.status === "ONBOARDED"
+                                    ? "bg-emerald-50 text-emerald-700"
+                                    : r.status === "AWAITING_HR"
+                                      ? "bg-amber-50 text-amber-700"
+                                      : "bg-[#EBF6FA] text-[#007EA7]"
+                                }`}
+                              >
+                                {r.statusLabel}
+                              </span>
+                            </td>
+                            <td className="py-3.5 text-right">
+                              <div className="inline-flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setViewRow({
+                                      name: r.name,
+                                      ref: r.ref,
+                                      role: r.role,
+                                      dept: r.dept,
+                                      ctc: r.ctc,
+                                      date: r.date,
+                                    })
+                                  }
+                                  className="rounded-lg border border-slate-200 bg-white px-3 py-1 text-xs font-semibold text-ink hover:bg-slate-50 cursor-pointer"
+                                >
+                                  View
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setExpandedRowRef(isExpanded ? null : r.ref)}
+                                  className="p-1 rounded hover:bg-slate-100 cursor-pointer"
+                                  aria-label="Toggle timeline"
+                                >
+                                  <svg
+                                    width="14"
+                                    height="14"
+                                    viewBox="0 0 24 24"
+                                    fill="none"
+                                    stroke="#007EA7"
+                                    strokeWidth="2.5"
+                                    strokeLinecap="round"
+                                    strokeLinejoin="round"
+                                    className={`transition-transform ${isExpanded ? "rotate-180" : ""}`}
+                                    aria-hidden="true"
+                                  >
+                                    <polyline points="6 9 12 15 18 9" />
+                                  </svg>
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                          {isExpanded && (
+                            <tr key={r.name + i + "-exp"} className="bg-white">
+                              <td colSpan={7} className="px-6 py-5 border-b border-slate-100">
+                                <div className="grid grid-cols-4 gap-4 relative">
+                                  <div className="absolute top-3.5 left-[12.5%] right-[12.5%] h-0.5 bg-slate-200 overflow-hidden">
+                                    <div
+                                      className="h-full bg-[#007EA7]"
+                                      style={{
+                                        width: animateTimeline
+                                          ? `${Math.min(100, Math.max(0, ((r.step - 1) / 3) * 100))}%`
+                                          : "0%",
+                                        transition: "width 1500ms ease-out",
+                                      }}
+                                    />
+                                  </div>
+                                  {[
+                                    { title: "HR proposed", main: "Jan 12, 2027", sub: "Date sent with the signed offer", done: r.step >= 1, final: false },
+                                    { title: "Candidate requested", main: r.date, sub: "i need an immediate joining", done: r.step >= 2, final: false },
+                                    { title: "HR accepted", main: r.date, sub: "nothing", done: r.step >= 3, final: false },
+                                    { title: "Confirmed", main: "EMP1", sub: "Joining date is final", done: r.step >= 4, final: true },
+                                  ].map((st) => (
+                                    <div key={st.title} className="relative z-10 flex flex-col items-center text-center">
+                                      <div
+                                        className={`w-7 h-7 rounded-full flex items-center justify-center text-white text-xs font-bold mb-2 ${
+                                          st.done
+                                            ? st.final
+                                              ? "bg-emerald-600"
+                                              : "bg-[#007EA7]"
+                                            : "bg-slate-200 text-slate-400"
+                                        }`}
+                                      >
+                                        ✓
+                                      </div>
+                                      <div className="text-[11px] font-medium text-ink-muted">{st.title}</div>
+                                      <div className={`text-xs font-bold mt-0.5 ${st.final && st.done ? "text-emerald-700" : "text-ink"}`}>
+                                        {st.main}
+                                      </div>
+                                      <div className="text-[11px] text-ink-muted mt-0.5">{st.sub}</div>
+                                    </div>
+                                  ))}
+                                </div>
+                              </td>
+                            </tr>
+                          )}
+                        </>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="flex items-center justify-between pt-2 text-xs text-ink-muted">
+                <span>
+                  Showing {filteredRows.length === 0 ? 0 : (safePage - 1) * pageSize + 1}–
+                  {Math.min(safePage * pageSize, filteredRows.length)} of {filteredRows.length}
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={safePage <= 1}
+                    onClick={() => setTrackerPage((p) => Math.max(1, p - 1))}
+                    className="w-7 h-7 rounded-lg border border-slate-200 flex items-center justify-center hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
+                  >
+                    ←
+                  </button>
+                  {Array.from({ length: totalPages }, (_, idx) => idx + 1).map((pg) => (
+                    <button
+                      key={pg}
+                      type="button"
+                      onClick={() => setTrackerPage(pg)}
+                      className={`w-7 h-7 rounded-lg text-xs font-semibold flex items-center justify-center cursor-pointer ${
+                        pg === safePage
+                          ? "bg-[#007EA7] text-white"
+                          : "border border-slate-200 text-ink hover:bg-slate-50"
+                      }`}
+                    >
+                      {pg}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    disabled={safePage >= totalPages}
+                    onClick={() => setTrackerPage((p) => Math.min(totalPages, p + 1))}
+                    className="w-7 h-7 rounded-lg border border-slate-200 flex items-center justify-center hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
+                  >
+                    →
+                  </button>
+                </div>
+              </div>
+            </div>
+          </>
+        );
+      })()}
+
+      {false && (
+      <>
       <OnboardingNegotiationPanel tenant={tenant} onNavigateToPayroll={onNavigateToPayroll} />
 
       {/* Onboarded Candidates List */}
@@ -338,6 +672,8 @@ export function OnboardingModule({
           </div>
         )}
       </Card>
+      </>
+      )}
         </>
       ) : (
         <div className="space-y-6">
@@ -402,6 +738,66 @@ export function OnboardingModule({
           </Card>
         </div>
       )}
+      {viewRow &&
+        createPortal(
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
+            <div className="w-full max-w-2xl rounded-2xl bg-white shadow-2xl overflow-hidden flex min-h-[340px]">
+              <div className="w-56 shrink-0 bg-[#EBF6FA] p-6 flex flex-col">
+                <div className="w-10 h-10 rounded-full bg-white border border-sky-100 flex items-center justify-center text-[#007EA7] mb-4 text-sm">
+                  👤
+                </div>
+                <h3 className="text-lg font-bold text-ink">{viewRow.name}</h3>
+                <p className="text-xs text-ink-muted mt-1 break-all">
+                  {viewRow.name === "Pavan Kumar"
+                    ? "isayipavankumar9@gmail.com"
+                    : `${viewRow.name.toLowerCase().replace(/\s+/g, ".")}@example.com`}
+                </p>
+              </div>
+              <div className="flex-1 p-6 flex flex-col justify-between gap-4">
+                <div className="grid grid-cols-2 gap-3 text-xs">
+                  <div className="rounded-xl border border-slate-200 p-3">
+                    <div className="text-[10px] font-semibold uppercase text-ink-muted">ROLE</div>
+                    <div className="font-bold text-ink mt-1">{viewRow.role}</div>
+                  </div>
+                  <div className="rounded-xl border border-slate-200 p-3">
+                    <div className="text-[10px] font-semibold uppercase text-ink-muted">DEPARTMENT</div>
+                    <div className="font-bold text-ink mt-1">{viewRow.dept}</div>
+                  </div>
+                  <div className="rounded-xl border border-slate-200 p-3">
+                    <div className="text-[10px] font-semibold uppercase text-ink-muted">ANNUAL CTC</div>
+                    <div className="font-bold text-ink mt-1">{viewRow.ctc}</div>
+                  </div>
+                  <div className="rounded-xl border border-slate-200 p-3">
+                    <div className="text-[10px] font-semibold uppercase text-ink-muted">JOINING DATE</div>
+                    <div className="font-bold text-ink mt-1">{viewRow.date}</div>
+                  </div>
+                  <div className="rounded-xl border border-slate-200 p-3">
+                    <div className="text-[10px] font-semibold uppercase text-ink-muted">SIGNED BY</div>
+                    <div className="font-bold text-ink mt-1">{viewRow.name}</div>
+                  </div>
+                  <div className="rounded-xl border border-slate-200 p-3">
+                    <div className="text-[10px] font-semibold uppercase text-ink-muted">SIGNED ON</div>
+                    <div className="font-bold text-ink mt-1">Dec 28, 2026</div>
+                  </div>
+                  <div className="col-span-2 rounded-xl border border-slate-200 p-3">
+                    <div className="text-[10px] font-semibold uppercase text-ink-muted">WORK LOCATION / REF</div>
+                    <div className="font-bold text-ink mt-1">Singapore • Ref: {viewRow.ref}</div>
+                  </div>
+                </div>
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => setViewRow(null)}
+                    className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-ink hover:bg-slate-50 cursor-pointer"
+                  >
+                    Close
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }

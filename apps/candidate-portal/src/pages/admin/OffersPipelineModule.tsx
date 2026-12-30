@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Button } from "@/components/ui/Button";
 import { Pill, type Tone } from "@/components/ui/Card";
 import { API_BASE_URL } from "@/config/apiConfig";
@@ -267,6 +268,17 @@ export function OffersPipelineModule({
     }
   };
   const post = (path: string, json: unknown) => api(tp(tenant.slug, path), { json, portal: "admin" });
+  const [dummyOfferGenerated, setDummyOfferGenerated] = useState(false);
+  const [dummyEditOpen, setDummyEditOpen] = useState(false);
+  const [dummyLetterText, setDummyLetterText] = useState(
+    `PRIVATE & CONFIDENTIAL\n\nDate: 29 December 2026\n\nTo\n\n[Candidate Name]\n\nSubject: Formal Offer of Employment – Full Stack Developer\n\nDear Pavan Kumar,\n\nThis Offer Letter and Agreement (this “Agreement”) is made as of the date stated above (the “Effective Date”) by and between Netopsys AI Pvt Ltd, a company incorporated in India under the Companies Act, 2013 and registered with the Ministry of Corporate Affairs, Government of India (Corporate Identification Number (CIN): U62013TS2025PTC201706), having offices at 14-31/42, Bhavani Colony Gandamguda, Rajendranagar (K.V.Rangareddy), Rajendranagar, Hyderabad-500030, Telangana & PVR Residency, D. No: 39-6-36, Madhavadhara, Visakhapatnam – 530007 (the “Company,” “Employer,” “we,” “us,” or “our”), and you, Mr. Pavan Kumar ...`,
+  );
+  const [dummyEditDraft, setDummyEditDraft] = useState(dummyLetterText);
+  const [dummyCtcOpen, setDummyCtcOpen] = useState(false);
+  const [dummyCtc, setDummyCtc] = useState("12,44,444");
+  const [dummyJoiningDate, setDummyJoiningDate] = useState("");
+  const [dummyCtcDraft, setDummyCtcDraft] = useState("12,44,444");
+  const [dummyJoiningDateDraft, setDummyJoiningDateDraft] = useState("");
 
   const counts = useMemo(() => {
     const c: Record<string, number> = {};
@@ -308,7 +320,12 @@ export function OffersPipelineModule({
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h2 className="text-[24px] font-bold">Offers &amp; Onboarding</h2>
+          <div>
+            <h2 className="text-[26px] font-bold tracking-tight text-ink md:text-[28px]">Offers</h2>
+            <p className="mt-0.5 text-sm text-ink-muted">
+              Review, approve and track candidate offer letters.
+            </p>
+          </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <div className="rounded-xl border border-line bg-white px-3 py-2 text-xs">
@@ -357,30 +374,14 @@ export function OffersPipelineModule({
       )}
       {loadError && <p className="rounded-xl bg-danger-soft px-4 py-3 text-sm text-danger">Could not load the pipeline: {loadError}</p>}
 
-      <div className="flex flex-wrap gap-2">
-        {GROUPS.map((g) => (
-          <button
-            key={g.id}
-            type="button"
-            onClick={() => {
-              setGroup(g.id);
-              setSelectedId(null);
-            }}
-            className={`rounded-full px-4 py-1.5 text-sm font-semibold ${group === g.id ? "bg-ink text-white" : "border border-line bg-white text-ink"}`}
-          >
-            {g.label} <span className="opacity-70">({counts[g.id] ?? 0})</span>
-          </button>
-        ))}
-      </div>
-
+      {data && groupItems.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-slate-200 bg-white p-10 text-center text-xs text-ink-muted">
+          No candidates in this stage yet.
+        </div>
+      ) : (
       <div className="flex flex-wrap items-start gap-5">
         <ul className="flex min-w-[260px] flex-[1_1_300px] flex-col gap-2">
           {!data && !loadError && <li className="text-sm text-ink-muted">Loading…</li>}
-          {data && groupItems.length === 0 && (
-            <li className="rounded-2xl border border-dashed border-line p-5 text-sm text-ink-muted">
-              {group === "final" ? "Candidates appear here once they pass Round 2 and reach the final round." : "Nobody here yet."}
-            </li>
-          )}
           {groupItems.map((item) => (
             <li key={item.id}>
               <button
@@ -433,6 +434,7 @@ export function OffersPipelineModule({
           </div>
         )}
       </div>
+      )}
     </div>
   );
 }
