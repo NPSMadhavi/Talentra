@@ -45,7 +45,7 @@ export async function interviewRoundOptions(tenantId: string): Promise<{ round: 
 }
 
 /** A candidate can't book a time starting sooner than this. */
-export const BOOKING_LEAD_MS = minutes(60);
+export const BOOKING_LEAD_MS = minutes(5);
 const HORIZON_DAYS = 30;
 
 export type UnavailableReason = "FULL" | "CLASH";
@@ -105,17 +105,19 @@ export async function candidateTimes(round: RoundLite, now = new Date()): Promis
   });
   const need = minutes(round.durationMinutes);
   const mine = await otherBookings(prisma, userId, tenantId, round.id);
-  const byStart = new Map<number, { startsAt: Date; capacity: number; free: number }>();
+  const byStart = new Map<number, { startsAt: Date; endsAt: Date; capacity: number; free: number }>();
   for (const r of rows) {
-    if (r.endsAt.getTime() - r.startsAt.getTime() < need) continue; // too short for this round
+    if (r.endsAt.getTime() <= r.startsAt.getTime()) continue;
     const key = r.startsAt.getTime();
-    const g = byStart.get(key) ?? { startsAt: r.startsAt, capacity: 0, free: 0 };
+    const slotEnd = r.endsAt.getTime() - r.startsAt.getTime() < need ? r.endsAt : addMs(r.startsAt, need);
+    const g = byStart.get(key) ?? { startsAt: r.startsAt, endsAt: slotEnd, capacity: 0, free: 0 };
+    if (slotEnd.getTime() > g.endsAt.getTime()) g.endsAt = slotEnd;
     g.capacity += 1;
     if (!r.bookedRoundId) g.free += 1;
     byStart.set(key, g);
   }
   return [...byStart.values()].map((g) => {
-    const endsAt = addMs(g.startsAt, need);
+    const endsAt = g.endsAt;
     const clash = mine.some((b) => overlaps(g.startsAt, endsAt, b.start, b.end));
     const reason: UnavailableReason | undefined = clash ? "CLASH" : g.free === 0 ? "FULL" : undefined;
     return { id: timeId(g.startsAt), startsAt: g.startsAt, endsAt, capacity: g.capacity, free: g.free, available: !reason, reason };
@@ -143,14 +145,15 @@ export async function bookRecruiterTime(round: RoundLite, startsAt: Date, now = 
     await tx.recruiterSlot.updateMany({ where: { bookedRoundId: round.id }, data: { bookedRoundId: null, bookedAt: null } });
 
     const offers = await tx.recruiterSlot.findMany({
-      where: { tenantId, sequence: round.sequence, startsAt, bookedRoundId: null, endsAt: { gte: endsAt } },
+      where: { tenantId, sequence: round.sequence, startsAt, bookedRoundId: null },
       orderBy: { createdAt: "asc" },
       include: { staff: { select: { displayName: true, email: true, admins: { where: { tenantId }, select: { displayName: true, title: true, role: true } } } } },
     });
     for (const offer of offers) {
+      const actualEnd = offer.endsAt.getTime() < endsAt.getTime() ? offer.endsAt : endsAt;
       // A recruiter can't run two booked sessions at once (e.g. a live task and an interview).
       const busy = await tx.recruiterSlot.count({
-        where: { staffUserId: offer.staffUserId, id: { not: offer.id }, bookedRoundId: { not: null }, startsAt: { lt: endsAt }, endsAt: { gt: startsAt } },
+        where: { staffUserId: offer.staffUserId, id: { not: offer.id }, bookedRoundId: { not: null }, startsAt: { lt: actualEnd }, endsAt: { gt: startsAt } },
       });
       if (busy > 0) continue;
       // Conditional claim: if another candidate got this row first, try the next recruiter.
@@ -162,9 +165,9 @@ export async function bookRecruiterTime(round: RoundLite, startsAt: Date, now = 
       await tx.interviewPanelist.deleteMany({ where: { roundId: round.id } });
       await tx.interviewRound.update({
         where: { id: round.id },
-        data: { status: "SCHEDULED", scheduledStart: startsAt, scheduledEnd: endsAt },
+        data: { status: "SCHEDULED", scheduledStart: startsAt, scheduledEnd: actualEnd },
       });
-      return { startsAt, endsAt, staffUserId: null, staffName: null };
+      return { startsAt, endsAt: actualEnd, staffUserId: null, staffName: null };
     }
     throw new HttpError(409, "slot_full", "That time was just taken by another candidate. Please pick another time.");
   });
