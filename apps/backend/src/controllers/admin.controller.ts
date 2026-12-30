@@ -565,6 +565,8 @@ export const listApplications = ah(async (req, res) => {
           id: true,
           status: true,
           hrDecision: true,
+          taskSpec: true,
+          submissionMeta: true,
           aiReport: true,
           submittedAt: true,
           evaluatedAt: true,

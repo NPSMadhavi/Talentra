@@ -232,12 +232,15 @@ export function AssessmentPage() {
   const inv = (isRound2 && round2Project) ? fallbackInv : (q.data || fallbackInv);
 
   if (!isRound2 && q.isPending) return <PageLoader />;
+  if (isRound2 && done) {
+    return <Round2ResultPanel result={round2Result} base={`/${tenant.slug}/applications/${appId}`} />;
+  }
+
   const isHeldError =
     (q.error as any)?.code === "assessment_on_hold" ||
     String((q.error as any)?.message || "").includes("assessment_on_hold") ||
     appStage === "ON_HOLD" ||
-    appStage === "REJECTED" ||
-    appStage === "NOT_SELECTED";
+    ((appStage === "REJECTED" || appStage === "NOT_SELECTED") && !(isRound2 && round2Project?.submittedAt));
   if (isHeldError) {
     return (
       <div className="mx-auto max-w-xl py-10">
@@ -285,10 +288,6 @@ export function AssessmentPage() {
     invalidateApplication(qc, tenant.slug, appId);
     await q.refetch();
   };
-
-  if (isRound2 && done) {
-    return <Round2ResultPanel result={round2Result} base={`/${tenant.slug}/applications/${appId}`} />;
-  }
 
   if (done || inv.status === "SUBMITTED") {
     const review = round1ReviewResult;

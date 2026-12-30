@@ -158,6 +158,12 @@ interface AdminApplicationRecord {
     id: string;
     status: string;
     hrDecision?: string | null;
+    taskSpec?: { title?: string; liveQuestions?: Array<{ id: string; title: string; prompt: string; skillTag?: string; difficulty?: string }> } | null;
+    submissionMeta?: {
+      liveQuestionSummary?: Array<{ id: string; title: string; prompt: string; skillTag?: string; difficulty?: string; answer?: string }>;
+      proctoringAlerts?: Array<{ incidentNumber?: number; eventType?: string; description?: string; severity?: string; source?: string; at?: string }>;
+    } | null;
+    submittedAt?: string | null;
     aiReport?: { overallScore?: number } | null;
   } | null;
   events?: Array<{
@@ -276,15 +282,18 @@ function mapAdminApplication(application: AdminApplicationRecord): ApplicationIt
   const candidateName = application.user.displayName || [profile?.firstName, profile?.lastName].filter(Boolean).join(" ");
   const sr = application.screeningResult && typeof application.screeningResult === "object" ? application.screeningResult : null;
   const latestInvite =
-    application.assessmentInvites?.find((i: any) => i.roundNumber === 1 || i.attempt?.round1Report) ??
+    application.assessmentInvites?.find((i: any) => i.hrReviewStatus === "APPROVED") ??
+    application.assessmentInvites?.find((i: any) => i.attempt?.submittedAt || i.attempt?.round1Report) ??
+    application.assessmentInvites?.find((i: any) => i.roundNumber === 1) ??
     application.assessmentInvites?.[0];
   const isInProgress =
     application.stage === "ASSESSMENT" &&
     (latestInvite?.status === "IN_PROGRESS" || Boolean(latestInvite?.attempt && !latestInvite.attempt.submittedAt));
   const r1Score = typeof latestInvite?.attempt?.autoScore === "number" ? latestInvite.attempt.autoScore : undefined;
   const stagePassedR1 = ["INTERVIEW", "OFFER", "ONBOARDING", "HIRED"].includes(application.stage);
-  const round1Submitted = latestInvite?.status === "SUBMITTED" || stagePassedR1;
-  const round1Passed = latestInvite?.hrReviewStatus === "APPROVED" || stagePassedR1;
+  const round1SelectedFromServer = application.roundStatuses?.rounds?.[0]?.status === "SELECTED";
+  const round1Submitted = latestInvite?.status === "SUBMITTED" || stagePassedR1 || round1SelectedFromServer;
+  const round1Passed = latestInvite?.hrReviewStatus === "APPROVED" || stagePassedR1 || round1SelectedFromServer;
 
   const mappedAnswers =
     Array.isArray(sr?.answers) && sr.answers.length > 0
@@ -361,6 +370,17 @@ function mapAdminApplication(application: AdminApplicationRecord): ApplicationIt
     round2Status: techProj?.status ?? r2Round?.status ?? null,
     round2HrDecision: techProj?.hrDecision ?? r2Round?.hrDecision ?? null,
     round2Score: r2Score,
+    round2Submitted: Boolean(techProj?.submittedAt || r2Round?.status === "COMPLETED"),
+    round2SubmittedAt: techProj?.submittedAt ?? undefined,
+    round2TaskTitle: techProj?.taskSpec?.title ?? null,
+    round2LiveQuestions: Array.isArray(techProj?.submissionMeta?.liveQuestionSummary) && techProj.submissionMeta.liveQuestionSummary.length > 0
+      ? techProj.submissionMeta.liveQuestionSummary
+      : Array.isArray(techProj?.taskSpec?.liveQuestions)
+        ? techProj.taskSpec.liveQuestions
+        : [],
+    round2ProctoringAlerts: Array.isArray(techProj?.submissionMeta?.proctoringAlerts)
+      ? techProj.submissionMeta.proctoringAlerts
+      : [],
     round3Status: r3Round?.status ?? null,
     round3HrDecision: r3Round?.hrDecision ?? null,
     round3HrRecommendation: r3Round?.hrRecommendation ?? null,
@@ -456,6 +476,9 @@ interface ApplicationItem {
   round2Submitted?: boolean;
   round2Passed?: boolean;
   round2SubmittedAt?: string;
+  round2TaskTitle?: string | null;
+  round2LiveQuestions?: Array<{ id: string; title: string; prompt: string; skillTag?: string; difficulty?: string; answer?: string }>;
+  round2ProctoringAlerts?: Array<{ incidentNumber?: number; eventType?: string; description?: string; severity?: string; source?: string; at?: string }>;
   round3Unlocked?: boolean;
   round3Completed?: boolean;
   assessmentTerminated?: boolean;
@@ -1772,11 +1795,13 @@ export function AdminDashboard() {
 
   const [reviewTalentraScoreOpen, setReviewTalentraScoreOpen] = useState(false);
   const [reviewRound1CardOpen, setReviewRound1CardOpen] = useState(false);
+  const [reviewRound2CardOpen, setReviewRound2CardOpen] = useState(false);
   const [reviewRound3Open, setReviewRound3Open] = useState(false);
 
   useEffect(() => {
     setReviewTalentraScoreOpen(false);
     setReviewRound1CardOpen(false);
+    setReviewRound2CardOpen(false);
     setReviewRound3Open(false);
     if (activeReviewApp) {
       setRound3CtcInput(activeReviewApp.finalCtc || activeReviewApp.expectedCtc?.replace(/[^\d,]/g, "") || "120,000");
@@ -4040,7 +4065,10 @@ export function AdminDashboard() {
                         (!isDisqualified &&
                           !["INTERVIEW", "OFFER", "HIRED", "TEST_SUBMITTED", "ASSESSMENT_SUBMITTED"].includes(activeReviewApp.stage) &&
                           (r1ProctoringLogs.length >= 5 || isRound1ProctoringHoldFlag));
-                      const isPassed = ["INTERVIEW", "OFFER", "ONBOARDING", "HIRED"].includes(activeReviewApp.stage);
+                      const isPassed =
+                        ["INTERVIEW", "OFFER", "ONBOARDING", "HIRED"].includes(activeReviewApp.stage) ||
+                        Boolean(activeReviewApp.round1Passed) ||
+                        computeCandidateRoundStatuses(activeReviewApp as unknown as RoundSourceApp).rounds[0]?.status === "SELECTED";
                       const r1Score = isDisqualified ? 0 : (activeReviewApp.round1Score ?? 0);
 
                       return (
@@ -4694,6 +4722,142 @@ export function AdminDashboard() {
                                 )}
                               </div>
                             )}
+
+                          {/* ROUND 2 LIVE TASK: QUESTIONS, ANSWERS & PROCTORING ALERTS */}
+                          {(() => {
+                            const r2Questions = Array.isArray(activeReviewApp.round2LiveQuestions) ? activeReviewApp.round2LiveQuestions : [];
+                            const r2Alerts = Array.isArray(activeReviewApp.round2ProctoringAlerts) ? activeReviewApp.round2ProctoringAlerts : [];
+                            const r2StatusRaw = String((activeReviewApp as any).round2Status || "").toUpperCase();
+                            const r2HrRaw = String((activeReviewApp as any).round2HrDecision || "").toUpperCase();
+                            const r2ScoreVal = (activeReviewApp as any).round2Score;
+                            const showR2 = Boolean(
+                              r2Questions.length > 0 ||
+                                r2Alerts.length > 0 ||
+                                activeReviewApp.round2TaskTitle ||
+                                activeReviewApp.round2Submitted ||
+                                (r2StatusRaw && r2StatusRaw !== "CANCELLED"),
+                            );
+                            if (!showR2) return null;
+                            const r2Passed = r2HrRaw === "APPROVED" || r2StatusRaw === "PASSED";
+                            const r2Rejected = r2HrRaw === "REJECTED" || r2StatusRaw === "REJECTED";
+                            const r2OnHold = r2HrRaw === "ON_HOLD" || r2Alerts.length >= 5;
+                            return (
+                              <div className="rounded-xl border border-line bg-white">
+                                <button
+                                  type="button"
+                                  onClick={() => setReviewRound2CardOpen((v) => !v)}
+                                  className="flex w-full flex-wrap items-center justify-between gap-2 px-4 py-3 text-left"
+                                  aria-expanded={reviewRound2CardOpen}
+                                >
+                                  <div className="flex items-center gap-2.5">
+                                    <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#007EA7] text-white font-bold text-xs">
+                                      R2
+                                    </span>
+                                    <div>
+                                      <h4 className="text-sm font-bold text-ink">
+                                        {activeReviewApp.round2TaskTitle || "Round 2 Live Task"}
+                                      </h4>
+                                      <span className="text-xs text-ink-muted">
+                                        {r2Questions.length} question{r2Questions.length === 1 ? "" : "s"}
+                                        {r2Alerts.length > 0 ? ` · ${r2Alerts.length} alert${r2Alerts.length === 1 ? "" : "s"}` : ""}
+                                      </span>
+                                    </div>
+                                  </div>
+                                  <div className="flex items-center gap-2">
+                                    {r2Alerts.length > 0 && (
+                                      <span className="rounded-full bg-rose-100 text-rose-800 px-2.5 py-0.5 text-xs font-bold">
+                                        {r2Alerts.length} Alert{r2Alerts.length === 1 ? "" : "s"}
+                                      </span>
+                                    )}
+                                    {r2Passed ? (
+                                      <span className="rounded-full bg-teal-100 text-teal-800 px-2.5 py-0.5 text-xs font-bold">
+                                        Selected{typeof r2ScoreVal === "number" ? ` (${Math.round(r2ScoreVal)}%)` : ""}
+                                      </span>
+                                    ) : r2OnHold ? (
+                                      <span className="rounded-full bg-amber-100 text-amber-900 border border-amber-300 px-2.5 py-0.5 text-xs font-bold">
+                                        On Hold · Proctoring Review
+                                      </span>
+                                    ) : r2Rejected ? (
+                                      <span className="rounded-full bg-rose-100 text-rose-800 px-2.5 py-0.5 text-xs font-bold">
+                                        Not Selected{typeof r2ScoreVal === "number" ? ` (${Math.round(r2ScoreVal)}%)` : ""}
+                                      </span>
+                                    ) : activeReviewApp.round2Submitted ? (
+                                      <span className="rounded-full bg-sky-100 text-sky-800 px-2.5 py-0.5 text-xs font-bold">
+                                        Submitted{typeof r2ScoreVal === "number" ? ` (${Math.round(r2ScoreVal)}%)` : ""}
+                                      </span>
+                                    ) : (
+                                      <span className="rounded-full bg-amber-100 text-amber-800 px-2.5 py-0.5 text-xs font-bold">
+                                        {r2StatusRaw === "IN_PROGRESS" ? "In Progress" : "Invited"}
+                                      </span>
+                                    )}
+                                    <svg
+                                      className={`h-4 w-4 shrink-0 text-ink-muted transition-transform duration-200 ${reviewRound2CardOpen ? "rotate-180" : ""}`}
+                                      viewBox="0 0 24 24"
+                                      fill="none"
+                                      stroke="currentColor"
+                                      strokeWidth="2"
+                                      strokeLinecap="round"
+                                      strokeLinejoin="round"
+                                    >
+                                      <path d="m6 9 6 6 6-6" />
+                                    </svg>
+                                  </div>
+                                </button>
+                                {reviewRound2CardOpen && (
+                                  <div className="border-t border-line px-4 py-4 space-y-4">
+                                    {r2Alerts.length > 0 && (
+                                      <div className="rounded-xl border border-rose-200 bg-rose-50/50 p-4 space-y-2 text-xs">
+                                        <div className="flex items-center justify-between gap-2">
+                                          <span className="font-bold text-rose-900">Round 2 Proctoring Alerts</span>
+                                          <span className="rounded-full bg-rose-100 text-rose-800 px-2.5 py-0.5 text-[10px] font-bold">
+                                            {r2Alerts.length} Alert{r2Alerts.length === 1 ? "" : "s"}
+                                          </span>
+                                        </div>
+                                        <div className="space-y-1.5 max-h-60 overflow-y-auto pr-1">
+                                          {r2Alerts.map((log, idx) => (
+                                            <div key={idx} className="flex items-start justify-between gap-3 rounded-lg border border-rose-200 bg-white px-3 py-2">
+                                              <div className="font-semibold text-ink">
+                                                #{log.incidentNumber || idx + 1} · {log.description || log.eventType || "Proctoring Alert"}
+                                              </div>
+                                              <span className="shrink-0 text-[10px] font-mono text-ink-muted">
+                                                {log.at ? new Date(log.at).toLocaleTimeString() : ""}
+                                              </span>
+                                            </div>
+                                          ))}
+                                        </div>
+                                      </div>
+                                    )}
+                                    {r2Questions.length > 0 ? (
+                                      <div className="space-y-2">
+                                        <h5 className="text-xs font-bold text-ink">Assigned Live Task Questions</h5>
+                                        {r2Questions.map((q, idx) => (
+                                          <div key={q.id || idx} className="rounded-xl border border-line bg-white p-3 text-xs space-y-1.5">
+                                            <div className="flex items-start justify-between gap-2">
+                                              <strong className="text-ink">{idx + 1}. {q.title}</strong>
+                                              {(q.skillTag || q.difficulty) && (
+                                                <span className="shrink-0 rounded bg-canvas px-2 py-0.5 text-[10px] font-semibold text-ink-muted">
+                                                  {[q.skillTag, q.difficulty].filter(Boolean).join(" · ")}
+                                                </span>
+                                              )}
+                                            </div>
+                                            <p className="text-ink-2 whitespace-pre-line">{q.prompt}</p>
+                                            {typeof q.answer === "string" && (
+                                              <p className="border-t border-line-soft pt-1.5 text-ink">
+                                                <span className="font-semibold text-ink-muted">Answer: </span>
+                                                {q.answer.trim() ? q.answer : "Not answered yet"}
+                                              </p>
+                                            )}
+                                          </div>
+                                        ))}
+                                      </div>
+                                    ) : (
+                                      <p className="text-xs text-ink-muted">No Round 2 questions attached yet.</p>
+                                    )}
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })()}
 
                           {/* ROUND 3 COMPLETION: ONLY VISIBLE AFTER ROUND 3 INTERVIEW HAS ENDED */}
                           {(() => {

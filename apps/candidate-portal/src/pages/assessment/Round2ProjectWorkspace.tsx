@@ -168,8 +168,26 @@ export function Round2ProjectWorkspace({
   const [liveProgress, setLiveProgress] = useState<Round2LiveQuestionProgressDto | null>(
     () => spec.liveQuestionProgress ?? null,
   );
-  const [camPos, setCamPos] = useState<{ x: number; y: number } | null>(null);
-  const camDragRef = useRef<{ offsetX: number; offsetY: number } | null>(null);
+  const camCardRef = useRef<HTMLElement | null>(null);
+  const [camPos, setCamPos] = useState<{ x: number; y: number }>(() => ({
+    x: typeof window !== "undefined" ? Math.max(12, window.innerWidth - 212) : 1000,
+    y: 80,
+  }));
+  const camDragRef = useRef<{ offsetX: number; offsetY: number; curX: number; curY: number } | null>(null);
+
+  useEffect(() => {
+    const clampCam = () => {
+      const el = camCardRef.current;
+      const w = el?.offsetWidth || 196;
+      const h = el?.offsetHeight || 140;
+      setCamPos((prev) => ({
+        x: Math.max(8, Math.min(window.innerWidth - w - 8, prev.x)),
+        y: Math.max(8, Math.min(window.innerHeight - h - 8, prev.y)),
+      }));
+    };
+    window.addEventListener("resize", clampCam);
+    return () => window.removeEventListener("resize", clampCam);
+  }, []);
   const [liveAnswer, setLiveAnswer] = useState<string>(() => {
     const qId = spec.liveQuestionProgress?.currentQuestion?.id;
     const saved = qId ? readDraft().liveAnswers?.[qId] : undefined;
@@ -653,48 +671,70 @@ export function Round2ProjectWorkspace({
         </div>
       )}
 
-      {/* Draggable Candidate Camera PIP (defaults to top-right) */}
-      <aside
-        style={
-          camPos
-            ? { left: `${camPos.x}px`, top: `${camPos.y}px` }
-            : { right: "16px", top: "80px" }
-        }
-        onPointerDown={(e) => {
-          const rect = e.currentTarget.getBoundingClientRect();
-          camDragRef.current = { offsetX: e.clientX - rect.left, offsetY: e.clientY - rect.top };
-          e.currentTarget.setPointerCapture(e.pointerId);
-        }}
-        onPointerMove={(e) => {
-          if (!camDragRef.current) return;
-          const cardW = 196;
-          const cardH = 140;
-          const x = Math.max(8, Math.min(window.innerWidth - cardW - 8, e.clientX - camDragRef.current.offsetX));
-          const y = Math.max(8, Math.min(window.innerHeight - cardH - 8, e.clientY - camDragRef.current.offsetY));
-          setCamPos({ x, y });
-        }}
-        onPointerUp={(e) => {
-          camDragRef.current = null;
-          e.currentTarget.releasePointerCapture(e.pointerId);
-        }}
-        className="fixed z-30 w-[196px] overflow-hidden rounded-xl border border-line bg-white shadow-lg cursor-grab active:cursor-grabbing select-none touch-none"
-      >
-        <div className="flex items-center justify-between px-2.5 py-1 text-[10px] font-bold">
-          <span className="inline-flex items-center gap-1 text-ink">
-            <span className={clsx("h-1.5 w-1.5 rounded-full", proctor.camera ? "bg-emerald-500 animate-pulse" : "bg-amber-400")} />
-            Camera · Drag
-          </span>
-          <span className={clsx(violationReports.length ? "text-amber-700" : "text-emerald-700")}>
-            {violationReports.length}/5 alerts
-          </span>
-        </div>
-        <div className="relative aspect-video w-full bg-slate-950 pointer-events-none">
-          <video ref={camPreviewRef} autoPlay muted playsInline className="h-full w-full object-cover" />
-          {!proctor.camera && (
-            <div className="absolute inset-0 flex items-center justify-center text-[10px] text-slate-300">Camera starting…</div>
-          )}
-        </div>
-      </aside>
+      {/* Draggable Candidate Camera PIP (portaled to body for smooth clipping-free dragging) */}
+      {createPortal(
+        <aside
+          ref={camCardRef}
+          style={{
+            left: 0,
+            top: 0,
+            transform: `translate3d(${camPos.x}px, ${camPos.y}px, 0)`,
+            willChange: "transform",
+          }}
+          onPointerDown={(e) => {
+            const el = camCardRef.current;
+            if (!el) return;
+            const rect = el.getBoundingClientRect();
+            camDragRef.current = {
+              offsetX: e.clientX - rect.left,
+              offsetY: e.clientY - rect.top,
+              curX: rect.left,
+              curY: rect.top,
+            };
+            el.setPointerCapture(e.pointerId);
+          }}
+          onPointerMove={(e) => {
+            const drag = camDragRef.current;
+            const el = camCardRef.current;
+            if (!drag || !el) return;
+            const cardW = el.offsetWidth || 196;
+            const cardH = el.offsetHeight || 140;
+            const x = Math.max(8, Math.min(window.innerWidth - cardW - 8, e.clientX - drag.offsetX));
+            const y = Math.max(8, Math.min(window.innerHeight - cardH - 8, e.clientY - drag.offsetY));
+            drag.curX = x;
+            drag.curY = y;
+            el.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+          }}
+          onPointerUp={(e) => {
+            const drag = camDragRef.current;
+            if (!drag) return;
+            camDragRef.current = null;
+            e.currentTarget.releasePointerCapture(e.pointerId);
+            setCamPos({ x: drag.curX, y: drag.curY });
+          }}
+          onPointerCancel={() => {
+            camDragRef.current = null;
+          }}
+          className="fixed z-[9995] w-[196px] overflow-hidden rounded-xl border border-line bg-white shadow-lg cursor-grab active:cursor-grabbing select-none touch-none"
+        >
+          <div className="flex items-center justify-between px-2.5 py-1 text-[10px] font-bold">
+            <span className="inline-flex items-center gap-1 text-ink">
+              <span className={clsx("h-1.5 w-1.5 rounded-full", proctor.camera ? "bg-emerald-500 animate-pulse" : "bg-amber-400")} />
+              Camera · Drag
+            </span>
+            <span className={clsx(violationReports.length ? "text-amber-700" : "text-emerald-700")}>
+              {violationReports.length}/5 alerts
+            </span>
+          </div>
+          <div className="relative aspect-video w-full bg-slate-950 pointer-events-none">
+            <video ref={camPreviewRef} autoPlay muted playsInline className="h-full w-full object-cover" />
+            {!proctor.camera && (
+              <div className="absolute inset-0 flex items-center justify-center text-[10px] text-slate-300">Camera starting…</div>
+            )}
+          </div>
+        </aside>,
+        document.body,
+      )}
 
       {/* Split-Screen Workspace: Fits viewport with independent scrolling for Task and Questions/Lab */}
       <div className="grid gap-4 lg:h-[calc(100vh-128px)] lg:grid-cols-12 lg:overflow-hidden items-stretch">

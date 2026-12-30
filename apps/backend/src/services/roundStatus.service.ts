@@ -414,6 +414,26 @@ export async function setRoundStatus(params: {
       await prisma.interviewRound.update({ where: { id: r.id }, data: { status: "CANCELLED" } });
       await releaseRoundSlot(r.id);
     }
+    if (
+      def.kind === "AI_ASSESSMENT" &&
+      app.technicalProject &&
+      !["APPROVED", "REJECTED"].includes(app.technicalProject.hrDecision)
+    ) {
+      await prisma.technicalProjectAssessment.update({
+        where: { id: app.technicalProject.id },
+        data: {
+          status: "GENERATED",
+          hrDecision: "PENDING",
+          startedAt: null,
+          submittedAt: null,
+          submissionFiles: Prisma.DbNull,
+          submissionMeta: Prisma.DbNull,
+          aiReport: Prisma.DbNull,
+          evaluatedAt: null,
+          evaluatedModel: null,
+        },
+      });
+    }
   }
   if (!current.started && status !== "PENDING") {
     throw new HttpError(409, "round_not_started", `The ${name} hasn't started for this candidate yet.`);

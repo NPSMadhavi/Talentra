@@ -202,7 +202,12 @@ export async function openBookableRound(
   tenant: TenantLite,
   opts: { sequence: number; title: string; description: string; minutes: number; roomPrefix: string; panel?: { name: string; title: string } },
 ) {
-  let round = await prisma.interviewRound.findFirst({ where: { applicationId, sequence: opts.sequence }, include: { slots: true } });
+  const existingRows = await prisma.interviewRound.findMany({
+    where: { applicationId, sequence: opts.sequence },
+    include: { slots: true },
+    orderBy: { createdAt: "desc" },
+  });
+  let round = existingRows.find((r) => r.status !== "CANCELLED") ?? existingRows[0] ?? null;
   const now = new Date();
   const bookByAt = new Date(now.getTime() + BOOKING_WINDOW_DAYS * 86_400_000);
   if (!round) {
@@ -221,15 +226,26 @@ export async function openBookableRound(
       },
       include: { slots: true },
     });
-  } else if (round.status === "AWAITING_BOOKING") {
-    await prisma.interviewRound.update({ where: { id: round.id }, data: { bookByAt } });
+  } else if (round.status === "AWAITING_BOOKING" || round.status === "CANCELLED") {
+    await prisma.interviewRound.update({
+      where: { id: round.id },
+      data: {
+        status: "AWAITING_BOOKING",
+        scheduledStart: null,
+        scheduledEnd: null,
+        attendanceJoinedAt: null,
+        attendanceLeftAt: null,
+        hrDecision: "PENDING",
+        bookByAt,
+      },
+    });
   }
   const freeTimes = await prisma.recruiterSlot.count({
     where: {
       tenantId: tenant.id,
       sequence: opts.sequence,
       bookedRoundId: null,
-      startsAt: { gt: new Date(now.getTime() + 3600_000) },
+      startsAt: { gt: new Date(now.getTime() + 5 * 60_000) },
     },
   });
   if (freeTimes === 0) {
