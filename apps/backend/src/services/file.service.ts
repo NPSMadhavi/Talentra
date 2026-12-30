@@ -46,6 +46,18 @@ export async function storeUpload(opts: {
   return storeBuffer({ ...opts, buffer: file.buffer, mime: normalised, originalName: file.originalname });
 }
 
+/** Repair UTF-8 filenames misdecoded as Latin-1 by multipart parsers (e.g., "â" → "–"). */
+function decodeUploadFilename(raw: string): string {
+  const base = path.basename(raw || "file");
+  if (!/[\u00C0-\u00FF]/.test(base)) return base;
+  try {
+    const fixed = Buffer.from(base, "latin1").toString("utf8");
+    return fixed.includes("\uFFFD") ? base : fixed;
+  } catch {
+    return base;
+  }
+}
+
 export async function storeBuffer(opts: {
   buffer: Buffer;
   mime: string;
@@ -63,7 +75,7 @@ export async function storeBuffer(opts: {
       ownerUserId: opts.ownerUserId,
       purpose: opts.purpose,
       storageKey: key,
-      originalName: path.basename(opts.originalName).slice(0, 200),
+      originalName: decodeUploadFilename(opts.originalName).slice(0, 200),
       mimeType: opts.mime,
       sizeBytes: opts.buffer.length,
       sha256: sha256Hex(opts.buffer),

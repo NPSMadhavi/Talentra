@@ -4,7 +4,21 @@ import { Pill, type Tone } from "@/components/ui/Card";
 import { API_BASE_URL } from "@/config/apiConfig";
 import { api, ApiError, fileUrl, tp } from "@/lib/api";
 import { humanizeEnum } from "@/lib/format";
+import { Eye } from "@/components/ui/icons";
 import { OfferSignatureModal, type EmployerSignatureDto } from "./OfferSignatureModal";
+import { DocumentViewerModal, type ViewableDocument } from "./DocumentViewerModal";
+
+/** Repair UTF-8 filenames previously stored as Latin-1 mojibake (e.g., "â" → "–"). */
+function fixDisplayText(text: string): string {
+  if (!text || !/[\u00C0-\u00FF]/.test(text)) return text;
+  try {
+    const bytes = Uint8Array.from([...text].map((ch) => ch.charCodeAt(0) & 0xff));
+    const decoded = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    return decoded;
+  } catch {
+    return text.replace(/â/g, "–").replace(/â/g, "—").replace(/â¦/g, "…").replace(/â/g, "’").replace(/â/g, "‘").replace(/â/g, "“").replace(/â/g, "”");
+  }
+}
 
 type Phase =
   | "AWAITING_BOOKING"
@@ -722,7 +736,24 @@ function OfferSection({
 function DocumentsSection({ item, busy, run, post }: { item: PipelineItem; busy: string | null; run: Runner; post: Poster }) {
   const [rejecting, setRejecting] = useState<string | null>(null);
   const [note, setNote] = useState("");
+  const [viewerOpen, setViewerOpen] = useState(false);
+  const [viewerDocId, setViewerDocId] = useState<string | null>(null);
   const verified = item.documents.filter((d) => d.status === "VERIFIED").length;
+  const viewableDocs: ViewableDocument[] = item.documents
+    .filter((d): d is typeof d & { fileId: string } => Boolean(d.fileId))
+    .map((d) => ({
+      id: d.id,
+      title: d.title,
+      fileId: d.fileId,
+      fileName: fixDisplayText(d.fileName ?? d.title),
+      required: d.required,
+      status: d.status,
+      reviewerNote: d.reviewerNote,
+    }));
+  const orderedViewerDocs = viewerDocId
+    ? [...viewableDocs.filter((d) => d.id === viewerDocId), ...viewableDocs.filter((d) => d.id !== viewerDocId)]
+    : viewableDocs;
+
   return (
     <Section title="Candidate documents" right={<span className="text-xs text-ink-muted">{verified}/{item.documents.length} verified</span>}>
       <ul className="flex flex-col gap-2">
@@ -734,16 +765,36 @@ function DocumentsSection({ item, busy, run, post }: { item: PipelineItem; busy:
                   {d.title} {!d.required && <span className="text-xs font-normal text-ink-muted">(optional)</span>}
                 </p>
                 {d.fileId ? (
-                  <a className="text-xs font-semibold text-brand" href={fileUrl(d.fileId)}>
-                    {d.fileName ?? "Download"}
-                  </a>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setViewerDocId(d.id);
+                      setViewerOpen(true);
+                    }}
+                    className="text-left text-xs font-semibold text-brand hover:underline cursor-pointer"
+                  >
+                    {fixDisplayText(d.fileName ?? "View document")}
+                  </button>
                 ) : (
                   <p className="text-xs text-ink-muted">Not uploaded yet</p>
                 )}
-                {d.aiSummary && <p className="text-[11px] text-ink-muted">AI check: {d.aiSummary}</p>}
-                {d.status === "REJECTED" && d.reviewerNote && <p className="text-[11px] text-danger">Your note: {d.reviewerNote}</p>}
+                {d.aiSummary && <p className="text-[11px] text-ink-muted">AI check: {fixDisplayText(d.aiSummary)}</p>}
+                {d.status === "REJECTED" && d.reviewerNote && <p className="text-[11px] text-danger">Your note: {fixDisplayText(d.reviewerNote)}</p>}
               </div>
               <Pill tone={DOC_TONE[d.status]}>{d.status === "SUBMITTED" ? "To review" : d.status.toLowerCase()}</Pill>
+              {d.fileId && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  icon={<Eye size={14} />}
+                  onClick={() => {
+                    setViewerDocId(d.id);
+                    setViewerOpen(true);
+                  }}
+                >
+                  View
+                </Button>
+              )}
               {d.fileId && d.status !== "VERIFIED" && (
                 <Button size="sm" loading={busy === `verify-${d.id}`} onClick={() => void run(`verify-${d.id}`, () => post(`/lifecycle/documents/${d.id}/verify`, { verified: true }), `“${d.title}” verified.`)}>
                   Verify
@@ -775,6 +826,21 @@ function DocumentsSection({ item, busy, run, post }: { item: PipelineItem; busy:
           </li>
         ))}
       </ul>
+      <DocumentViewerModal
+        open={viewerOpen}
+        candidateName={item.candidate.name}
+        documents={orderedViewerDocs}
+        busyTaskId={busy?.startsWith("verify-") ? busy.slice(7) : null}
+        onClose={() => setViewerOpen(false)}
+        onApprove={(taskId) => {
+          const doc = item.documents.find((x) => x.id === taskId);
+          void run(`verify-${taskId}`, () => post(`/lifecycle/documents/${taskId}/verify`, { verified: true }), `“${doc?.title ?? "Document"}” verified.`);
+        }}
+        onReject={(taskId) => {
+          setViewerOpen(false);
+          setRejecting(taskId);
+        }}
+      />
     </Section>
   );
 }
