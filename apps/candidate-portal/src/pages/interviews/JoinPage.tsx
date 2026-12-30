@@ -50,6 +50,12 @@ export function JoinPage() {
 
   const [left, setLeft] = useState(false);
   useEffect(() => { if (left) exitFullscreen(); }, [left, exitFullscreen]);
+  useEffect(() => {
+    const inLiveCall = Boolean(choices && !left);
+    if (inLiveCall) document.body.classList.add("exam-mode");
+    else document.body.classList.remove("exam-mode");
+    return () => document.body.classList.remove("exam-mode");
+  }, [choices, left]);
   const [passingRound, setPassingRound] = useState(false);
   const proctor = useProctoring(tenant.slug);
   const [r3Violations, setR3Violations] = useState<Array<{ id: string; eventType: string; description: string; timestamp: string }>>([]);
@@ -99,7 +105,9 @@ export function JoinPage() {
     let localStream: MediaStream | null = null;
     navigator.mediaDevices
       .getUserMedia({
-        video: choices.videoDeviceId ? { deviceId: choices.videoDeviceId, width: 640, height: 360 } : { width: 640, height: 360 },
+        video: choices.videoDeviceId
+          ? { deviceId: choices.videoDeviceId, width: { ideal: 1280 }, height: { ideal: 720 } }
+          : { width: { ideal: 1280 }, height: { ideal: 720 } },
         audio: false,
       })
       .then((s) => {
@@ -385,16 +393,6 @@ export function JoinPage() {
                 Interview Active
               </span>
             )}
-            {choices && !left && (
-              <Button
-                size="sm"
-                loading={passingRound}
-                onClick={() => void handleConcludeCall()}
-                className="bg-ink hover:bg-ink-2 text-white font-bold text-xs"
-              >
-                {isRound3 ? "End Interview & Submit Attendance" : "Conclude & Proceed"}
-              </Button>
-            )}
           </div>
         </div>
       </div>
@@ -591,9 +589,18 @@ export function JoinPage() {
             </div>
           )}
         </div>
-      ) : left ? (
+      ) : left || round.data?.status === "COMPLETED" || round.data?.status === "CANCELLED" ? (
         <div className="card flex flex-col items-center gap-4 py-14 text-center">
-          <p className="text-lg font-semibold">{t("interviews.left")}</p>
+          <p className="text-lg font-semibold">
+            {round.data?.status === "COMPLETED" || left
+              ? "Your interview has ended"
+              : "This interview is no longer active"}
+          </p>
+          <p className="text-sm text-ink-muted max-w-sm">
+            {round.data?.status === "COMPLETED" || left
+              ? "Thank you for attending. The hiring team is reviewing your interview and will notify you with the next update."
+              : "Please return to your application for the latest status."}
+          </p>
           <Button
             onClick={() => navigate(`/${tenant.slug}/applications/${appId}`)}
             className="bg-brand text-white font-bold"

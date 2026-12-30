@@ -9,7 +9,27 @@ import {
   useTracks,
   type LocalUserChoices,
 } from "@livekit/components-react";
-import { RoomEvent, Track } from "livekit-client";
+import { RoomEvent, Track, VideoPresets, type RoomOptions } from "livekit-client";
+
+const HD_ROOM_OPTIONS: RoomOptions = {
+  adaptiveStream: false,
+  dynacast: false,
+  videoCaptureDefaults: {
+    resolution: VideoPresets.h1080.resolution,
+  },
+  publishDefaults: {
+    videoCodec: "vp8",
+    simulcast: false,
+    videoEncoding: {
+      maxBitrate: 3_000_000,
+      maxFramerate: 30,
+    },
+    screenShareEncoding: {
+      maxBitrate: 3_500_000,
+      maxFramerate: 30,
+    },
+  },
+};
 import type { JoinTokenDto } from "@verity/shared";
 import { Monitor, Video } from "@/components/ui/icons";
 import "./LiveKitRoom.css";
@@ -206,7 +226,15 @@ export function LiveKitRoom({
         serverUrl={conn.url}
         token={conn.token}
         connect
-        video={choices.videoEnabled ? (choices.videoDeviceId ? { deviceId: choices.videoDeviceId } : true) : false}
+        options={HD_ROOM_OPTIONS}
+        video={
+          choices.videoEnabled
+            ? {
+                ...(choices.videoDeviceId ? { deviceId: choices.videoDeviceId } : {}),
+                resolution: VideoPresets.h1080.resolution,
+              }
+            : false
+        }
         audio={choices.audioEnabled ? (choices.audioDeviceId ? { deviceId: choices.audioDeviceId } : true) : false}
         onDisconnected={onLeave}
         onError={onError}

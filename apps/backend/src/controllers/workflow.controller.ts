@@ -1396,7 +1396,12 @@ export const recordRound3Attendance = ah(async (req, res) => {
     where: { id: round.id },
     data: {
       ...(action === "JOIN" && !round.attendanceJoinedAt ? { attendanceJoinedAt: new Date() } : {}),
-      ...(action === "LEAVE" ? { attendanceLeftAt: new Date() } : {}),
+      ...(action === "LEAVE"
+        ? {
+            attendanceLeftAt: new Date(),
+            ...(round.attendanceJoinedAt ? { status: "COMPLETED" } : {}),
+          }
+        : {}),
       ...(proctoringSummary ? { proctoringSummary: proctoringSummary as Prisma.InputJsonValue } : {}),
     },
   });

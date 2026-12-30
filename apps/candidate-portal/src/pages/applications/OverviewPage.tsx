@@ -296,16 +296,22 @@ export function OverviewPage() {
     ? new Date(o.submittedAt).toLocaleDateString("en-GB", { day: "numeric", month: "short" })
     : "";
 
-  const bookedStartIso =
-    (action?.type === "ATTEND_INTERVIEW" ? action.startsAt : null) ||
-    interviewQuery.data?.scheduledStart ||
-    localBookedSlot?.startsAt ||
-    null;
-  const bookedEndIso =
-    (action?.type === "ATTEND_INTERVIEW" ? action.endsAt : null) ||
-    interviewQuery.data?.scheduledEnd ||
-    localBookedSlot?.endsAt ||
-    null;
+  const interviewClosedOrDone =
+    o.sections?.interviews === "done" ||
+    interviewQuery.data?.status === "COMPLETED" ||
+    interviewQuery.data?.status === "CANCELLED";
+  const bookedStartIso = interviewClosedOrDone
+    ? null
+    : (action?.type === "ATTEND_INTERVIEW" ? action.startsAt : null) ||
+      interviewQuery.data?.scheduledStart ||
+      localBookedSlot?.startsAt ||
+      null;
+  const bookedEndIso = interviewClosedOrDone
+    ? null
+    : (action?.type === "ATTEND_INTERVIEW" ? action.endsAt : null) ||
+      interviewQuery.data?.scheduledEnd ||
+      localBookedSlot?.endsAt ||
+      null;
   const isSlotBooked = Boolean(bookedStartIso) && !changingSlot;
 
   let pillLabel = "Waiting on Talentra";
@@ -458,8 +464,8 @@ export function OverviewPage() {
     nextCta = "Respond to joining date";
     bottomLeft = "";
   } else if (action?.type === "BOOK_INTERVIEW" || action?.type === "ATTEND_INTERVIEW" || currentIdx === 4) {
-    const canJoinNow = isSlotBooked || action?.type === "ATTEND_INTERVIEW";
-    const interviewDone = !canJoinNow && o.sections?.interviews === "done";
+    const canJoinNow = !interviewClosedOrDone && (isSlotBooked || action?.type === "ATTEND_INTERVIEW");
+    const interviewDone = interviewClosedOrDone || (!canJoinNow && o.sections?.interviews === "done");
     if (interviewDone) {
       pillLabel = "Under review";
       pillTone = "wait";

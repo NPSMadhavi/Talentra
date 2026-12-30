@@ -14,7 +14,27 @@ import {
 } from "@livekit/components-react";
 import "@livekit/components-styles";
 import "../interviews/LiveKitRoom.css";
-import { RoomEvent, Track } from "livekit-client";
+import { RoomEvent, Track, VideoPresets, type RoomOptions } from "livekit-client";
+
+const HD_ROOM_OPTIONS: RoomOptions = {
+  adaptiveStream: false,
+  dynacast: false,
+  videoCaptureDefaults: {
+    resolution: VideoPresets.h1080.resolution,
+  },
+  publishDefaults: {
+    videoCodec: "vp8",
+    simulcast: false,
+    videoEncoding: {
+      maxBitrate: 3_000_000,
+      maxFramerate: 30,
+    },
+    screenShareEncoding: {
+      maxBitrate: 3_500_000,
+      maxFramerate: 30,
+    },
+  },
+};
 import type { JoinTokenDto } from "@verity/shared";
 import { api, tp } from "@/lib/api";
 import { Alert, Check, Monitor, Shield, User, Video, X } from "@/components/ui/icons";
@@ -490,8 +510,17 @@ export function AdminInterviewRoomPage() {
     };
   }, [tenantSlug, candidateId]);
 
-  const exitRoom = () => {
+  const exitRoom = async () => {
     exitFullscreen();
+    if (bothJoined && !completedSaved && interviewId && !interviewId.startsWith("int-")) {
+      await Promise.race([
+        api(tp(tenantSlug, `/admin/interviews/${encodeURIComponent(interviewId)}/complete?notify=false`), {
+          method: "POST",
+          json: notes.trim() ? { notes: notes.trim() } : {},
+        }).catch(() => undefined),
+        new Promise((resolve) => window.setTimeout(resolve, 1500)),
+      ]);
+    }
     setChoices(null);
     setConn(null);
     if (window.opener) {
@@ -662,7 +691,15 @@ export function AdminInterviewRoomPage() {
           serverUrl={conn.url}
           token={conn.token}
           connect
-          video={choices.videoEnabled ? (choices.videoDeviceId ? { deviceId: choices.videoDeviceId } : true) : false}
+          options={HD_ROOM_OPTIONS}
+          video={
+            choices.videoEnabled
+              ? {
+                  ...(choices.videoDeviceId ? { deviceId: choices.videoDeviceId } : {}),
+                  resolution: VideoPresets.h1080.resolution,
+                }
+              : false
+          }
           audio={choices.audioEnabled ? (choices.audioDeviceId ? { deviceId: choices.audioDeviceId } : true) : false}
           onDisconnected={exitRoom}
           onError={(e) => setError(String(e))}
