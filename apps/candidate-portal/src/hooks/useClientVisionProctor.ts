@@ -57,8 +57,8 @@ const DETECTOR_PASSES: Array<null | { x: number; y: number; w: number; h: number
 ];
 /** Person boxes from the last full-frame pass are reused on crop ticks for this long. */
 const PERSON_HOLD_MS = 900;
-/** Remote RF-DETR phone hits must be at least this confident to be fused in. */
-const REMOTE_PHONE_MIN_CONFIDENCE = 0.5;
+/** Remote RF-DETR phone hits must be at least this confident to be fused into multi-frame tracking. */
+const REMOTE_PHONE_MIN_CONFIDENCE = 0.38;
 
 const CALIBRATION_STORAGE_KEY = "bh_gaze_calibration_active";
 
@@ -272,13 +272,13 @@ export function useClientVisionProctor({
         const vh = video.videoHeight || 480;
         const nowWall = Date.now();
 
-        // Server RF-DETR only when the in-browser detector could not load (it is costly per candidate).
-        if (!objectDetector && yoloCtx && !yoloInFlight && nowWall - lastYoloCallMs >= 1500) {
+        // Fuse installed remote GPU RF-DETR with local MediaPipe ObjectDetector for maximum phone recall.
+        if (yoloCtx && !yoloInFlight && nowWall - lastYoloCallMs >= 1200) {
           yoloInFlight = true;
           lastYoloCallMs = nowWall;
           try {
             yoloCtx.drawImage(video, 0, 0, yoloCanvas.width, yoloCanvas.height);
-            const imageBase64 = yoloCanvas.toDataURL("image/jpeg", 0.72);
+            const imageBase64 = yoloCanvas.toDataURL("image/jpeg", 0.8);
             void fetch(`/api/t/${encodeURIComponent(resolvedSlug)}/proctoring/object-detect`, {
               method: "POST",
               headers: { "Content-Type": "application/json", "x-verity-csrf": "1" },
@@ -461,7 +461,7 @@ export function useClientVisionProctor({
           } catch {}
         }
 
-        if (yoloActive && nowWall - lastYoloSuccessMs <= 1500) {
+        if (yoloActive && nowWall - lastYoloSuccessMs <= 2500) {
           for (const d of latestYoloDetections) {
             const label = String(d.label || "").toLowerCase();
             const score = Number(d.confidence || 0);

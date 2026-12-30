@@ -481,6 +481,7 @@ interface ApplicationItem {
   round2ProctoringAlerts?: Array<{ incidentNumber?: number; eventType?: string; description?: string; severity?: string; source?: string; at?: string }>;
   round3Unlocked?: boolean;
   round3Completed?: boolean;
+  round3Status?: string | null;
   assessmentTerminated?: boolean;
   round1Score?: number;
   round1QuestionReviews?: AssessmentQuestionReview[];
@@ -4304,6 +4305,7 @@ export function AdminDashboard() {
                           <CandidateRoundStatusesCard
                             overview={computeCandidateRoundStatuses(activeReviewApp as unknown as RoundSourceApp)}
                             savingRound={savingRoundStatus}
+                            interviewCompleted={activeReviewApp.round3Status === "COMPLETED"}
                             onChangeRoundStatus={(round, status) =>
                               void handleUpdateRoundStatus(activeReviewApp, round, status)
                             }

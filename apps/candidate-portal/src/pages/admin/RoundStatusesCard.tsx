@@ -144,10 +144,12 @@ export function CandidateRoundsCell({ overview }: { overview: CandidateRoundsOve
 export function CandidateRoundStatusesCard({
   overview,
   savingRound,
+  interviewCompleted = false,
   onChangeRoundStatus,
 }: {
   overview: CandidateRoundsOverview;
   savingRound: number | null;
+  interviewCompleted?: boolean;
   onChangeRoundStatus: (round: number, status: RoundOutcomeStatus) => void;
 }) {
   return (
@@ -213,9 +215,11 @@ export function CandidateRoundStatusesCard({
                   ? "Not started yet"
                   : r.decidedAt
                     ? `Decided ${fmt(r.decidedAt)}`
-                    : r.scheduledStart
-                      ? `Booked for ${fmt(r.scheduledStart)}`
-                      : "In progress"}
+                    : r.isFinal && r.roundKind === "LIVE_INTERVIEW" && interviewCompleted
+                      ? "Interview completed · Awaiting decision"
+                      : r.scheduledStart
+                        ? `Booked for ${fmt(r.scheduledStart)}`
+                        : "In progress"}
               </p>
 
               <div className="mt-3 pt-3 border-t border-line-soft flex items-center justify-between gap-2">

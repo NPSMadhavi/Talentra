@@ -4,7 +4,6 @@ import {
   RoomAudioRenderer,
   VideoTrack,
   isTrackReference,
-  useChat,
   useLocalParticipant,
   useRoomContext,
   useTracks,
@@ -55,9 +54,6 @@ function LiveElapsedTimer() {
 
 function CandidatePipStage({ onLeave }: { onLeave: () => void }) {
   const { localParticipant, isMicrophoneEnabled, isCameraEnabled, isScreenShareEnabled } = useLocalParticipant();
-  const { chatMessages, send, isSending } = useChat();
-  const [chatOpen, setChatOpen] = useState(false);
-  const [draft, setDraft] = useState("");
 
   const screenTracks = useTracks([{ source: Track.Source.ScreenShare, withPlaceholder: false }]);
   const cameraTracks = useTracks([{ source: Track.Source.Camera, withPlaceholder: false }]);
@@ -83,13 +79,6 @@ function CandidatePipStage({ onLeave }: { onLeave: () => void }) {
   };
   const toggleScreen = () => {
     void localParticipant.setScreenShareEnabled(!isScreenShareEnabled);
-  };
-  const submitChat = (e: React.FormEvent) => {
-    e.preventDefault();
-    const text = draft.trim();
-    if (!text) return;
-    setDraft("");
-    void send(text);
   };
 
   return (
@@ -148,46 +137,6 @@ function CandidatePipStage({ onLeave }: { onLeave: () => void }) {
             </div>
           )}
         </div>
-
-        {/* Optional Chat Drawer */}
-        {chatOpen && (
-          <aside className="flex w-72 shrink-0 flex-col border-l border-[#e3e8ef] bg-white">
-            <div className="border-b border-[#e3e8ef] px-4 py-2.5 text-xs font-bold text-[#0f1b3d]">
-              Messages
-            </div>
-            <div className="flex-1 space-y-2 overflow-y-auto p-3 text-xs">
-              {chatMessages.length === 0 ? (
-                <p className="text-center text-[#5d6985]">No messages yet.</p>
-              ) : (
-                chatMessages.map((m) => (
-                  <div key={m.id} className="rounded-xl bg-[#f4f8fc] px-3 py-2">
-                    <div className="mb-0.5 flex items-center justify-between gap-2 text-[10px] text-[#5d6985]">
-                      <span className="font-bold text-[#0f1b3d]">{m.from?.name || "Participant"}</span>
-                      <span>{new Date(m.timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
-                    </div>
-                    <p className="text-[#0f1b3d] break-words">{m.message}</p>
-                  </div>
-                ))
-              )}
-            </div>
-            <form onSubmit={submitChat} className="flex items-center gap-2 border-t border-[#e3e8ef] p-2.5">
-              <input
-                type="text"
-                value={draft}
-                onChange={(e) => setDraft(e.target.value)}
-                placeholder="Enter a message..."
-                className="min-w-0 flex-1 rounded-lg border border-[#d3dae5] bg-white px-2.5 py-1.5 text-xs text-[#0f1b3d] focus:border-[#007EA7] focus:outline-none"
-              />
-              <button
-                type="submit"
-                disabled={isSending || !draft.trim()}
-                className="rounded-lg bg-[#007EA7] px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
-              >
-                Send
-              </button>
-            </form>
-          </aside>
-        )}
       </div>
 
       {/* Bottom control bar */}
@@ -226,17 +175,6 @@ function CandidatePipStage({ onLeave }: { onLeave: () => void }) {
         >
           <Monitor size={14} />
           <span>{isScreenShareEnabled ? "Stop sharing" : "Share screen"}</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setChatOpen((v) => !v)}
-          className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-semibold transition-colors cursor-pointer ${
-            chatOpen
-              ? "border-[#007EA7] bg-[#e6f4f8] text-[#007EA7]"
-              : "border-[#d3dae5] bg-white text-[#0f1b3d] hover:bg-[#f4f8fc]"
-          }`}
-        >
-          <span>Chat</span>
         </button>
         <button
           type="button"

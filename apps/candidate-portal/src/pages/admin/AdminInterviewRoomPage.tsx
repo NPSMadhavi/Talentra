@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
 import {
   LiveKitRoom as Room,
+  PreJoin,
   RoomAudioRenderer,
   VideoTrack,
   isTrackReference,
@@ -12,6 +13,7 @@ import {
   type LocalUserChoices,
 } from "@livekit/components-react";
 import "@livekit/components-styles";
+import "../interviews/LiveKitRoom.css";
 import { RoomEvent, Track } from "livekit-client";
 import type { JoinTokenDto } from "@verity/shared";
 import { api, tp } from "@/lib/api";
@@ -488,12 +490,19 @@ export function AdminInterviewRoomPage() {
     };
   }, [tenantSlug, candidateId]);
 
-  const [leftCall, setLeftCall] = useState(false);
-  useEffect(() => { if (leftCall) exitFullscreen(); }, [leftCall, exitFullscreen]);
+  const exitRoom = () => {
+    exitFullscreen();
+    setChoices(null);
+    setConn(null);
+    if (window.opener) {
+      window.close();
+      return;
+    }
+    window.location.href = "/admin?tab=interviews";
+  };
 
   const handleJoin = async (userChoices: LocalUserChoices) => {
     enterFullscreen();
-    setLeftCall(false);
     setError(null);
     setJoining(true);
     try {
@@ -609,11 +618,7 @@ export function AdminInterviewRoomPage() {
           {conn && (
             <button
               type="button"
-              onClick={() => {
-                setLeftCall(true);
-                setChoices(null);
-                setConn(null);
-              }}
+              onClick={exitRoom}
               className="rounded-lg bg-rose-600 hover:bg-rose-700 px-3 py-1 text-xs font-bold text-white cursor-pointer"
             >
               Leave
@@ -629,69 +634,27 @@ export function AdminInterviewRoomPage() {
       )}
 
       {!choices || !conn ? (
-        <div className="flex-1 flex items-center justify-center p-6">
-          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-xs space-y-4">
-            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[#E2F5EF] text-[#007EA7]">
-              <Video size={22} />
-            </div>
-            {leftCall ? (
-              <>
-                <div className="space-y-1">
-                  <h2 className="text-base font-bold text-slate-900">Left Interview Room</h2>
-                  <p className="text-xs text-slate-500">
-                    You have disconnected from {candidateName}&apos;s session.
-                  </p>
-                </div>
-                <div className="flex items-center justify-center gap-2 pt-1">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      void handleJoin({
-                        username: interviewerName,
-                        videoEnabled: true,
-                        audioEnabled: true,
-                        videoDeviceId: "",
-                        audioDeviceId: "",
-                      })
-                    }
-                    className="rounded-xl bg-[#007EA7] hover:opacity-90 px-4 py-2 text-xs font-bold text-white cursor-pointer"
-                  >
-                    Rejoin Call
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => window.close()}
-                    className="rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-4 py-2 text-xs font-semibold text-slate-700 cursor-pointer"
-                  >
-                    Close Tab
-                  </button>
-                </div>
-              </>
-            ) : error ? (
-              <>
-                <div className="space-y-1">
-                  <h2 className="text-base font-bold text-slate-900">Unable to Connect</h2>
-                  <p className="text-xs text-slate-500">{error}</p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() =>
-                    void handleJoin({
-                      username: interviewerName,
-                      videoEnabled: true,
-                      audioEnabled: true,
-                      videoDeviceId: "",
-                      audioDeviceId: "",
-                    })
-                  }
-                  className="rounded-xl bg-[#007EA7] hover:opacity-90 px-4 py-2 text-xs font-bold text-white cursor-pointer"
-                >
-                  Retry Connection
-                </button>
-              </>
-            ) : (
-              <div className="space-y-3"><h2 className="text-base font-bold text-slate-900">{joining ? "Joining Interview Room..." : "Ready to join"}</h2><p className="text-xs text-slate-500">{interviewerName} with {candidateName}</p>{!joining && <button type="button" onClick={() => void handleJoin({ username: interviewerName, videoEnabled: true, audioEnabled: true, videoDeviceId: "", audioDeviceId: "" })} className="rounded-xl bg-[#007EA7] px-4 py-2 text-xs font-bold text-white hover:opacity-90">Join Interview</button>}</div>
-            )}
+        <div className="flex-1 flex flex-col items-center justify-center gap-4 p-6">
+          <div className="text-center">
+            <h2 className="text-lg font-bold text-[#0f1b3d]">Ready to join your interview?</h2>
+            <p className="mt-1 text-xs text-[#5d6985]">
+              Check your camera and microphone, then join {candidateName}&apos;s live call.
+            </p>
+          </div>
+          <div
+            data-lk-theme="default"
+            className="talentra-interview-room w-full max-w-xl overflow-hidden rounded-2xl border border-[#e3e8ef] bg-[#F4F8FC] p-4 shadow-xs"
+          >
+            <PreJoin
+              defaults={{
+                username: interviewerName,
+                videoEnabled: true,
+                audioEnabled: true,
+              }}
+              joinLabel={joining ? "Joining..." : "Join Interview"}
+              onSubmit={(c) => void handleJoin(c)}
+              onError={(e) => setError(String(e))}
+            />
           </div>
         </div>
       ) : (
@@ -701,11 +664,7 @@ export function AdminInterviewRoomPage() {
           connect
           video={choices.videoEnabled ? (choices.videoDeviceId ? { deviceId: choices.videoDeviceId } : true) : false}
           audio={choices.audioEnabled ? (choices.audioDeviceId ? { deviceId: choices.audioDeviceId } : true) : false}
-          onDisconnected={() => {
-            setLeftCall(true);
-            setChoices(null);
-            setConn(null);
-          }}
+          onDisconnected={exitRoom}
           onError={(e) => setError(String(e))}
           className="flex-1 min-h-0 flex flex-col"
         >
@@ -713,11 +672,7 @@ export function AdminInterviewRoomPage() {
             candidateName={candidateName}
             interviewerName={interviewerName}
             onBothJoinedChange={setBothJoined}
-            onLeave={() => {
-              setLeftCall(true);
-              setChoices(null);
-              setConn(null);
-            }}
+            onLeave={exitRoom}
             micMuted={micMuted}
             camOff={camOff}
             onToggleMic={() => setMicMuted((m) => !m)}
