@@ -2270,6 +2270,16 @@ export function AdminDashboard() {
   const [dummyDeleteStaff, setDummyDeleteStaff] = useState<{ id: string; name: string; role: string } | null>(null);
   const [dummyInviteOpen, setDummyInviteOpen] = useState(false);
   const [dummyInviteShowPw, setDummyInviteShowPw] = useState(false);
+  const [editCandidatePageApp, setEditCandidatePageApp] = useState<{
+    name: string;
+    email: string;
+    jobTitle: string;
+    phone: string;
+    location: string;
+  } | null>(null);
+  const [profileSubTab, setProfileSubTab] = useState<"score" | "round1" | "liveTask">("score");
+  const [profileViewMoreOpen, setProfileViewMoreOpen] = useState(false);
+  const [profileResumeOpen, setProfileResumeOpen] = useState(false);
   const [staffEmail, setStaffEmail] = useState("");
   const [staffRole, setStaffRole] = useState<"ADMIN" | "RECRUITER" | "INTERVIEWER">("RECRUITER");
 
@@ -3406,8 +3416,8 @@ export function AdminDashboard() {
       </div>
 
       {/* Main Content Area */}
-      <main className={`flex h-screen min-w-0 flex-1 flex-col overflow-hidden ${activeTab === "dashboard" ? "pt-7 px-2 sm:px-2 lg:px-2" : (activeTab === "candidates" && !activeReviewApp) || activeTab === "jobs" || activeTab === "assessments" ? "pt-7 px-2 sm:px-2 lg:px-2" : activeTab === "brutallyScore" || activeTab === "interviews" || activeTab === "offers" || activeTab === "documents" || activeTab === "onboarding" || activeTab === "payroll" || activeTab === "integrations" || activeTab === "staff" || activeTab === "settings" || activeTab === "interviewSlots" || hasActiveSubPage ? "pt-7 px-2 sm:px-2 lg:px-2" : "pt-2 px-4 sm:px-6 lg:px-7"}`}>
-        <div className={`mx-auto flex h-full w-full flex-col gap-2 ${activeTab === "dashboard" || (activeTab === "candidates" && !activeReviewApp) || activeTab === "jobs" || activeTab === "assessments" || activeTab === "brutallyScore" || activeTab === "interviews" || activeTab === "offers" || activeTab === "documents" || activeTab === "onboarding" || activeTab === "payroll" || activeTab === "integrations" || activeTab === "staff" || activeTab === "settings" || activeTab === "interviewSlots" || hasActiveSubPage ? "" : "max-w-[1440px]"}`}>
+      <main className={`flex h-screen min-w-0 flex-1 flex-col overflow-hidden ${activeTab === "dashboard" ? "pt-7 px-2 sm:px-2 lg:px-2" : activeTab === "candidates" || activeTab === "jobs" || activeTab === "assessments" ? "pt-7 px-2 sm:px-2 lg:px-2" : activeTab === "brutallyScore" || activeTab === "interviews" || activeTab === "offers" || activeTab === "documents" || activeTab === "onboarding" || activeTab === "payroll" || activeTab === "integrations" || activeTab === "staff" || activeTab === "settings" || activeTab === "interviewSlots" || hasActiveSubPage ? "pt-7 px-2 sm:px-2 lg:px-2" : "pt-2 px-4 sm:px-6 lg:px-7"}`}>
+        <div className={`mx-auto flex h-full w-full flex-col gap-2 ${activeTab === "dashboard" || activeTab === "candidates" || activeTab === "jobs" || activeTab === "assessments" || activeTab === "brutallyScore" || activeTab === "interviews" || activeTab === "offers" || activeTab === "documents" || activeTab === "onboarding" || activeTab === "payroll" || activeTab === "integrations" || activeTab === "staff" || activeTab === "settings" || activeTab === "interviewSlots" || hasActiveSubPage ? "" : "max-w-[1440px]"}`}>
           {/* Mobile & Tablet Compact Header + Scrollable Nav */}
           <div className="lg:hidden space-y-3 border-b border-line pb-3">
             <div className="flex items-center justify-between gap-3">
@@ -4045,68 +4055,262 @@ export function AdminDashboard() {
                     )}
 
                     {/* TAB 2: CANDIDATES */}
-                    {activeTab === "candidates" && activeReviewApp && (() => {
-                      const r1QuestionReviews = activeReviewApp.round1QuestionReviews || [];
-                      const isDisqualified =
-                        activeReviewApp.stage === "REJECTED" &&
-                        (activeReviewApp.rejectionReason?.includes("Proctoring") ||
-                          activeReviewApp.rejectionReason?.includes("Disqualification") ||
-                          activeReviewApp.holdReason?.includes("proctoring") ||
-                          (activeReviewApp as any).assessmentTerminated);
-                      let r1ProctoringLogs: any[] = Array.isArray((activeReviewApp as any).proctoringReports)
-                        ? (activeReviewApp as any).proctoringReports
-                        : [];
-                      if (r1ProctoringLogs.length === 0) {
-                        try {
-                          const savedReports = localStorage.getItem(`bh_proctoring_reports_${activeReviewApp.id}`);
-                          if (savedReports) {
-                            const parsedReports = JSON.parse(savedReports);
-                            if (Array.isArray(parsedReports)) r1ProctoringLogs = parsedReports;
-                          }
-                        } catch { }
-                      }
-                      const hasRound1QuestionReviews = Array.isArray((activeReviewApp as any).round1QuestionReviews) && (activeReviewApp as any).round1QuestionReviews.length > 0;
-                      const isRound1ProctoringHoldFlag = (() => {
-                        try {
-                          return localStorage.getItem(`bh_assessment_disqualified_${activeReviewApp.id}`) === "1";
-                        } catch {
-                          return false;
-                        }
-                      })();
-                      const hasRound1Activity =
-                        ["ASSESSMENT", "TEST_SUBMITTED", "ASSESSMENT_SUBMITTED", "INTERVIEW", "OFFER", "ONBOARDING", "HIRED"].includes(activeReviewApp.stage) ||
-                        Boolean(activeReviewApp.round1Assigned) ||
-                        Boolean(activeReviewApp.round1Submitted) ||
-                        Boolean(activeReviewApp.round1Passed) ||
-                        hasRound1QuestionReviews ||
-                        r1ProctoringLogs.length > 0 ||
-                        isRound1ProctoringHoldFlag;
-                      const isScreeningOnHold =
-                        activeReviewApp.stage === "ON_HOLD" && !hasRound1Activity;
-                      const isRound1OnHold =
-                        (activeReviewApp.stage === "ON_HOLD" && hasRound1Activity) ||
-                        (!isDisqualified &&
-                          !["INTERVIEW", "OFFER", "HIRED", "TEST_SUBMITTED", "ASSESSMENT_SUBMITTED"].includes(activeReviewApp.stage) &&
-                          (r1ProctoringLogs.length >= 5 || isRound1ProctoringHoldFlag));
-                      const isPassed =
-                        ["INTERVIEW", "OFFER", "ONBOARDING", "HIRED"].includes(activeReviewApp.stage) ||
-                        Boolean(activeReviewApp.round1Passed) ||
-                        computeCandidateRoundStatuses(activeReviewApp as unknown as RoundSourceApp).rounds[0]?.status === "SELECTED";
-                      const r1Score = isDisqualified ? 0 : (activeReviewApp.round1Score ?? 0);
+                    {activeTab === "candidates" && editCandidatePageApp && (
+                      <div className="space-y-5">
+                        <div className="flex items-center gap-3">
+                          <button
+                            type="button"
+                            onClick={() => setEditCandidatePageApp(null)}
+                            className="inline-flex items-center justify-center p-1 text-ink hover:text-[#007EA7] transition-colors cursor-pointer"
+                            aria-label="Go back"
+                          >
+                            <svg className="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+                              <path d="M19 12H5" />
+                              <path d="m12 19-7-7 7-7" />
+                            </svg>
+                          </button>
+                          <div>
+                            <h1 className="text-2xl font-bold tracking-tight text-ink">Edit candidate</h1>
+                            <p className="text-xs text-ink-muted">Editing {editCandidatePageApp.name}</p>
+                          </div>
+                        </div>
+
+                        {/* Account */}
+                        <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm space-y-4">
+                          <h2 className="text-sm font-bold text-ink">Account</h2>
+                          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+                            <div>
+                              <label className="block font-semibold text-ink mb-1.5">Email</label>
+                              <input
+                                type="email"
+                                readOnly
+                                value={editCandidatePageApp.email}
+                                className="w-full rounded-lg border border-slate-200 bg-slate-100 px-3 py-2 text-xs text-ink-muted focus:outline-none"
+                              />
+                              <p className="text-[11px] text-ink-muted mt-1">
+                                The email is used for sign-in and notifications. Only the candidate can change it.
+                              </p>
+                            </div>
+                            <div>
+                              <label className="block font-semibold text-ink mb-1.5">Username</label>
+                              <input
+                                type="text"
+                                readOnly
+                                value={editCandidatePageApp.email.split("@")[0]}
+                                className="w-full rounded-lg border border-slate-200 bg-slate-100 px-3 py-2 text-xs text-ink-muted focus:outline-none"
+                              />
+                            </div>
+                            <div>
+                              <label className="block font-semibold text-ink mb-1.5">Applied for</label>
+                              <input
+                                type="text"
+                                readOnly
+                                value={editCandidatePageApp.jobTitle}
+                                className="w-full rounded-lg border border-slate-200 bg-slate-100 px-3 py-2 text-xs text-ink-muted focus:outline-none"
+                              />
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Personal details */}
+                        <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm space-y-4">
+                          <h2 className="text-sm font-bold text-ink">Personal details</h2>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-4 text-xs">
+                            <div>
+                              <label className="block font-semibold text-ink mb-1.5">First name *</label>
+                              <input
+                                type="text"
+                                defaultValue={editCandidatePageApp.name.split(" ")[0] || "Pavan"}
+                                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-ink focus:border-[#007EA7] focus:outline-none"
+                              />
+                            </div>
+                            <div>
+                              <label className="block font-semibold text-ink mb-1.5">Last name *</label>
+                              <input
+                                type="text"
+                                defaultValue={editCandidatePageApp.name.split(" ").slice(1).join(" ") || "Kumar"}
+                                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-ink focus:border-[#007EA7] focus:outline-none"
+                              />
+                            </div>
+                            <div>
+                              <label className="block font-semibold text-ink mb-1.5">Phone number *</label>
+                              <input
+                                type="text"
+                                defaultValue={editCandidatePageApp.phone}
+                                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-ink focus:border-[#007EA7] focus:outline-none"
+                              />
+                            </div>
+                            <div>
+                              <label className="block font-semibold text-ink mb-1.5">Current city *</label>
+                              <input
+                                type="text"
+                                defaultValue={editCandidatePageApp.location}
+                                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-ink focus:border-[#007EA7] focus:outline-none"
+                              />
+                            </div>
+                            <div>
+                              <label className="block font-semibold text-ink mb-1.5">Date of birth</label>
+                              <input
+                                type="date"
+                                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-ink focus:border-[#007EA7] focus:outline-none"
+                              />
+                            </div>
+                            <div>
+                              <label className="block font-semibold text-ink mb-1.5">Gender</label>
+                              <select className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-ink focus:border-[#007EA7] focus:outline-none">
+                                <option value="">Select...</option>
+                                <option value="Male">Male</option>
+                                <option value="Female">Female</option>
+                                <option value="Other">Other</option>
+                              </select>
+                            </div>
+                          </div>
+
+                          <div className="text-xs">
+                            <label className="block font-semibold text-ink mb-1.5">Address</label>
+                            <input
+                              type="text"
+                              placeholder="House, street, area"
+                              className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-ink focus:border-[#007EA7] focus:outline-none"
+                            />
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
+                            <div>
+                              <label className="block font-semibold text-ink mb-1.5">State</label>
+                              <input
+                                type="text"
+                                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-ink focus:border-[#007EA7] focus:outline-none"
+                              />
+                            </div>
+                            <div>
+                              <label className="block font-semibold text-ink mb-1.5">Country</label>
+                              <input
+                                type="text"
+                                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-ink focus:border-[#007EA7] focus:outline-none"
+                              />
+                            </div>
+                            <div>
+                              <label className="block font-semibold text-ink mb-1.5">PIN / postal code</label>
+                              <input
+                                type="text"
+                                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-ink focus:border-[#007EA7] focus:outline-none"
+                              />
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Education */}
+                        <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm space-y-3">
+                          <h2 className="text-sm font-bold text-ink">Education</h2>
+                          <button
+                            type="button"
+                            className="rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-ink hover:bg-slate-50 cursor-pointer"
+                          >
+                            + Add qualification
+                          </button>
+                        </div>
+
+                        {/* Experience and skills */}
+                        <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm space-y-4">
+                          <h2 className="text-sm font-bold text-ink">Experience and skills</h2>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
+                            <div>
+                              <label className="block font-semibold text-ink mb-1.5">Total experience</label>
+                              <select
+                                defaultValue="2-5 years"
+                                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-ink focus:border-[#007EA7] focus:outline-none"
+                              >
+                                <option value="Fresher">Fresher</option>
+                                <option value="0-2 years">0-2 years</option>
+                                <option value="2-5 years">2–5 years</option>
+                                <option value="5+ years">5+ years</option>
+                              </select>
+                            </div>
+                            <div>
+                              <label className="block font-semibold text-ink mb-1.5">Notice period</label>
+                              <select className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-ink focus:border-[#007EA7] focus:outline-none">
+                                <option value="">Select...</option>
+                                <option value="Immediate">Immediate</option>
+                                <option value="15 days">15 days</option>
+                                <option value="30 days">30 days</option>
+                                <option value="60 days">60 days</option>
+                              </select>
+                            </div>
+                            <div>
+                              <label className="block font-semibold text-ink mb-1.5">Current company</label>
+                              <input
+                                type="text"
+                                placeholder="Leave empty for freshers"
+                                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-ink focus:border-[#007EA7] focus:outline-none"
+                              />
+                            </div>
+                            <div>
+                              <label className="block font-semibold text-ink mb-1.5">Current designation</label>
+                              <input
+                                type="text"
+                                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-ink focus:border-[#007EA7] focus:outline-none"
+                              />
+                            </div>
+                          </div>
+
+                          <div className="text-xs">
+                            <label className="block font-semibold text-ink mb-1.5">Skills</label>
+                            <input
+                              type="text"
+                              placeholder="Separate skills with commas"
+                              className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-ink focus:border-[#007EA7] focus:outline-none"
+                            />
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+                            <div>
+                              <label className="block font-semibold text-ink mb-1.5">LinkedIn profile</label>
+                              <input
+                                type="text"
+                                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-ink focus:border-[#007EA7] focus:outline-none"
+                              />
+                            </div>
+                            <div>
+                              <label className="block font-semibold text-ink mb-1.5">Portfolio or GitHub</label>
+                              <input
+                                type="text"
+                                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-ink focus:border-[#007EA7] focus:outline-none"
+                              />
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex justify-end">
+                          <button
+                            type="button"
+                            onClick={() => setEditCandidatePageApp(null)}
+                            className="rounded-xl bg-[#007EA7] hover:bg-[#0B1B48] px-5 py-2.5 text-xs font-semibold text-white shadow-sm transition cursor-pointer"
+                          >
+                            Save changes
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {activeTab === "candidates" && activeReviewApp && !editCandidatePageApp && (() => {
+                      const name = activeReviewApp.candidateName || activeReviewApp.email.split("@")[0] || "Candidate";
+                      const initials = name
+                        .split(/\s+/)
+                        .slice(0, 2)
+                        .map((p) => p[0]?.toUpperCase() ?? "")
+                        .join("");
 
                       return (
-                        <div className="space-y-6">
-                          {/* Full-page Header with Back Button */}
+                        <div className="w-full space-y-5">
+                          {/* Header */}
                           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                             <div className="flex items-center gap-3">
                               <button
                                 type="button"
-                                title="Go back"
+                                onClick={() => setActiveReviewApp(null)}
+                                className="inline-flex items-center justify-center p-1 text-ink hover:text-[#007EA7] transition-colors cursor-pointer"
                                 aria-label="Go back"
-                                onClick={() => {
-                                  setActiveReviewApp(null);
-                                }}
-                                className="inline-flex items-center justify-center p-1 text-ink hover:text-brand transition-colors cursor-pointer"
                               >
                                 <svg className="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
                                   <path d="M19 12H5" />
@@ -4114,849 +4318,483 @@ export function AdminDashboard() {
                                 </svg>
                               </button>
                               <div>
-                                <h1 className="text-xl font-bold tracking-tight text-ink">
-                                  Candidate Profile
-                                </h1>
+                                <h1 className="text-2xl font-bold tracking-tight text-ink">{name}</h1>
+                                <p className="text-xs text-ink-muted">
+                                  Candidate Profile · {activeReviewApp.jobTitle || "Chemical Engineer"}
+                                </p>
                               </div>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setEditCandidatePageApp({
+                                    name,
+                                    email: activeReviewApp.email,
+                                    jobTitle: activeReviewApp.jobTitle || "Chemical Engineer",
+                                    phone: activeReviewApp.phone || "+91 34567 89898",
+                                    location: "Visakhapatnam",
+                                  })
+                                }
+                                className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-ink hover:bg-slate-50 shadow-sm cursor-pointer"
+                              >
+                                Edit candidate
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => requestDeleteCandidate(activeReviewApp)}
+                                className="rounded-xl border border-rose-200 bg-white px-3.5 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-50 shadow-sm cursor-pointer"
+                              >
+                                Delete
+                              </button>
                             </div>
                           </div>
 
-                          {/* Candidate pipeline */}
-                          {/* Candidate Header & Applied Role Card */}
-                          <div className="rounded-2xl border border-line bg-white shadow-xs">
-                            <div className="flex flex-wrap items-start justify-between gap-4 p-5">
-                              <div className="flex items-center gap-4 min-w-0">
-                                <Avatar name={activeReviewApp.candidateName || activeReviewApp.email} size={52} />
-                                <div className="min-w-0 space-y-1">
-                                  <h2 className="text-lg font-bold text-ink truncate">
-                                    {activeReviewApp.candidateName || activeReviewApp.email.split("@")[0]}
-                                  </h2>
-                                  <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1 text-xs text-ink-muted">
-                                    <a
-                                      href={`mailto:${activeReviewApp.email}`}
-                                      className="text-brand hover:underline inline-flex items-center gap-1.5 font-medium"
-                                    >
-                                      <Mail size={13} />
-                                      <span>{activeReviewApp.email}</span>
-                                    </a>
-                                    {activeReviewApp.phone && <span>{activeReviewApp.phone}</span>}
-                                    {activeReviewApp.city && (
-                                      <span className="inline-flex items-center gap-1">
-                                        <Pin size={13} />
-                                        <span>{activeReviewApp.city}</span>
-                                      </span>
-                                    )}
+                          {/* 8-Step Progress Bar */}
+                          <div className="rounded-2xl border border-slate-200 bg-white px-6 py-4 shadow-sm">
+                            <div className="grid grid-cols-8 gap-2 relative">
+                              <div className="absolute top-3.5 left-[6%] right-[6%] h-0.5 bg-slate-200">
+                                <div className="h-full bg-emerald-600 w-[57%]" />
+                              </div>
+                              {[
+                                { label: "Applied", sub: "", state: "done" },
+                                { label: "In review", sub: "", state: "done" },
+                                { label: "ROUND 1", sub: "Assessment", state: "done" },
+                                { label: "ROUND 2", sub: "Live task", state: "done" },
+                                { label: "ROUND 3", sub: "Interview", state: "current" },
+                                { label: "Offer", sub: "", state: "todo" },
+                                { label: "Onboarding", sub: "", state: "todo" },
+                                { label: "Hired", sub: "", state: "todo" },
+                              ].map((st, idx) => (
+                                <div key={idx} className="relative z-10 flex flex-col items-center text-center">
+                                  <div
+                                    className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold mb-1.5 ${
+                                      st.state === "done"
+                                        ? "bg-emerald-600 text-white"
+                                        : st.state === "current"
+                                          ? "bg-[#007EA7] text-white"
+                                          : "bg-white border border-slate-200 text-slate-300"
+                                    }`}
+                                  >
+                                    {st.state === "done" ? "✓" : st.state === "current" ? "3" : "•"}
+                                  </div>
+                                  <div className="text-[10px] font-semibold text-ink">{st.label}</div>
+                                  {st.sub && <div className="text-[10px] text-ink-muted">{st.sub}</div>}
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+
+                          {/* 2-Column Layout */}
+                          <div className="grid grid-cols-1 lg:grid-cols-[260px_1fr] gap-5 items-start">
+                            {/* Left Sidebar */}
+                            <div className="space-y-4">
+                              <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
+                                <div className="flex flex-col items-center text-center space-y-2">
+                                  <div className="w-14 h-14 rounded-2xl bg-[#0B1B48] text-white flex items-center justify-center text-lg font-bold">
+                                    {initials || "PK"}
+                                  </div>
+                                  <div className="font-bold text-sm text-ink">{name}</div>
+                                  <span className="rounded-full bg-[#EBF6FA] px-3 py-0.5 text-[11px] font-semibold text-[#007EA7]">
+                                    {activeReviewApp.jobTitle || "Chemical Engineer"}
+                                  </span>
+                                </div>
+
+                                <div className="space-y-2.5 border-t border-slate-100 pt-3 text-xs">
+                                  <div>
+                                    <div className="text-[10px] text-ink-muted">Email</div>
+                                    <div className="font-semibold text-ink break-all">{activeReviewApp.email}</div>
+                                  </div>
+                                  <div>
+                                    <div className="text-[10px] text-ink-muted">Phone</div>
+                                    <div className="font-semibold text-ink">{activeReviewApp.phone || "+91 34567 89898"}</div>
+                                  </div>
+                                  <div>
+                                    <div className="text-[10px] text-ink-muted">Current city</div>
+                                    <div className="font-semibold text-ink">Visakhapatnam</div>
+                                  </div>
+                                  <div>
+                                    <div className="text-[10px] text-ink-muted">Job location</div>
+                                    <div className="font-semibold text-ink">Visakhapatnam</div>
+                                  </div>
+                                  <div>
+                                    <div className="text-[10px] text-ink-muted">Applied</div>
+                                    <div className="font-semibold text-ink">Wed, 30 Dec 2026 · 12:56 pm</div>
                                   </div>
                                 </div>
-                              </div>
-                              <div className="flex items-center gap-3">
+
                                 <button
                                   type="button"
-                                  onClick={() => setViewingProfileCandidate(activeReviewApp)}
-                                  className="text-sm font-semibold text-brand hover:underline cursor-pointer transition-colors"
+                                  onClick={() => setProfileViewMoreOpen(true)}
+                                  className="w-full rounded-xl border border-slate-200 bg-white py-2 text-xs font-semibold text-ink hover:bg-slate-50 cursor-pointer"
                                 >
                                   View more
                                 </button>
-                                <Button size="sm" variant="ghost" onClick={() => handleOpenEditCandidate(activeReviewApp)}>
-                                  <Pencil size={13} /> Edit candidate
-                                </Button>
                               </div>
-                            </div>
 
-                            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-line-soft px-5 py-3 text-xs">
-                              <span className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
-                                {isProfileOnlyApp(activeReviewApp) ? "Status" : "Applied Role"}
-                              </span>
-                              <span className="font-bold text-ink">
-                                {isProfileOnlyApp(activeReviewApp) ? "Registered \u2014 hasn\u2019t applied to a job yet" : activeReviewApp.jobTitle}
-                              </span>
-                              {activeReviewApp.city && <span className="text-ink-muted">{activeReviewApp.city}</span>}
-                              <span className="text-ink-muted">
-                                {isProfileOnlyApp(activeReviewApp) ? "Registered" : "Applied"} {formatAppliedTime(activeReviewApp.submittedAt)}
-                                {activeReviewApp.submittedAt && !Number.isNaN(new Date(activeReviewApp.submittedAt).getTime())
-                                  ? ` · ${new Intl.DateTimeFormat("en-IN", {
-                                    weekday: "short",
-                                    day: "numeric",
-                                    month: "short",
-                                    hour: "numeric",
-                                    minute: "2-digit",
-                                    hour12: true,
-                                  }).format(new Date(activeReviewApp.submittedAt))}`
-                                  : ""}
-                              </span>
-                            </div>
-                          </div>
-
-                          {isProfileOnlyApp(activeReviewApp) ? (
-                            <div className="rounded-2xl border border-dashed border-line bg-white px-5 py-4 shadow-xs">
-                              <h3 className="text-sm font-bold text-ink">No application yet</h3>
-                              <p className="mt-1 text-xs text-ink-muted">
-                                This person created an account but hasn&rsquo;t applied to any job. Rounds, scores and actions
-                                will appear here once they apply.
-                              </p>
-                            </div>
-                          ) : (
-                          <>
-                          {/* Candidate Pipeline Card */}
-                          {(() => {
-                            const pipelineSteps = [
-                              { key: "SUBMITTED", label: "Applied", badge: "check" as const },
-                              { key: "IN_REVIEW", label: "In review", badge: "dot" as const },
-                              { key: "ROUND_1", sub: "ROUND 1", label: "Assessment", badge: "num" as const, num: 1 },
-                              { key: "ROUND_2", sub: "ROUND 2", label: "Live Task", badge: "num" as const, num: 2 },
-                              { key: "ROUND_3", sub: "ROUND 3", label: "Interview", badge: "num" as const, num: 3 },
-                              { key: "OFFER", label: "Offer", badge: "dot" as const },
-                              { key: "ONBOARDING", label: "Onboarding", badge: "dot" as const },
-                              { key: "HIRED", label: "Hired", badge: "dot" as const },
-                            ];
-                            const stageUpper = String(activeReviewApp.stage || "").toUpperCase();
-                            const activeSeq = (activeReviewApp as any).activeRoundSequence as number | undefined;
-                            const roundOverview = computeCandidateRoundStatuses(activeReviewApp as unknown as RoundSourceApp);
-                            const anyRoundStarted = roundOverview.rounds.some((r) => r.started || r.status !== "PENDING");
-                            const roundStepIdx = anyRoundStarted
-                              ? Math.min(1 + Math.max(1, roundOverview.currentRound), 4)
-                              : 1;
-                            const isRejected =
-                              stageUpper === "REJECTED" ||
-                              stageUpper === "DISQUALIFIED" ||
-                              stageUpper === "WITHDRAWN" ||
-                              stageUpper === "NOT_SELECTED";
-                            const isOnHold =
-                              stageUpper === "ON_HOLD" ||
-                              (anyRoundStarted && !roundOverview.completed && roundOverview.currentStatus === "ON_HOLD");
-                            const normalizedIdx =
-                              stageUpper === "APPLIED" || stageUpper === "SUBMITTED" || stageUpper === "DRAFT" ? 0
-                                : stageUpper === "IN_REVIEW" || stageUpper === "SHORTLISTED" || stageUpper === "SCREENING" ? 1
-                                  : stageUpper === "ON_HOLD" ? roundStepIdx
-                                    : stageUpper === "ASSESSMENT" || stageUpper === "BRUTALLY_SCORE" || stageUpper === "ROUND_1" || stageUpper === "TEST_SUBMITTED" || stageUpper === "ASSESSMENT_SUBMITTED"
-                                      ? (anyRoundStarted ? roundStepIdx : 2)
-                                      : stageUpper === "ROUND_1_PASSED" || stageUpper === "ROUND_2" || stageUpper === "LIVE_TASK"
-                                        ? (anyRoundStarted ? roundStepIdx : 3)
-                                        : stageUpper === "ROUND_3" || stageUpper === "INTERVIEW" || stageUpper === "INTERVIEWING"
-                                          ? (anyRoundStarted ? roundStepIdx : activeSeq === 2 ? 3 : 4)
-                                          : stageUpper === "OFFER" || stageUpper === "OFFER_SENT" ? 5
-                                            : stageUpper === "ONBOARDING" ? 6
-                                              : stageUpper === "HIRED" || stageUpper === "COMPLETED" ? 7
-                                                : 1;
-                            return (
-                              <div className="rounded-2xl border border-line bg-white px-5 py-5 shadow-xs overflow-x-auto">
-                                <ol className="grid min-w-[700px] grid-cols-8 gap-0 sm:min-w-0">
-                                  {pipelineSteps.map((step, i) => {
-                                    const done = !isRejected && i < normalizedIdx;
-                                    const active = !isRejected && i === normalizedIdx;
-                                    return (
-                                      <li key={step.key} className="relative flex min-w-0 flex-col items-center gap-1.5 text-center">
-                                        {i < pipelineSteps.length - 1 && (
-                                          <span
-                                            aria-hidden="true"
-                                            className={`absolute left-1/2 right-[-50%] top-[18px] z-0 h-0.5 ${done ? "bg-emerald-600" : "bg-line"
-                                              }`}
-                                          />
-                                        )}
-                                        <span
-                                          className={`relative z-10 flex h-9 w-9 shrink-0 items-center justify-center rounded-full border text-xs font-bold transition-all ${done
-                                              ? "border-emerald-600 bg-emerald-600 text-white"
-                                              : active && isOnHold
-                                                ? "border-amber-500 bg-amber-500 text-white ring-4 ring-amber-100"
-                                                : active
-                                                  ? "border-teal-700 bg-teal-700 text-white ring-4 ring-teal-50"
-                                                  : "border-line bg-white text-ink-muted"
-                                            }`}
-                                        >
-                                          {done ? (
-                                            <Check size={15} />
-                                          ) : step.badge === "num" ? (
-                                            step.num
-                                          ) : (
-                                            <span
-                                              className={`h-2 w-2 rounded-full ${active ? "bg-white" : "bg-slate-300"
-                                                }`}
-                                            />
-                                          )}
-                                        </span>
-                                        <div className="space-y-0.5 px-1">
-                                          {step.sub && (
-                                            <span className="block text-[9px] font-semibold uppercase tracking-wider text-ink-muted leading-none">
-                                              {step.sub}
-                                            </span>
-                                          )}
-                                          <span
-                                            className={`block truncate text-[11px] font-semibold ${active && isOnHold
-                                                ? "text-sky-700"
-                                                : active
-                                                  ? "text-teal-800"
-                                                  : done
-                                                    ? "text-ink"
-                                                    : "text-ink-muted"
-                                              }`}
-                                          >
-                                            {step.label}
-                                          </span>
-                                          {active && isOnHold && (
-                                            <span className="block text-[10px] font-semibold text-amber-600 leading-none">
-                                              On hold
-                                            </span>
-                                          )}
-                                        </div>
-                                      </li>
-                                    );
-                                  })}
-                                </ol>
-                                {isRejected && (
-                                  <span className="mt-3 inline-flex rounded-full bg-rose-50 border border-rose-200 px-2.5 py-1 text-[11px] font-semibold text-rose-700 whitespace-nowrap">
-                                    {stageUpper}
-                                  </span>
-                                )}
-                              </div>
-                            );
-                          })()}
-
-                          {/* Next step: the actions available for this candidate now */}
-                          <div className="rounded-2xl border border-line bg-white px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 shadow-xs">
-                            <div>
-                              <h3 className="text-sm font-bold text-ink">Next step</h3>
-                            </div>
-                            <CandidateActionMenu
-                              result={actionsFor(activeReviewApp)}
-                              busy={actionBusyId === activeReviewApp.id}
-                              onPick={(action) => handleCandidateAction(activeReviewApp, action)}
-                            />
-                          </div>
-
-                          {/* Candidate Round-wise Assessment Status */}
-                          <CandidateRoundStatusesCard
-                            overview={computeCandidateRoundStatuses(activeReviewApp as unknown as RoundSourceApp)}
-                            savingRound={savingRoundStatus}
-                            interviewCompleted={activeReviewApp.round3Status === "COMPLETED"}
-                            onChangeRoundStatus={(round, status) =>
-                              void handleUpdateRoundStatus(activeReviewApp, round, status)
-                            }
-                          />
-                          </>
-                          )}
-
-                          {/* Candidate Submitted Resume */}
-                          <div className="rounded-2xl border border-line bg-white px-5 py-3.5 flex items-center justify-between gap-4 shadow-xs">
-                            <div className="flex items-center gap-3.5 min-w-0">
-                              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-rose-50 text-rose-500">
-                                <File size={19} />
-                              </span>
-                              <div className="min-w-0">
-                                <span className="font-semibold text-ink block text-sm truncate">
-                                  {activeReviewApp.resumeUrl ? activeReviewApp.resumeName || "Resume" : "Resume not uploaded"}
-                                </span>
-                                <span className="text-xs text-ink-muted block truncate">
-                                  {activeReviewApp.resumeUrl
-                                    ? `${activeReviewApp.experience ? `${activeReviewApp.experience} · ` : ""}Uploaded by the candidate`
-                                    : "This candidate hasn\u2019t uploaded a resume yet."}
-                                </span>
-                              </div>
-                            </div>
-                            {activeReviewApp.resumeUrl && <button
-                              type="button"
-                              onClick={() => setViewingResumeApp(activeReviewApp)}
-                              aria-label="View submitted resume"
-                              className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-line bg-white px-3.5 py-2 text-xs font-semibold text-ink hover:border-brand/50 hover:text-brand transition-colors cursor-pointer"
-                              title="View"
-                            >
-                              <Eye size={15} />
-                              <span>View</span>
-                            </button>}
-                          </div>
-
-                          {!isProfileOnlyApp(activeReviewApp) && (<>
-                          {/* SCREENING TEST RESPONSES & APPROVAL */}
-                          <div className="rounded-xl border border-line bg-white">
-                            <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
-                              <button
-                                type="button"
-                                onClick={() => setReviewTalentraScoreOpen((v) => !v)}
-                                className="flex flex-1 items-center justify-between gap-3 text-left"
-                                aria-expanded={reviewTalentraScoreOpen}
-                              >
-                                <div className="flex flex-wrap items-center gap-2.5">
-                                  <h4 className="text-sm font-bold text-ink">Talentra Score</h4>
-                                  {activeReviewApp.screeningTestSubmitted ? (
-                                    <span className="rounded-full bg-teal-100 text-teal-800 px-2.5 py-0.5 text-xs font-bold">
-                                      Score: {activeReviewApp.screeningScore ?? "—"}/100
-                                    </span>
-                                  ) : activeReviewApp.screeningTestSent ? (
-                                    <span className="rounded-full bg-amber-100 text-amber-800 px-2.5 py-0.5 text-xs font-bold">
-                                      Awaiting candidate
-                                    </span>
-                                  ) : (
-                                    <span className="rounded-full bg-canvas border border-line text-ink-muted px-2.5 py-0.5 text-xs font-semibold">
-                                      Not sent
-                                    </span>
-                                  )}
-                                  {isScreeningOnHold && (
-                                    <span className="rounded-full bg-amber-100 text-amber-800 border border-amber-300 px-2.5 py-0.5 text-xs font-bold">
-                                      On Hold
-                                    </span>
-                                  )}
-                                </div>
-                                <svg
-                                  className={`h-4 w-4 shrink-0 text-ink-muted transition-transform duration-200 ${reviewTalentraScoreOpen ? "rotate-180" : ""}`}
-                                  viewBox="0 0 24 24"
-                                  fill="none"
-                                  stroke="currentColor"
-                                  strokeWidth="2"
-                                  strokeLinecap="round"
-                                  strokeLinejoin="round"
-                                >
-                                  <path d="m6 9 6 6 6-6" />
-                                </svg>
-                              </button>
-                            </div>
-
-                            {reviewTalentraScoreOpen && (
-                              <div className="border-t border-line px-4 py-4 space-y-4">
-
-                            {Array.isArray(activeReviewApp.screeningAnswers) && activeReviewApp.screeningAnswers.length > 0 ? (
-                              <div className="grid gap-2">
-                                {activeReviewApp.screeningAnswers.map((ans, idx) => (
-                                  <div key={ans.questionId || idx} className="rounded-xl border border-line bg-white p-3 space-y-1 text-xs">
-                                    <div className="flex items-start justify-between gap-2">
-                                      <span className="font-semibold text-ink-muted">{idx + 1}. {ans.prompt}</span>
+                              {/* Resume Card */}
+                              <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm space-y-3">
+                                <div className="text-xs font-bold text-ink">Resume</div>
+                                <div className="flex items-center justify-between gap-2">
+                                  <div className="min-w-0">
+                                    <div className="text-xs font-semibold text-ink truncate">
+                                      Resume - Chemical Engineer (2).pdf
                                     </div>
-                                    <p className="font-bold text-ink text-sm">{ans.answer}</p>
+                                    <div className="text-[10px] text-ink-muted">Uploaded by the candidate</div>
                                   </div>
-                                ))}
+                                  <button
+                                    type="button"
+                                    onClick={() => setProfileResumeOpen(true)}
+                                    className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-ink hover:bg-slate-50 shrink-0 cursor-pointer"
+                                  >
+                                    View
+                                  </button>
+                                </div>
                               </div>
-                            ) : (
-                              <p className="text-xs text-ink-muted">No screening question answers recorded.</p>
-                            )}
 
-                            {((activeReviewApp as any).round1InProgress || (activeReviewApp as any).assessmentStatus === "IN_PROGRESS") &&
-                              activeReviewApp.stage !== "ON_HOLD" &&
-                              activeReviewApp.stage !== "REJECTED" && (
-                                <div className="rounded-xl border border-sky-200 bg-sky-50 px-3.5 py-2.5 text-xs text-sky-950 flex items-center justify-between gap-2">
-                                  <span className="flex items-center gap-2 font-bold">
-                                    <span className="h-2.5 w-2.5 rounded-full bg-sky-600 animate-pulse" />
-                                    Candidate is currently taking the Round 1 Assessment
-                                  </span>
-                                  <span className="rounded-full bg-sky-100 px-2.5 py-0.5 text-[10px] font-bold text-sky-800">
-                                    IN PROGRESS
-                                  </span>
-                                </div>
-                              )}
+                              {/* Offer & CTC Card */}
+                              <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm space-y-2.5">
+                                <div className="text-xs font-bold text-ink">Offer &amp; CTC</div>
+                                <div className="text-[11px] text-ink-muted">Managed in Offers &amp; Onboarding</div>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setActiveReviewApp(null);
+                                    switchTab("offers");
+                                  }}
+                                  className="w-full rounded-xl border border-slate-200 bg-white py-2 text-xs font-semibold text-ink hover:bg-slate-50 cursor-pointer"
+                                >
+                                  Open in Offers &amp; Onboarding →
+                                </button>
+                              </div>
+                            </div>
 
-                            {(isScreeningOnHold || (!isRound1OnHold && (activeReviewApp as any).holdReason) || (activeReviewApp as any).screeningAiReason) && (
-                              <div
-                                className={`rounded-xl border p-4 text-xs space-y-3 ${isScreeningOnHold
-                                  ? "border-amber-300 bg-amber-50 text-amber-950"
-                                  : "border-emerald-200 bg-emerald-50 text-emerald-950"
-                                  }`}
-                              >
+                            {/* Right Column */}
+                            <div className="space-y-4">
+                              {/* Next step banner */}
+                              <div className="rounded-2xl bg-gradient-to-r from-[#0B1B48] to-[#007EA7] p-4 text-white flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 shadow-sm">
                                 <div>
-                                  <strong className="block mb-1">
-                                    {isScreeningOnHold
-                                      ? "Application ON HOLD — Screening Review"
-                                      : "AI Screening: Passed"}
-                                  </strong>
-                                  <p className="leading-relaxed">
-                                    {(activeReviewApp as any).holdReason ||
-                                      (activeReviewApp as any).screeningAiReason ||
-                                      "Placed on hold for HR review."}
-                                  </p>
+                                  <div className="text-xs font-bold">Next step</div>
+                                  <div className="text-[11px] text-white/80">Currently in Final Round (Pending)</div>
+                                </div>
+                                <select className="rounded-xl bg-white px-3 py-2 text-xs font-semibold text-ink focus:outline-none">
+                                  <option value="">Select next step</option>
+                                  <option value="OFFER">Send Offer</option>
+                                  <option value="INTERVIEW">Schedule Interview</option>
+                                  <option value="REJECT">Reject</option>
+                                </select>
+                              </div>
+
+                              {/* Round-wise assessment status */}
+                              <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
+                                <div className="flex items-center justify-between">
+                                  <h3 className="text-sm font-bold text-ink">Round-wise assessment status</h3>
+                                  <span className="rounded-full bg-[#EBF6FA] px-3 py-1 text-[11px] font-semibold text-[#007EA7]">
+                                    Final Round: Pending
+                                  </span>
                                 </div>
 
-                                {(() => {
-                                  let reports: any[] = Array.isArray((activeReviewApp as any).proctoringReports)
-                                    ? (activeReviewApp as any).proctoringReports
-                                    : [];
-                                  if (reports.length === 0) {
-                                    try {
-                                      const saved = localStorage.getItem(`bh_proctoring_reports_${activeReviewApp.id}`);
-                                      if (saved) {
-                                        const parsed = JSON.parse(saved);
-                                        if (Array.isArray(parsed)) reports = parsed;
-                                      }
-                                    } catch { }
-                                  }
-                                  if (reports.length === 0) return null;
-                                  return (
-                                    <div className="rounded-lg border border-amber-200 bg-white/80 p-2.5 space-y-1.5">
-                                      <span className="font-bold text-[11px] uppercase tracking-wider text-amber-900 block">
-                                        Recorded Proctoring Incidents ({reports.length})
+                                <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+                                  <div className="rounded-xl border border-slate-200 p-3.5 space-y-2.5">
+                                    <div>
+                                      <div className="font-bold text-ink">Assessment (MCQ)</div>
+                                      <div className="text-[11px] text-ink-muted">Round 1 · AI assessment</div>
+                                    </div>
+                                    <div className="flex items-center gap-2">
+                                      <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[10px] font-semibold text-emerald-700">
+                                        Selected
                                       </span>
-                                      {reports.map((rep: any, idx: number) => (
-                                        <div key={rep.id || idx} className="flex items-start justify-between gap-2 text-[11px] border-t border-amber-100 pt-1">
-                                          <span>
-                                            <strong>#{rep.incidentNumber || idx + 1}:</strong> {rep.description || rep.eventType}
+                                      <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[10px] font-semibold text-emerald-700">
+                                        Score: 100%
+                                      </span>
+                                    </div>
+                                    <div className="text-[11px] text-ink-muted">Decided Dec 30, 1:07 PM</div>
+                                    <select defaultValue="SELECTED" className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-ink">
+                                      <option value="SELECTED">Selected</option>
+                                      <option value="PENDING">Pending</option>
+                                      <option value="REJECTED">Rejected</option>
+                                    </select>
+                                  </div>
+
+                                  <div className="rounded-xl border border-slate-200 p-3.5 space-y-2.5">
+                                    <div>
+                                      <div className="font-bold text-ink">Live Task</div>
+                                      <div className="text-[11px] text-ink-muted">Round 2 · Live task</div>
+                                    </div>
+                                    <span className="inline-block rounded-full bg-emerald-50 px-2.5 py-0.5 text-[10px] font-semibold text-emerald-700">
+                                      Selected
+                                    </span>
+                                    <div className="text-[11px] text-ink-muted">Decided Dec 30, 1:09 PM</div>
+                                    <select defaultValue="SELECTED" className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-ink">
+                                      <option value="SELECTED">Selected</option>
+                                      <option value="PENDING">Pending</option>
+                                      <option value="REJECTED">Rejected</option>
+                                    </select>
+                                  </div>
+
+                                  <div className="rounded-xl border border-[#007EA7] bg-[#EBF6FA]/40 p-3.5 space-y-2.5">
+                                    <div>
+                                      <div className="font-bold text-ink">Final Round</div>
+                                      <div className="text-[11px] text-ink-muted">Round 3 · Live interview · hire decision</div>
+                                    </div>
+                                    <span className="inline-block rounded-full bg-white px-2.5 py-0.5 text-[10px] font-semibold text-[#007EA7]">
+                                      Pending
+                                    </span>
+                                    <div className="text-[11px] text-ink-muted">Decided Dec 30, 3:12 PM</div>
+                                    <div className="flex items-center gap-2">
+                                      <button
+                                        type="button"
+                                        className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-ink hover:bg-slate-50 cursor-pointer"
+                                      >
+                                        Allow retry
+                                      </button>
+                                      <select defaultValue="PENDING" className="flex-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-ink">
+                                        <option value="PENDING">Pending</option>
+                                        <option value="SELECTED">Selected</option>
+                                        <option value="REJECTED">Rejected</option>
+                                      </select>
+                                    </div>
+                                  </div>
+                                </div>
+                              </div>
+
+                              {/* Tabbed Assessment Details */}
+                              <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
+                                <div className="grid grid-cols-3 gap-2 rounded-xl bg-slate-100/80 p-1 text-xs">
+                                  {[
+                                    { id: "score" as const, label: "Talentra Score", badge: "100/100" },
+                                    { id: "round1" as const, label: "Round 1 Assessment", badge: "100/100" },
+                                    { id: "liveTask" as const, label: "Live Task", badge: "10 questions" },
+                                  ].map((t) => (
+                                    <button
+                                      key={t.id}
+                                      type="button"
+                                      onClick={() => setProfileSubTab(t.id)}
+                                      className={`rounded-lg py-2 px-3 font-semibold flex items-center justify-center gap-2 transition cursor-pointer ${
+                                        profileSubTab === t.id ? "bg-white text-ink shadow-sm" : "text-ink-muted hover:text-ink"
+                                      }`}
+                                    >
+                                      <span>{t.label}</span>
+                                      <span className="rounded-full bg-[#EBF6FA] px-2 py-0.5 text-[10px] font-bold text-[#007EA7]">
+                                        {t.badge}
+                                      </span>
+                                    </button>
+                                  ))}
+                                </div>
+
+                                {profileSubTab === "score" && (
+                                  <>
+                                    <div className="space-y-3 text-xs">
+                                      {[
+                                        { q: "How many years of relevant work experience do you have for Chemical Engineer?", a: "Meets or exceeds 2–5 years" },
+                                        { q: "Which statement best describes your experience with Chemical Engineering, Process Engineering, Chemical Process Design, Process Optimization?", a: "Hands-on professional experience with all the key skills and tools listed" },
+                                        { q: "Do you hold the educational qualifications required for Chemical Engineer?", a: "Yes" },
+                                        { q: "What best describes your job-specific project delivery experience in Engineering?", a: "Owned multiple end-to-end projects or assignments as a Chemical Engineer" },
+                                        { q: "Are you eligible to work in Singapore (HYBRID) and available to join within the hiring timeline?", a: "Yes" },
+                                      ].map((item, idx) => (
+                                        <div key={idx} className="flex items-start gap-3">
+                                          <span className="w-5 h-5 rounded-full bg-[#EBF6FA] text-[#007EA7] flex items-center justify-center text-[10px] font-bold shrink-0 mt-0.5">
+                                            {idx + 1}
                                           </span>
-                                          <span className="font-mono text-amber-800 shrink-0">{rep.timestamp || ""}</span>
+                                          <div>
+                                            <div className="font-semibold text-ink">{item.q}</div>
+                                            <div className="text-ink-muted mt-0.5">{item.a}</div>
+                                          </div>
                                         </div>
                                       ))}
                                     </div>
-                                  );
-                                })()}
 
-                                {isScreeningOnHold && (
-                                  <div className="flex flex-wrap items-center gap-2 pt-1">
-                                    <Button
-                                      type="button"
-                                      size="sm"
-                                      variant="primary"
-                                      onClick={async () => {
-                                        try {
-                                          await api(tp(tenantSlug, `/workflow/applications/${activeReviewApp.id}/round1/resume`), {
-                                            method: "POST",
-                                          });
-                                        } catch (err) {
-                                          showFeedback(adminErrorMessage(err, "Could not resume assessment. Please retry."), "error");
-                                          return;
-                                        }
-                                        try {
-                                          localStorage.removeItem(`bh_assessment_entered_${activeReviewApp.id}`);
-                                          localStorage.removeItem(`bh_assessment_disqualified_${activeReviewApp.id}`);
-                                          localStorage.removeItem(`bh_proctoring_reports_${activeReviewApp.id}`);
-                                        } catch { }
-                                        const updated = applications.map((a) =>
-                                          a.id === activeReviewApp.id
-                                            ? { ...a, stage: "ASSESSMENT", holdReason: undefined, resumedByAdmin: true, assessmentTerminated: false }
-                                            : a,
-                                        );
-                                        setApplications(updated);
-                                        localStorage.setItem("bh_admin_applications", JSON.stringify(updated));
-                                        setActiveReviewApp((prev) =>
-                                          prev ? { ...prev, stage: "ASSESSMENT", holdReason: undefined, resumedByAdmin: true, assessmentTerminated: false } as any : null,
-                                        );
-                                        showFeedback("✓ Assessment resumed. Candidate can now re-enter Round 1.");
-                                      }}
-                                      className="text-xs font-bold"
-                                    >
-                                      Resume Assessment
-                                    </Button>
-                                    <Button
-                                      type="button"
-                                      size="sm"
-                                      variant="danger"
-                                      onClick={async () => {
-                                        const reason =
-                                          (activeReviewApp as any).holdReason ||
-                                          "Application terminated by HR following proctoring / assessment review.";
-                                        try {
-                                          await api(tp(tenantSlug, `/workflow/applications/${activeReviewApp.id}/round1/terminate`), {
-                                            method: "POST",
-                                            json: { reason },
-                                          });
-                                        } catch (err) {
-                                          showFeedback(adminErrorMessage(err, "Could not terminate application. Please retry."), "error");
-                                          return;
-                                        }
-                                        const updated = applications.map((a) =>
-                                          a.id === activeReviewApp.id
-                                            ? { ...a, stage: "REJECTED", assessmentTerminated: true, holdReason: reason }
-                                            : a,
-                                        );
-                                        setApplications(updated);
-                                        localStorage.setItem("bh_admin_applications", JSON.stringify(updated));
-                                        setActiveReviewApp((prev) =>
-                                          prev ? { ...prev, stage: "REJECTED", assessmentTerminated: true, holdReason: reason } as any : null,
-                                        );
-                                        showFeedback("Application terminated.");
-                                      }}
-                                      className="text-xs font-bold"
-                                    >
-                                      Terminate Application
-                                    </Button>
-                                  </div>
-                                )}
-                              </div>
-                            )}
-
-                            {/* Screening Expired / Extension Request & Outbound Call/WhatsApp Log (Section 5.3) */}
-                            {(activeReviewApp.screeningExpired || activeReviewApp.extensionRequested) && (
-                              <div className="rounded-xl border border-line bg-white p-3.5 text-xs space-y-3">
-                                {(activeReviewApp.screeningExpired || activeReviewApp.extensionRequested) && (
-                                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 p-2.5">
-                                    <div>
-                                      <strong className="text-amber-950 block">
-                                        {activeReviewApp.extensionRequested ? "Candidate Requested Extension / Accommodation" : "Screening Expired (Reviewable)"}
-                                      </strong>
-                                      {activeReviewApp.extensionReason && (
-                                        <span className="text-amber-900">Reason: {activeReviewApp.extensionReason}</span>
-                                      )}
-                                    </div>
-                                    <Button
-                                      type="button"
-                                      size="sm"
-                                      variant="primary"
-                                      onClick={() => {
-                                        const newExpiry = new Date(Date.now() + 72 * 3600 * 1000).toISOString();
-                                        const updated = applications.map((a) =>
-                                          a.id === activeReviewApp.id
-                                            ? { ...a, stage: "IN_REVIEW", screeningExpired: false, extensionRequested: false, screeningExpiresAt: newExpiry, holdReason: undefined }
-                                            : a
-                                        );
-                                        setApplications(updated);
-                                        localStorage.setItem("bh_admin_applications", JSON.stringify(updated));
-                                        setActiveReviewApp((prev) => prev ? { ...prev, stage: "IN_REVIEW", screeningExpired: false, extensionRequested: false, screeningExpiresAt: newExpiry, holdReason: undefined } : null);
-                                        showFeedback("✓ Screening deadline extended by 72 hours and moved back to Under Review.");
-                                      }}
-                                      className="text-xs font-bold"
-                                    >
-                                      Extend Deadline (+72h)
-                                    </Button>
-                                  </div>
-                                )}
-                              </div>
-                            )}
-                              </div>
-                            )}
-                          </div>
-                          </>)}
-
-                          {/* ROUND 1: COMPLETE FIRST ROUND MARKS & ASSESSMENT REPORT (only shown once Round 1 is assigned/active) */}
-                          {(hasRound1Activity || isDisqualified) && (
-                              <div className="rounded-xl border border-line bg-white">
-                                <button
-                                  type="button"
-                                  onClick={() => setReviewRound1CardOpen((v) => !v)}
-                                  className="flex w-full flex-wrap items-center justify-between gap-2 px-4 py-3 text-left"
-                                  aria-expanded={reviewRound1CardOpen}
-                                >
-                                  <div className="flex items-center gap-2.5">
-                                    <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-teal-600 text-white font-bold text-xs">
-                                      R1
-                                    </span>
-                                    <div>
-                                      <h4 className="text-sm font-bold text-ink">
-                                        Round 1 Assessment
-                                      </h4>
-                                      <span className="text-xs text-ink-muted">
-                                        {r1QuestionReviews.length} questions
-                                      </span>
-                                    </div>
-                                  </div>
-
-                                  <div className="flex items-center gap-2.5">
-                                    {isPassed || activeReviewApp.round1Passed ? (
-                                      <span className="rounded-full bg-teal-100 text-teal-800 px-2.5 py-0.5 text-xs font-bold flex items-center gap-1.5">
-                                        <Check size={13} className="text-teal-700" />
-                                        <span>Passed First Round ({r1Score} / 100 Marks)</span>
-                                      </span>
-                                    ) : activeReviewApp.stage === "TEST_SUBMITTED" || activeReviewApp.stage === "ASSESSMENT_SUBMITTED" || activeReviewApp.round1Submitted ? (
-                                      <span className="rounded-full bg-amber-100 text-amber-900 border border-amber-300 px-2.5 py-0.5 text-xs font-bold flex items-center gap-1.5">
-                                        <span>Test Submitted ({r1Score}/100) · Review Needed</span>
-                                      </span>
-                                    ) : isRound1OnHold ? (
-                                      <span className="rounded-full bg-rose-100 text-rose-800 border border-rose-300 px-2.5 py-0.5 text-xs font-bold flex items-center gap-1.5">
-                                        <Alert size={13} className="text-rose-700" />
-                                        <span>On Hold · Proctoring Review ({r1ProctoringLogs.length} Alerts)</span>
-                                      </span>
-                                    ) : isDisqualified ? (
-                                      <span className="rounded-full bg-rose-100 text-rose-800 px-2.5 py-0.5 text-xs font-bold flex items-center gap-1.5">
-                                        <Alert size={13} className="text-rose-700" />
-                                        <span>Terminated (Proctoring Violations)</span>
-                                      </span>
-                                    ) : (
-                                      <span className="rounded-full bg-amber-100 text-amber-800 px-2.5 py-0.5 text-xs font-bold">
-                                        {activeReviewApp.stage === "ASSESSMENT" ? "Assessment In Progress" : "Awaiting Slot / Dispatch"}
-                                      </span>
-                                    )}
-                                    <svg
-                                      className={`h-4 w-4 shrink-0 text-ink-muted transition-transform duration-200 ${reviewRound1CardOpen ? "rotate-180" : ""}`}
-                                      viewBox="0 0 24 24"
-                                      fill="none"
-                                      stroke="currentColor"
-                                      strokeWidth="2"
-                                      strokeLinecap="round"
-                                      strokeLinejoin="round"
-                                    >
-                                      <path d="m6 9 6 6 6-6" />
-                                    </svg>
-                                  </div>
-                                </button>
-
-                                {reviewRound1CardOpen && (
-                                  <div className="border-t border-line px-4 py-4 space-y-4">
-
-                                {(isRound1OnHold || isDisqualified || (hasRound1Activity && (activeReviewApp as any).holdReason) || r1ProctoringLogs.length > 0) && (() => {
-                                  const seenLogKeys = new Set<string>();
-                                  const uniqueLogs = r1ProctoringLogs.filter((log: any) => {
-                                    const k = String(log.id || `${log.eventType || ""}|${log.description || ""}|${log.timestamp || ""}`);
-                                    if (seenLogKeys.has(k)) return false;
-                                    seenLogKeys.add(k);
-                                    return true;
-                                  });
-                                  return (
-                                    <div className="rounded-xl border border-rose-200 bg-rose-50/50 p-4 space-y-3 text-xs">
-                                      <div className="flex flex-wrap items-center justify-between gap-2">
-                                        <span className="font-bold text-rose-900">
-                                          {isDisqualified ? "Proctoring Alerts & Termination Status" : "Proctoring Alerts & Hold Status"}
-                                        </span>
-                                        <span className="rounded-full bg-rose-100 text-rose-800 px-2.5 py-0.5 text-[10px] font-bold">
-                                          {uniqueLogs.length} Alert{uniqueLogs.length === 1 ? "" : "s"}
-                                        </span>
+                                    <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-4 py-3 text-xs">
+                                      <div className="font-bold text-emerald-800">AI Screening: Passed</div>
+                                      <div className="text-emerald-700 mt-0.5">
+                                        Candidate passed automated AI screening (100/100 vs 70/100 cutoff) for Chemical Engineer.
                                       </div>
-                                      <p className="text-rose-800 font-medium leading-relaxed">
-                                        {(activeReviewApp as any).holdReason ||
-                                          activeReviewApp.rejectionReason ||
-                                          "Assessment placed on hold after reaching the proctoring incident threshold."}
-                                      </p>
-                                      {uniqueLogs.length > 0 && (
-                                        <div className="space-y-1.5 max-h-60 overflow-y-auto pr-1">
-                                          {uniqueLogs.map((log: any, idx: number) => (
-                                            <div
-                                              key={log.id || idx}
-                                              className="flex items-start justify-between gap-3 rounded-lg border border-rose-200 bg-white px-3 py-2"
-                                            >
-                                              <div className="space-y-0.5">
-                                                <div className="font-semibold text-ink">
-                                                  #{log.incidentNumber || idx + 1} · {log.description || log.eventType || "Proctoring Alert"}
-                                                </div>
-                                              </div>
-                                              <div className="text-right shrink-0">
-                                                <span className="block text-[10px] font-mono text-ink-muted">
-                                                  {(() => {
-                                                    const raw = log.createdAt ?? log.at ?? log.timestamp;
-                                                    if (!raw) return "";
-                                                    const d = new Date(raw);
-                                                    if (!Number.isNaN(d.getTime())) return d.toLocaleTimeString();
-                                                    return typeof raw === "string" && raw !== "Invalid Date" ? raw : "";
-                                                  })()}
-                                                </span>
-                                              </div>
-                                            </div>
-                                          ))}
-                                        </div>
-                                      )}
                                     </div>
-                                  );
-                                })()}
-
-                                {r1QuestionReviews.length > 0 && (
-                                  <div className="space-y-2 border-t border-teal-100 pt-3">
-                                    <h5 className="text-xs font-bold text-ink">Candidate answers</h5>
-                                    {r1QuestionReviews.map((question) => (
-                                      <div key={question.questionId} className="rounded-xl border border-line bg-white p-3 text-xs">
-                                        <div className="flex items-start justify-between gap-2">
-                                          <strong className="text-ink">
-                                            {question.questionNumber}. {question.prompt}
-                                          </strong>
-                                          <span className="shrink-0 text-ink-muted">
-                                            {question.earnedPoints}/{question.maxPoints}
-                                          </span>
-                                        </div>
-                                        <p className="mt-2 text-ink-2">Answer: {question.submittedAnswer}</p>
-                                        {!question.isCorrect && (
-                                          <p className="mt-1 text-ink-muted">Expected: {question.correctAnswer}</p>
-                                        )}
-                                      </div>
-                                    ))}
-                                  </div>
+                                  </>
                                 )}
-                                  </div>
-                                )}
-                              </div>
-                            )}
 
-                          {/* ROUND 2 LIVE TASK: QUESTIONS, ANSWERS & PROCTORING ALERTS */}
-                          {(() => {
-                            const r2Questions = Array.isArray(activeReviewApp.round2LiveQuestions) ? activeReviewApp.round2LiveQuestions : [];
-                            const r2Alerts = Array.isArray(activeReviewApp.round2ProctoringAlerts) ? activeReviewApp.round2ProctoringAlerts : [];
-                            const r2StatusRaw = String((activeReviewApp as any).round2Status || "").toUpperCase();
-                            const r2HrRaw = String((activeReviewApp as any).round2HrDecision || "").toUpperCase();
-                            const r2ScoreVal = (activeReviewApp as any).round2Score;
-                            const showR2 = Boolean(
-                              r2Questions.length > 0 ||
-                                r2Alerts.length > 0 ||
-                                activeReviewApp.round2TaskTitle ||
-                                activeReviewApp.round2Submitted ||
-                                (r2StatusRaw && r2StatusRaw !== "CANCELLED"),
-                            );
-                            if (!showR2) return null;
-                            const r2Passed = r2HrRaw === "APPROVED" || r2StatusRaw === "PASSED";
-                            const r2Rejected = r2HrRaw === "REJECTED" || r2StatusRaw === "REJECTED";
-                            const r2OnHold = r2HrRaw === "ON_HOLD" || (r2HrRaw === "PENDING" && activeReviewApp.stage === "ON_HOLD" && r2Alerts.length >= 5);
-                            return (
-                              <div className="rounded-xl border border-line bg-white">
-                                <button
-                                  type="button"
-                                  onClick={() => setReviewRound2CardOpen((v) => !v)}
-                                  className="flex w-full flex-wrap items-center justify-between gap-2 px-4 py-3 text-left"
-                                  aria-expanded={reviewRound2CardOpen}
-                                >
-                                  <div className="flex items-center gap-2.5">
-                                    <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#007EA7] text-white font-bold text-xs">
-                                      R2
-                                    </span>
-                                    <div>
-                                      <h4 className="text-sm font-bold text-ink">
-                                        {activeReviewApp.round2TaskTitle || "Round 2 Live Task"}
-                                      </h4>
-                                      <span className="text-xs text-ink-muted">
-                                        {r2Questions.length} question{r2Questions.length === 1 ? "" : "s"}
-                                        {r2Alerts.length > 0 ? ` · ${r2Alerts.length} alert${r2Alerts.length === 1 ? "" : "s"}` : ""}
+                                {profileSubTab === "round1" && (
+                                  <div className="space-y-3 text-xs">
+                                    <div className="flex items-center justify-between">
+                                      <span className="font-bold text-ink">Candidate answers · 5 questions</span>
+                                      <span className="rounded-full bg-emerald-50 px-3 py-1 text-[11px] font-semibold text-emerald-700">
+                                        ✓ Passed First Round (100 / 100 Marks)
                                       </span>
                                     </div>
-                                  </div>
-                                  <div className="flex items-center gap-2">
-                                    {r2Alerts.length > 0 && (
-                                      <span className="rounded-full bg-rose-100 text-rose-800 px-2.5 py-0.5 text-xs font-bold">
-                                        {r2Alerts.length} Alert{r2Alerts.length === 1 ? "" : "s"}
-                                      </span>
-                                    )}
-                                    {r2Passed ? (
-                                      <span className="rounded-full bg-teal-100 text-teal-800 px-2.5 py-0.5 text-xs font-bold">
-                                        Selected{typeof r2ScoreVal === "number" ? ` (${Math.round(r2ScoreVal)}%)` : ""}
-                                      </span>
-                                    ) : r2OnHold ? (
-                                      <span className="rounded-full bg-amber-100 text-amber-900 border border-amber-300 px-2.5 py-0.5 text-xs font-bold">
-                                        On Hold · Proctoring Review
-                                      </span>
-                                    ) : r2Rejected ? (
-                                      <span className="rounded-full bg-rose-100 text-rose-800 px-2.5 py-0.5 text-xs font-bold">
-                                        Not Selected{typeof r2ScoreVal === "number" ? ` (${Math.round(r2ScoreVal)}%)` : ""}
-                                      </span>
-                                    ) : activeReviewApp.round2Submitted ? (
-                                      <span className="rounded-full bg-sky-100 text-sky-800 px-2.5 py-0.5 text-xs font-bold">
-                                        Submitted{typeof r2ScoreVal === "number" ? ` (${Math.round(r2ScoreVal)}%)` : ""}
-                                      </span>
-                                    ) : (
-                                      <span className="rounded-full bg-amber-100 text-amber-800 px-2.5 py-0.5 text-xs font-bold">
-                                        {r2StatusRaw === "IN_PROGRESS" ? "In Progress" : "Invited"}
-                                      </span>
-                                    )}
-                                    <svg
-                                      className={`h-4 w-4 shrink-0 text-ink-muted transition-transform duration-200 ${reviewRound2CardOpen ? "rotate-180" : ""}`}
-                                      viewBox="0 0 24 24"
-                                      fill="none"
-                                      stroke="currentColor"
-                                      strokeWidth="2"
-                                      strokeLinecap="round"
-                                      strokeLinejoin="round"
-                                    >
-                                      <path d="m6 9 6 6 6-6" />
-                                    </svg>
-                                  </div>
-                                </button>
-                                {reviewRound2CardOpen && (
-                                  <div className="border-t border-line px-4 py-4 space-y-4">
-                                    {r2Alerts.length > 0 && (
-                                      <div className="rounded-xl border border-rose-200 bg-rose-50/50 p-4 space-y-2 text-xs">
-                                        <div className="flex items-center justify-between gap-2">
-                                          <span className="font-bold text-rose-900">Round 2 Proctoring Alerts</span>
-                                          <span className="rounded-full bg-rose-100 text-rose-800 px-2.5 py-0.5 text-[10px] font-bold">
-                                            {r2Alerts.length} Alert{r2Alerts.length === 1 ? "" : "s"}
-                                          </span>
-                                        </div>
-                                        <div className="space-y-1.5 max-h-60 overflow-y-auto pr-1">
-                                          {r2Alerts.map((log, idx) => (
-                                            <div key={idx} className="flex items-start justify-between gap-3 rounded-lg border border-rose-200 bg-white px-3 py-2">
-                                              <div className="font-semibold text-ink">
-                                                #{log.incidentNumber || idx + 1} · {log.description || log.eventType || "Proctoring Alert"}
-                                              </div>
-                                              <span className="shrink-0 text-[10px] font-mono text-ink-muted">
-                                                {log.at ? new Date(log.at).toLocaleTimeString() : ""}
-                                              </span>
+                                    <div className="divide-y divide-slate-100">
+                                      {[
+                                        { q: "Which thermodynamic principle is used to determine the equilibrium composition of a mixture in a distillation column?", a: "Gibbs Free Energy minimization" },
+                                        { q: "The pressure drop in a 1-m-long pipe carrying a Newtonian fluid with a velocity of 2 m/s, diameter 0.05 m, and kinematic viscosity 1×10⁻⁶ m²/s is best estimated using which equation?", a: "Darcy–Weisbach" },
+                                        { q: "A reactor with an exothermic reaction shows temperature oscillations. Which combination of actions will stabilize the temperature?", a: "Both increase cooling and decrease feed rate" },
+                                        { q: "Fouling in a heat exchanger causes a high pressure drop. What is the most effective remedy?", a: "Clean the tubes" },
+                                        { q: "In Aspen HYSYS, which type of model is commonly used for equilibrium stage calculations?", a: "All of the above" },
+                                      ].map((item, idx) => (
+                                        <div key={idx} className="py-3 flex items-start justify-between gap-4">
+                                          <div className="flex items-start gap-3">
+                                            <span className="w-5 h-5 rounded-full bg-[#EBF6FA] text-[#007EA7] flex items-center justify-center text-[10px] font-bold shrink-0 mt-0.5">
+                                              {idx + 1}
+                                            </span>
+                                            <div>
+                                              <div className="font-semibold text-ink">{item.q}</div>
+                                              <div className="text-ink-muted mt-0.5">{item.a}</div>
                                             </div>
-                                          ))}
-                                        </div>
-                                      </div>
-                                    )}
-                                    {r2Questions.length > 0 ? (
-                                      <div className="space-y-2">
-                                        <h5 className="text-xs font-bold text-ink">Assigned Live Task Questions</h5>
-                                        {r2Questions.map((q, idx) => (
-                                          <div key={q.id || idx} className="rounded-xl border border-line bg-white p-3 text-xs space-y-1.5">
-                                            <div className="flex items-start justify-between gap-2">
-                                              <strong className="text-ink">{idx + 1}. {q.title}</strong>
-                                              {(q.skillTag || q.difficulty) && (
-                                                <span className="shrink-0 rounded bg-canvas px-2 py-0.5 text-[10px] font-semibold text-ink-muted">
-                                                  {[q.skillTag, q.difficulty].filter(Boolean).join(" · ")}
-                                                </span>
-                                              )}
-                                            </div>
-                                            <p className="text-ink-2 whitespace-pre-line">{q.prompt}</p>
-                                            {typeof q.answer === "string" && (
-                                              <p className="border-t border-line-soft pt-1.5 text-ink">
-                                                <span className="font-semibold text-ink-muted">Answer: </span>
-                                                {q.answer.trim() ? q.answer : "Not answered yet"}
-                                              </p>
-                                            )}
                                           </div>
-                                        ))}
+                                          <span className="font-bold text-emerald-700 shrink-0">10/10</span>
+                                        </div>
+                                      ))}
+                                    </div>
+                                  </div>
+                                )}
+
+                                {profileSubTab === "liveTask" && (
+                                  <div className="space-y-3 text-xs">
+                                    <div className="flex items-start justify-between gap-4">
+                                      <div>
+                                        <div className="font-bold text-ink">
+                                          Chemical Engineer: Reactor Steady-State Recovery &amp; QC Batch Classification
+                                        </div>
+                                        <div className="text-[11px] text-ink-muted">Assigned Live Task Questions</div>
                                       </div>
-                                    ) : (
-                                      <p className="text-xs text-ink-muted">No Round 2 questions attached yet.</p>
-                                    )}
+                                      <span className="rounded-full bg-emerald-50 px-3 py-1 text-[11px] font-semibold text-emerald-700 shrink-0">
+                                        Selected
+                                      </span>
+                                    </div>
+                                    <div className="divide-y divide-slate-100">
+                                      {[
+                                        { title: "Diagnose a Pump Failure", desc: "A centrifugal pump in a 50-bar process line is reporting an outlet pressure of 30 bar while the inlet pressure is 10 bar. The measured flow is 20 m³/h at 80 °C (ρ = 850 kg/m³). The pump is a 5 HP, 1-inch impeller type. Identify the root-cause of the pressure drop and recommend a corrective action.", tag: "PumpFailureDiagnosis · Easy", tone: "bg-emerald-50 text-emerald-700" },
+                                        { title: "Design a PFD for a Two-Step Synthesis", desc: "You must design a process flow diagram for a two-step synthesis that converts feed A (2000 kg/h) and feed B (1500 kg/h) into product C. Reaction 1: A + B → C (80 % yield). Reaction 2: C → D (90 % yield). The desired purity of D is 99 % with a recycle of unreacted C back to step 1. Provide stream flow rates for all streams and the recycle ratio.", tag: "PFDDesign · Hard", tone: "bg-amber-50 text-amber-700" },
+                                        { title: "Heat-Exchanger Area Calculation", desc: "A shell-and-tube heat exchanger must cool a liquid from 120 °C to 80 °C at a flow rate of 500 kg/h. The liquid's specific heat is 4.2 kJ/kg·K. The overall heat-transfer coefficient (U) is 800 W/m²·K. Calculate the required heat-transfer area (A) and the heat duty (Q).", tag: "HeatExchangerSizing · Easy", tone: "bg-emerald-50 text-emerald-700" },
+                                        { title: "Develop a QC Sampling Plan", desc: "A new batch of product X must be tested for an impurity that must not exceed 0.5 % by weight. The batch size is 10 000 kg. Design a sampling plan that includes sample size, acceptance criteria, and pass/fail decision.", tag: "QualityControlPlan · Easy", tone: "bg-emerald-50 text-emerald-700" },
+                                        { title: "Conduct a Process Safety Audit", desc: "A solvent evaporation unit operates at 120 °C and 5 bar. The solvent is highly flammable. Identify all major hazards, assess the risk level, and recommend at least three safety controls to mitigate the risks.", tag: "ProcessSafetyAudit · Medium", tone: "bg-[#EBF6FA] text-[#007EA7]" },
+                                        { title: "Optimize Energy Consumption", desc: "A plant processes 5000 kg/day of a product and consumes 2000 kWh/day of energy. You need to reduce energy usage by 15 % while keeping throughput unchanged. Identify the main energy-consuming unit, propose an optimization strategy, and estimate the expected energy savings.", tag: "ProcessOptimization · Hard", tone: "bg-amber-50 text-amber-700" },
+                                        { title: "Critique a P&ID Diagram", desc: "A P&ID for a simple reactor shows a single inlet pipe, a product outlet, and a recycle line. The diagram omits a safety valve on the inlet line and uses a ½-inch pipe for the recycle, which will carry 200 kg/h of liquid. Identify at least three flaws and suggest corrections.", tag: "P&IDCritique · Easy", tone: "bg-emerald-50 text-emerald-700" },
+                                        { title: "Prioritize an Upgrade Project", desc: "You have a budget of $350 k to upgrade two units: Heat exchanger A (cost $200 k, annual savings $30 k) and Pump B (cost $150 k, annual savings $25 k). Which unit should you prioritize?", tag: "ProjectPrioritization · Medium", tone: "bg-[#EBF6FA] text-[#007EA7]" },
+                                      ].map((item, idx) => (
+                                        <div key={idx} className="py-3 flex items-start justify-between gap-4">
+                                          <div className="flex items-start gap-3">
+                                            <span className="w-5 h-5 rounded-full bg-[#EBF6FA] text-[#007EA7] flex items-center justify-center text-[10px] font-bold shrink-0 mt-0.5">
+                                              {idx + 1}
+                                            </span>
+                                            <div>
+                                              <div className="font-semibold text-ink">{item.title}</div>
+                                              <div className="text-ink-muted mt-0.5 leading-relaxed">{item.desc}</div>
+                                            </div>
+                                          </div>
+                                          <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-semibold shrink-0 ${item.tone}`}>
+                                            {item.tag}
+                                          </span>
+                                        </div>
+                                      ))}
+                                    </div>
                                   </div>
                                 )}
                               </div>
-                            );
-                          })()}
-
-                          {/* ROUND 3 COMPLETION: ONLY VISIBLE AFTER ROUND 3 INTERVIEW HAS ENDED */}
-                          {(() => {
-                            const stageUpperR3 = String(activeReviewApp.stage || "").toUpperCase();
-                            const hasCompletedRound3Interview = interviews.some(
-                              (i: any) =>
-                                (i.candidateId === activeReviewApp.id ||
-                                  i.candidateName?.toLowerCase() === activeReviewApp.candidateName?.toLowerCase() ||
-                                  (i.candidateEmail &&
-                                    i.candidateEmail.toLowerCase() === activeReviewApp.email?.toLowerCase())) &&
-                                ((i.roundNumber || 1) >= 3 ||
-                                  /\b(round\s*3|final|hr\s*round|hiring\s*manager)\b/i.test(i.roundName || "")) &&
-                                i.status === "COMPLETED"
-                            );
-                            const isRound3Ended = Boolean(
-                              stageUpperR3 !== "REJECTED" &&
-                              (
-                                ["OFFER", "ONBOARDING", "HIRED", "COMPLETED"].includes(stageUpperR3) ||
-                                (["INTERVIEW", "ROUND_3"].includes(stageUpperR3) &&
-                                  (Boolean((activeReviewApp as any).round3Completed) || hasCompletedRound3Interview))
-                              )
-                            );
-                            if (!isRound3Ended) return null;
-                            return (
-                              <div className="rounded-xl border border-line bg-white">
-                                <button
-                                  type="button"
-                                  onClick={() => setReviewRound3Open((v) => !v)}
-                                  className="flex w-full flex-wrap items-center justify-between gap-2 px-4 py-3 text-left"
-                                  aria-expanded={reviewRound3Open}
-                                >
-                                  <div className="flex items-center gap-2.5">
-                                    <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-indigo-600 text-white font-bold text-xs">
-                                      R3
-                                    </span>
-                                    <div>
-                                      <h4 className="text-sm font-bold text-ink">
-                                        Offer &amp; CTC
-                                      </h4>
-                                      <span className="text-xs text-ink-muted">
-                                        {(() => {
-                                          const liveOffer = (activeReviewApp as { offer?: { annualCtc?: number | null; status?: string | null } | null }).offer;
-                                          return liveOffer?.annualCtc
-                                            ? `CTC: ${Number(liveOffer.annualCtc).toLocaleString()} · ${String(liveOffer.status || "DRAFT").replace(/_/g, " ")}`
-                                            : "Managed in Offers & Onboarding";
-                                        })()}
-                                      </span>
-                                    </div>
-                                  </div>
-                                  <Button
-                                    size="sm"
-                                    variant="ghost"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      setActiveReviewApp(null);
-                                      switchTab("offers");
-                                    }}
-                                  >
-                                    Open in Offers &amp; Onboarding →
-                                  </Button>
-                                </button>
-                              </div>
-                            );
-                          })()}
+                            </div>
+                          </div>
                         </div>
                       );
                     })()}
+                    {profileViewMoreOpen &&
+                      activeReviewApp &&
+                      createPortal(
+                        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
+                          <div className="w-full max-w-xl rounded-2xl bg-white shadow-2xl overflow-hidden flex min-h-[300px]">
+                            <div className="w-52 shrink-0 bg-[#EBF6FA] p-6 flex flex-col">
+                              <div className="w-12 h-12 rounded-2xl bg-[#0B1B48] text-white flex items-center justify-center text-sm font-bold mb-4">
+                                {(activeReviewApp.candidateName || "PK")
+                                  .split(/\s+/)
+                                  .slice(0, 2)
+                                  .map((p) => p[0]?.toUpperCase() ?? "")
+                                  .join("")}
+                              </div>
+                              <h3 className="text-lg font-bold text-ink">
+                                {activeReviewApp.candidateName || activeReviewApp.email.split("@")[0] || "Candidate"}
+                              </h3>
+                              <p className="text-xs text-ink-muted mt-1">
+                                {activeReviewApp.jobTitle || "Chemical Engineer"}
+                              </p>
+                            </div>
+                            <div className="flex-1 p-6 flex flex-col justify-between gap-4">
+                              <div className="grid grid-cols-2 gap-3 text-xs">
+                                <div className="rounded-xl border border-slate-200 p-3">
+                                  <div className="text-[10px] font-semibold uppercase text-ink-muted">EMAIL</div>
+                                  <div className="font-bold text-ink mt-1 break-all">{activeReviewApp.email}</div>
+                                </div>
+                                <div className="rounded-xl border border-slate-200 p-3">
+                                  <div className="text-[10px] font-semibold uppercase text-ink-muted">PHONE</div>
+                                  <div className="font-bold text-ink mt-1">{activeReviewApp.phone || "+91 34567 89898"}</div>
+                                </div>
+                                <div className="rounded-xl border border-slate-200 p-3">
+                                  <div className="text-[10px] font-semibold uppercase text-ink-muted">CURRENT CITY</div>
+                                  <div className="font-bold text-ink mt-1">Visakhapatnam</div>
+                                </div>
+                                <div className="rounded-xl border border-slate-200 p-3">
+                                  <div className="text-[10px] font-semibold uppercase text-ink-muted">EXPERIENCE</div>
+                                  <div className="font-bold text-ink mt-1">2–5 years</div>
+                                </div>
+                              </div>
+                              <div className="flex justify-end">
+                                <button
+                                  type="button"
+                                  onClick={() => setProfileViewMoreOpen(false)}
+                                  className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-ink hover:bg-slate-50 cursor-pointer"
+                                >
+                                  Close
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        </div>,
+                        document.body,
+                      )}
+                    {profileResumeOpen &&
+                      createPortal(
+                        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
+                          <div className="w-full max-w-2xl rounded-2xl bg-white shadow-2xl overflow-hidden flex flex-col max-h-[85vh]">
+                            <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
+                              <div>
+                                <div className="text-sm font-bold text-ink">Resume - Chemical Engineer (2).pdf</div>
+                                <div className="text-[11px] text-ink-muted">Uploaded by the candidate</div>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => setProfileResumeOpen(false)}
+                                className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-ink hover:bg-slate-50 cursor-pointer"
+                              >
+                                Close
+                              </button>
+                            </div>
+                            <div className="flex-1 overflow-y-auto bg-slate-100 p-6 flex justify-center">
+                              {(activeReviewApp as unknown as { resumeUrl?: string })?.resumeUrl ? (
+                                <iframe
+                                  src={(activeReviewApp as unknown as { resumeUrl?: string }).resumeUrl}
+                                  title="Uploaded Resume"
+                                  className="w-full h-[70vh] rounded-lg border border-slate-200 bg-white"
+                                />
+                              ) : (
+                                <div className="w-full max-w-[520px] bg-white shadow-md p-8 text-xs text-ink space-y-3">
+                                  <div className="text-base font-bold">
+                                    {activeReviewApp?.candidateName || activeReviewApp?.email?.split("@")[0] || "Candidate"}
+                                  </div>
+                                  <div className="text-ink-muted">
+                                    Visakhapatnam · {activeReviewApp?.phone || "+91 34567 89898"} · {activeReviewApp?.email}
+                                  </div>
+                                  <div className="border-t border-slate-200 pt-3">
+                                    <div className="font-bold mb-1">Summary</div>
+                                    <p className="text-ink-muted leading-relaxed">
+                                      Chemical Engineer with 2–5 years of experience in process design, PFDs/P&amp;IDs,
+                                      Aspen Plus / HYSYS simulation, and plant operations.
+                                    </p>
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        </div>,
+                        document.body,
+                      )}
 
-                    {activeTab === "candidates" && !activeReviewApp && (
+                    {activeTab === "candidates" && !activeReviewApp && !editCandidatePageApp && (
                       <div className="space-y-5">
                         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                           <div>
@@ -6030,7 +5868,11 @@ export function AdminDashboard() {
                       const hmCount = rows.filter((r) => (r.role as string) === "HIRING_MANAGER").length;
                       const interviewerCount = rows.filter((r) => (r.role as string) === "INTERVIEWER").length;
                       const visibleRows = rows.filter((r) => {
-                        const matchesRole = staffRoleFilter === "ALL" || (r.role as string) === staffRoleFilter;
+                        const matchesRole =
+                          staffRoleFilter === "ALL" ||
+                          (staffRoleFilter === "ADMIN"
+                            ? (r.role as string) === "ADMIN"
+                            : (r.role as string) !== "ADMIN");
                         const q = staffSearch.trim().toLowerCase();
                         const matchesSearch =
                           !q ||
@@ -6041,7 +5883,7 @@ export function AdminDashboard() {
                       });
 
                       return (
-                        <div className="space-y-5">
+                        <div className="w-full space-y-5">
                           <div className="flex items-center justify-between gap-4">
                             <div>
                               <h1 className="text-2xl font-bold tracking-tight text-ink">Team &amp; Hiring Staff</h1>
@@ -6066,9 +5908,7 @@ export function AdminDashboard() {
                               {[
                                 { id: "ALL" as const, label: "All", count: rows.length },
                                 { id: "ADMIN" as const, label: "Admins", count: adminCount },
-                                { id: "RECRUITER" as const, label: "Recruiters", count: recruiterCount },
-                                { id: "HIRING_MANAGER" as const, label: "Hiring managers", count: hmCount },
-                                { id: "INTERVIEWER" as const, label: "Interviewers", count: interviewerCount },
+                                { id: "RECRUITER" as const, label: "Recruiters", count: recruiterCount + hmCount + interviewerCount },
                               ].map((p) => {
                                 const active = staffRoleFilter === p.id;
                                 return (
@@ -6141,19 +5981,14 @@ export function AdminDashboard() {
                                   <button
                                     type="button"
                                     onClick={() => {
-                                      const real = staff.find((st) => st.id === s.id);
-                                      if (real) {
-                                        handleOpenEditStaff(real);
-                                      } else {
-                                        setDummyEditShowPw(false);
-                                        setDummyEditStaff({
-                                          id: s.id,
-                                          name: s.name,
-                                          email: s.email,
-                                          role: s.role,
-                                          title: s.title,
-                                        });
-                                      }
+                                      setDummyEditShowPw(false);
+                                      setDummyEditStaff({
+                                        id: s.id,
+                                        name: s.name,
+                                        email: s.email,
+                                        role: s.role,
+                                        title: s.title,
+                                      });
                                     }}
                                     aria-label={`Edit ${s.name}`}
                                     className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-ink-2 hover:bg-slate-50 cursor-pointer"
@@ -6415,6 +6250,105 @@ export function AdminDashboard() {
                         </div>
                       );
                     })()}
+                    {profileViewMoreOpen &&
+                      activeReviewApp &&
+                      createPortal(
+                        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
+                          <div className="w-full max-w-xl rounded-2xl bg-white shadow-2xl overflow-hidden flex min-h-[300px]">
+                            <div className="w-52 shrink-0 bg-[#EBF6FA] p-6 flex flex-col">
+                              <div className="w-12 h-12 rounded-2xl bg-[#0B1B48] text-white flex items-center justify-center text-sm font-bold mb-4">
+                                {(activeReviewApp.candidateName || "PK")
+                                  .split(/\s+/)
+                                  .slice(0, 2)
+                                  .map((p) => p[0]?.toUpperCase() ?? "")
+                                  .join("")}
+                              </div>
+                              <h3 className="text-lg font-bold text-ink">
+                                {activeReviewApp.candidateName || activeReviewApp.email.split("@")[0] || "Candidate"}
+                              </h3>
+                              <p className="text-xs text-ink-muted mt-1">
+                                {activeReviewApp.jobTitle || "Chemical Engineer"}
+                              </p>
+                            </div>
+                            <div className="flex-1 p-6 flex flex-col justify-between gap-4">
+                              <div className="grid grid-cols-2 gap-3 text-xs">
+                                <div className="rounded-xl border border-slate-200 p-3">
+                                  <div className="text-[10px] font-semibold uppercase text-ink-muted">EMAIL</div>
+                                  <div className="font-bold text-ink mt-1 break-all">{activeReviewApp.email}</div>
+                                </div>
+                                <div className="rounded-xl border border-slate-200 p-3">
+                                  <div className="text-[10px] font-semibold uppercase text-ink-muted">PHONE</div>
+                                  <div className="font-bold text-ink mt-1">{activeReviewApp.phone || "+91 34567 89898"}</div>
+                                </div>
+                                <div className="rounded-xl border border-slate-200 p-3">
+                                  <div className="text-[10px] font-semibold uppercase text-ink-muted">CURRENT CITY</div>
+                                  <div className="font-bold text-ink mt-1">Visakhapatnam</div>
+                                </div>
+                                <div className="rounded-xl border border-slate-200 p-3">
+                                  <div className="text-[10px] font-semibold uppercase text-ink-muted">EXPERIENCE</div>
+                                  <div className="font-bold text-ink mt-1">2–5 years</div>
+                                </div>
+                              </div>
+                              <div className="flex justify-end">
+                                <button
+                                  type="button"
+                                  onClick={() => setProfileViewMoreOpen(false)}
+                                  className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-ink hover:bg-slate-50 cursor-pointer"
+                                >
+                                  Close
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        </div>,
+                        document.body,
+                      )}
+                    {profileResumeOpen &&
+                      createPortal(
+                        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
+                          <div className="w-full max-w-2xl rounded-2xl bg-white shadow-2xl overflow-hidden flex flex-col max-h-[85vh]">
+                            <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
+                              <div>
+                                <div className="text-sm font-bold text-ink">Resume - Chemical Engineer (2).pdf</div>
+                                <div className="text-[11px] text-ink-muted">Uploaded by the candidate</div>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => setProfileResumeOpen(false)}
+                                className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-ink hover:bg-slate-50 cursor-pointer"
+                              >
+                                Close
+                              </button>
+                            </div>
+                            <div className="flex-1 overflow-y-auto bg-slate-100 p-6 flex justify-center">
+                              {(activeReviewApp as unknown as { resumeUrl?: string })?.resumeUrl ? (
+                                <iframe
+                                  src={(activeReviewApp as unknown as { resumeUrl?: string }).resumeUrl}
+                                  title="Uploaded Resume"
+                                  className="w-full h-[70vh] rounded-lg border border-slate-200 bg-white"
+                                />
+                              ) : (
+                                <div className="w-full max-w-[520px] bg-white shadow-md p-8 text-xs text-ink space-y-3">
+                                  <div className="text-base font-bold">
+                                    {activeReviewApp?.candidateName || activeReviewApp?.email?.split("@")[0] || "Candidate"}
+                                  </div>
+                                  <div className="text-ink-muted">
+                                    Visakhapatnam · {activeReviewApp?.phone || "+91 34567 89898"} · {activeReviewApp?.email}
+                                  </div>
+                                  <div className="border-t border-slate-200 pt-3">
+                                    <div className="font-bold mb-1">Summary</div>
+                                    <p className="text-ink-muted leading-relaxed">
+                                      Chemical Engineer with 2–5 years of experience in process design, PFDs/P&amp;IDs,
+                                      Aspen Plus / HYSYS simulation, and plant operations.
+                                    </p>
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        </div>,
+                        document.body,
+                      )}
 
                     {/* TAB 6: MY PROFILE */}
                     {(activeTab === "settings" || visitedTabs.has("settings")) && (

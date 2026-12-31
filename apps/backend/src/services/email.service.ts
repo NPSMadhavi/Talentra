@@ -144,63 +144,32 @@ export async function sendTemplate(opts: SendOptions): Promise<{ sent: boolean; 
   const html = `<!doctype html>
 <html>
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
-<body style="margin:0;padding:0;background-color:#EDF5FB;font-family:Inter,'Segoe UI',Roboto,Arial,sans-serif;color:#0D2366">
+<body style="margin:0;padding:0;background-color:#EDF5FB;font-family:Inter,'Segoe UI',Roboto,Arial,sans-serif;color:#1E293B">
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#EDF5FB" style="background-color:#EDF5FB">
     <tr>
-      <td align="center" bgcolor="#EDF5FB" style="background-color:#EDF5FB;padding:40px 16px">
-        <table role="presentation" width="580" cellpadding="0" cellspacing="0" bgcolor="#FFFFFF" style="max-width:580px;width:100%;background-color:#FFFFFF;border-radius:18px;border:1px solid #DCE7F2;box-shadow:0 14px 36px rgba(13,35,102,0.08);overflow:hidden">
-          <!-- Brand Header -->
+      <td align="center" bgcolor="#EDF5FB" style="background-color:#EDF5FB;padding:32px 16px">
+        <table role="presentation" width="600" cellpadding="0" cellspacing="0" bgcolor="#FFFFFF" style="max-width:600px;width:100%;background-color:#FFFFFF;border-radius:12px;border:1px solid #E2E8F0;overflow:hidden">
+          <!-- Dark Teal Header -->
           <tr>
-            <td align="center" style="padding:22px 32px 18px;border-bottom:1px solid #EEF2F6">
-              ${logo
-                ? `<img src="cid:${LOGO_CID}" alt="Talentra AI" height="40" style="display:block;margin:0 auto;height:40px;width:auto;border:0;outline:none">`
-                : `              <table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 auto">
+            <td align="center" bgcolor="#073B44" style="background-color:#073B44;padding:28px 32px 26px;text-align:center">
+              <div style="font-size:20px;font-weight:700;color:#FFFFFF;letter-spacing:-0.01em">Talentra AI</div>
+              <div style="margin-top:10px;font-size:22px;font-weight:700;color:#FFFFFF;line-height:1.3">
+                ${escapeHtml(heading)}
+              </div>
+              <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:12px auto 10px">
                 <tr>
-                  <td style="vertical-align:middle;padding-right:10px">
-                    <table role="presentation" cellpadding="0" cellspacing="0" style="width:28px;height:24px">
-                      <tr>
-                        <td style="height:7px;background:#18C5D6;border-radius:4px 6px 2px 2px;font-size:0;line-height:0">&nbsp;</td>
-                      </tr>
-                      <tr>
-                        <td style="padding-top:2px;padding-left:6px">
-                          <div style="width:8px;height:14px;background:#0D2366;border-radius:2px 2px 5px 2px;font-size:0;line-height:0">&nbsp;</div>
-                        </td>
-                      </tr>
-                    </table>
-                  </td>
-                  <td style="vertical-align:middle;font-size:20px;font-weight:800;letter-spacing:-0.02em;color:#0D2366">
-                    ${tenantName === "Talentra AI"
-                      ? `Talentra <span style="color:#18C5D6">AI</span><sup style="font-size:9px;font-weight:700;color:#64748B;margin-left:1px">&trade;</sup>`
-                      : escapeHtml(tenantName)}
-                  </td>
-                </tr>
-              </table>`}
-            </td>
-          </tr>
-
-          <!-- Status Icon (table-based for Outlook compatibility) -->
-          <tr>
-            <td align="center" style="padding:32px 32px 12px">
-              <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 auto">
-                <tr>
-                  <td width="60" height="60" align="center" valign="middle" bgcolor="${badgeBg}" style="width:60px;height:60px;background-color:${badgeBg};border-radius:30px;font-size:28px;font-weight:700;color:${badgeColor};line-height:60px">
-                    ${badgeSymbol}
-                  </td>
+                  <td width="40" height="4" bgcolor="#10B981" style="width:40px;height:4px;background-color:#10B981;border-radius:2px;font-size:0;line-height:0">&nbsp;</td>
                 </tr>
               </table>
+              <div style="font-size:13px;color:#CBD5E1;line-height:1.4">
+                Your recruitment journey starts here.
+              </div>
             </td>
           </tr>
 
-          <!-- Heading -->
+          <!-- White Body -->
           <tr>
-            <td align="center" style="padding:4px 36px 0;font-size:27px;font-weight:800;color:#0D2366;line-height:1.25;letter-spacing:-0.02em">
-              ${escapeHtml(heading)}
-            </td>
-          </tr>
-
-          <!-- Body -->
-          <tr>
-            <td align="center" style="padding:12px 44px 0;font-size:15px;line-height:1.65;color:#475569">
+            <td align="left" style="padding:28px 32px 12px;font-size:14.5px;line-height:1.65;color:#334155">
               ${formattedBody}
             </td>
           </tr>
@@ -208,8 +177,8 @@ export async function sendTemplate(opts: SendOptions): Promise<{ sent: boolean; 
           ${
             highlight
               ? `<tr>
-            <td align="center" style="padding:24px 36px 0">
-              <div style="display:inline-block;background:#F2F8FC;border:1.5px solid #45B6E5;border-radius:14px;padding:18px 24px 16px;text-align:center">
+            <td align="center" style="padding:16px 32px 8px">
+              <div style="display:inline-block;background:#F2F8FC;border:1.5px solid #45B6E5;border-radius:12px;padding:16px 22px;text-align:center">
                 ${
                   /^\d{6}$/.test(highlight.trim())
                     ? `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 auto">
@@ -219,14 +188,12 @@ export async function sendTemplate(opts: SendOptions): Promise<{ sent: boolean; 
                             .split("")
                             .map(
                               (d, idx) =>
-                                `<td style="padding:0 ${idx === 2 ? "10px 0 4px" : "4px"}"><div style="width:40px;height:44px;line-height:44px;background:#FFFFFF;border:1px solid #DCE7F2;border-radius:8px;font-size:22px;font-weight:800;color:#0D2366;text-align:center;box-shadow:0 1px 2px rgba(13,35,102,0.06)">${escapeHtml(d)}</div></td>`,
+                                `<td style="padding:0 ${idx === 2 ? "10px 0 4px" : "4px"}"><div style="width:38px;height:42px;line-height:42px;background:#FFFFFF;border:1px solid #DCE7F2;border-radius:8px;font-size:20px;font-weight:800;color:#073B44;text-align:center">${escapeHtml(d)}</div></td>`,
                             )
                             .join("")}
                         </tr>
-                      </table>
-                      <div style="margin-top:12px;font-size:13px;font-weight:700;color:#0D2366">Verification Code</div>
-                      <div style="margin-top:2px;font-size:12px;color:#64748B">Valid for 10 minutes</div>`
-                    : `<div style="min-width:200px;font-size:30px;font-weight:800;letter-spacing:8px;color:#0D2366">${escapeHtml(highlight)}</div>`
+                      </table>`
+                    : `<div style="min-width:180px;font-size:28px;font-weight:800;letter-spacing:6px;color:#073B44">${escapeHtml(highlight)}</div>`
                 }
               </div>
             </td>
@@ -237,12 +204,12 @@ export async function sendTemplate(opts: SendOptions): Promise<{ sent: boolean; 
           ${
             url
               ? `<tr>
-            <td align="center" style="padding:24px 36px 8px">
+            <td align="center" style="padding:18px 32px 18px">
               <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 auto">
                 <tr>
-                  <td align="center" bgcolor="#0D2366" style="background-color:#0D2366;border-radius:24px;padding:13px 32px">
-                    <a href="${escapeHtml(url)}" style="color:#FFFFFF;text-decoration:none;font-weight:600;font-size:14.5px;font-family:Arial,sans-serif;display:inline-block">
-                      ${escapeHtml(buttonText)} &nbsp;&rarr;
+                  <td align="center" bgcolor="#10B981" style="background-color:#10B981;border-radius:8px;padding:12px 26px">
+                    <a href="${escapeHtml(url)}" style="color:#FFFFFF;text-decoration:none;font-weight:700;font-size:14px;font-family:Inter,'Segoe UI',Roboto,Arial,sans-serif;display:inline-block">
+                      ${escapeHtml(buttonText)}
                     </a>
                   </td>
                 </tr>
@@ -252,18 +219,23 @@ export async function sendTemplate(opts: SendOptions): Promise<{ sent: boolean; 
               : ""
           }
 
+          <tr>
+            <td align="left" style="padding:8px 32px 28px;font-size:14px;line-height:1.6;color:#334155">
+              <div>Best regards,</div>
+              <div style="margin-top:6px;font-weight:700;color:#0F172A">
+                ${escapeHtml(tenantName === "Talentra AI" ? "Talentra AI" : tenantName)} Recruitment Team
+              </div>
+            </td>
+          </tr>
+
           <!-- Footer -->
           <tr>
-            <td style="padding:24px 32px 0">
-              <div style="border-top:1px solid #EEF2F6;padding:18px 8px 24px;text-align:center;font-size:12px;color:#64748B;line-height:1.6">
-                <div>
-                  <span style="display:inline-block;width:16px;height:16px;line-height:16px;border-radius:9999px;background-color:#18C5D6;color:#FFFFFF;font-size:10px;font-weight:800;text-align:center;margin-right:6px;vertical-align:middle">i</span>
-                  <span style="vertical-align:middle">${escapeHtml(footerText)}</span>
-                </div>
-                <div style="margin-top:8px">
-                  Need help? <a href="mailto:support@talentra.sg" style="color:#008FC4;text-decoration:none;font-weight:600">Contact support</a> &bull; Talentra AI &copy; ${new Date().getFullYear()}
-                </div>
+            <td align="center" bgcolor="#F1F5F9" style="background-color:#F1F5F9;padding:20px 32px;text-align:center;font-size:12px;color:#64748B;line-height:1.7">
+              <div>Powered by Talentra AI</div>
+              <div style="margin-top:2px">
+                <a href="https://talentra.sg/privacy" style="color:#64748B;text-decoration:none">Privacy Policy</a> &middot; <a href="mailto:support@talentra.sg" style="color:#64748B;text-decoration:none">Contact Support</a>
               </div>
+              <div style="margin-top:4px">&copy; ${new Date().getFullYear()} Talentra AI. All rights reserved.</div>
             </td>
           </tr>
         </table>

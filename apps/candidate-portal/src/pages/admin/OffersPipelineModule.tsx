@@ -270,9 +270,7 @@ export function OffersPipelineModule({
   const post = (path: string, json: unknown) => api(tp(tenant.slug, path), { json, portal: "admin" });
   const [dummyOfferGenerated, setDummyOfferGenerated] = useState(false);
   const [dummyEditOpen, setDummyEditOpen] = useState(false);
-  const [dummyLetterText, setDummyLetterText] = useState(
-    `PRIVATE & CONFIDENTIAL\n\nDate: 29 December 2026\n\nTo\n\n[Candidate Name]\n\nSubject: Formal Offer of Employment – Full Stack Developer\n\nDear Pavan Kumar,\n\nThis Offer Letter and Agreement (this “Agreement”) is made as of the date stated above (the “Effective Date”) by and between Netopsys AI Pvt Ltd, a company incorporated in India under the Companies Act, 2013 and registered with the Ministry of Corporate Affairs, Government of India (Corporate Identification Number (CIN): U62013TS2025PTC201706), having offices at 14-31/42, Bhavani Colony Gandamguda, Rajendranagar (K.V.Rangareddy), Rajendranagar, Hyderabad-500030, Telangana & PVR Residency, D. No: 39-6-36, Madhavadhara, Visakhapatnam – 530007 (the “Company,” “Employer,” “we,” “us,” or “our”), and you, Mr. Pavan Kumar ...`,
-  );
+  const [dummyLetterText, setDummyLetterText] = useState("");
   const [dummyEditDraft, setDummyEditDraft] = useState(dummyLetterText);
   const [dummyCtcOpen, setDummyCtcOpen] = useState(false);
   const [dummyCtc, setDummyCtc] = useState("12,44,444");

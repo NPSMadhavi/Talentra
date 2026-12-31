@@ -748,9 +748,7 @@ export function OnboardingModule({
                 </div>
                 <h3 className="text-lg font-bold text-ink">{viewRow.name}</h3>
                 <p className="text-xs text-ink-muted mt-1 break-all">
-                  {viewRow.name === "Pavan Kumar"
-                    ? "isayipavankumar9@gmail.com"
-                    : `${viewRow.name.toLowerCase().replace(/\s+/g, ".")}@example.com`}
+                  {`${viewRow.name.toLowerCase().replace(/\s+/g, ".")}@example.com`}
                 </p>
               </div>
               <div className="flex-1 p-6 flex flex-col justify-between gap-4">
