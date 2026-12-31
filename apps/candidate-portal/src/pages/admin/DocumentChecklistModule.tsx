@@ -88,6 +88,10 @@ export function DocumentChecklistModule({
 
   useEffect(() => {
     void loadState();
+    const id = window.setInterval(() => {
+      if (!document.hidden) void loadState();
+    }, 30_000);
+    return () => window.clearInterval(id);
   }, [tenant.slug]);
 
   const handleSaveConfigs = async (nextConfigs: DocConfigItem[]) => {

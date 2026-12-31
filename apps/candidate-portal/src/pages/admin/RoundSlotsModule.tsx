@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Button } from "@/components/ui/Button";
 import { InlineError, Spinner } from "@/components/ui/feedback";
@@ -128,6 +128,7 @@ export function RoundSlotsModule({ tenantSlug }: { tenantSlug: string }) {
     [viewMode, effectiveCompanyZone, data?.myTimezone, slotTimeZone],
   );
 
+  const loadedRoundRef = useRef<SlotRound | "init" | null>(null);
   const load = useCallback(
     async (r: SlotRound | null, quiet = false) => {
       if (!quiet) setLoading(true);
@@ -135,7 +136,10 @@ export function RoundSlotsModule({ tenantSlug }: { tenantSlug: string }) {
       try {
         const res = await api<SlotsResponse>(tp(tenantSlug, r === null ? "/admin/slots" : `/admin/slots?round=${r}`));
         setData(res);
-        if (r === null) setRound(res.round);
+        if (r === null) {
+          loadedRoundRef.current = res.round;
+          setRound(res.round);
+        }
         const preferredTz = resolveTimeZone(res.myTimezone, getStoredTimeZone(), browserTimeZone(), res.timezone);
         setSlotTimeZone((prev) => (res.myTimezone ? res.myTimezone : prev || preferredTz));
         setSlotMinutes((prev) => (prev === "" ? res.defaultSlotMinutes : prev));
@@ -150,8 +154,17 @@ export function RoundSlotsModule({ tenantSlug }: { tenantSlug: string }) {
   );
 
   useEffect(() => {
+    if (round !== null && loadedRoundRef.current === round) return;
+    loadedRoundRef.current = round ?? "init";
     setSlotMinutes("");
     void load(round);
+  }, [round, load]);
+
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      if (!document.hidden && round !== null) void load(round, true);
+    }, 30_000);
+    return () => window.clearInterval(id);
   }, [round, load]);
 
   const fmtDay = useCallback(

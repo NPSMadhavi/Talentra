@@ -27,7 +27,8 @@ import { generateCandidateAssessmentQuestions } from "../services/ai.service.js"
 import { ensureJobScreeningQuestions } from "../services/screeningAi.service.js";
 import { generateJobDescription, jobDescriptionInputSchema } from "../services/jobDescription.service.js";
 import { ensureRound1InviteAndSendForApplication } from "../services/automation.service.js";
-import { jobPipeline, pipelineInputSchema, saveJobPipeline } from "../services/pipeline.service.js";
+import { ensureOnboardingTasks, FINAL_ROUND_SELECTED, finalRoundOf } from "../services/offerFlow.service.js";
+import { isLegacyLiveTaskBooking, jobPipeline, pipelineInputSchema, saveJobPipeline } from "../services/pipeline.service.js";
 import { purgeApplication, purgeCandidate } from "../services/candidatePurge.service.js";
 import { sendTemplate } from "../services/email.service.js";
 import { storeUpload } from "../services/file.service.js";
@@ -76,7 +77,16 @@ async function writeJob(tenantId: string, input: z.output<typeof jobUpsertSchema
       const reqChanged =
         JSON.stringify(prev.requirements.map((r) => [r.label, r.kind, r.keywords, r.weight])) !==
         JSON.stringify(requirements.map((r) => [r.label, r.kind, r.keywords, r.weight]));
-      job = await tx.job.update({ where: { id: existingId }, data: { ...fields, version: reqChanged ? prev.version + 1 : prev.version } });
+      const isOpen = fields.status === "OPEN";
+      job = await tx.job.update({
+        where: { id: existingId },
+        data: {
+          ...fields,
+          isExternallyPublished: isOpen,
+          publishedAt: isOpen ? prev.publishedAt ?? new Date() : fields.status === "DRAFT" ? null : prev.publishedAt,
+          version: reqChanged ? prev.version + 1 : prev.version,
+        },
+      });
       await tx.jobRequirement.deleteMany({ where: { jobId: job.id } });
       // Questions are replaced only when explicitly provided and no application has answered them yet.
       if (questions.length > 0) {
@@ -95,7 +105,15 @@ async function writeJob(tenantId: string, input: z.output<typeof jobUpsertSchema
         }
       }
     } else {
-      job = await tx.job.create({ data: { ...fields, tenantId } });
+      const isOpen = fields.status === "OPEN";
+      job = await tx.job.create({
+        data: {
+          ...fields,
+          tenantId,
+          isExternallyPublished: isOpen,
+          publishedAt: isOpen ? new Date() : null,
+        },
+      });
       if (questions.length > 0) {
         await tx.jobQuestion.createMany({
           data: questions.map((q, i) => ({
@@ -742,7 +760,7 @@ export const listInterviews = ah(async (req, res) => {
   const rounds = await prisma.interviewRound.findMany({
     where: {
       application: { tenantId: tenantOf(req).id },
-      sequence: { gte: 3 },
+      sequence: { gte: 2 },
     },
     include: {
       application: {
@@ -756,7 +774,7 @@ export const listInterviews = ah(async (req, res) => {
     orderBy: [{ scheduledStart: "asc" }, { createdAt: "desc" }],
   });
   const faceToFaceRounds = rounds.filter(
-    (r) => !/live\s*task|practical\s*assessment|technical\s*mcq|round\s*[12]\b/i.test(r.title),
+    (r) => !isLegacyLiveTaskBooking(r) && !/live\s*task|practical\s*assessment|technical\s*mcq|round\s*1\b/i.test(r.title),
   );
   res.json({
     items: faceToFaceRounds.map((round) => {
@@ -910,6 +928,22 @@ export const changeApplicationStage = ah(async (req, res) => {
       where: { id: app.id },
       data: { holdReason: note ?? null, closedAt: new Date() },
     });
+    const upcoming = await prisma.interviewRound.findMany({
+      where: { applicationId: app.id, status: { in: ["AWAITING_BOOKING", "SCHEDULED"] } },
+      select: { id: true },
+    });
+    for (const r of upcoming) {
+      await prisma.interviewRound.update({ where: { id: r.id }, data: { status: "CANCELLED" } });
+      await releaseRoundSlot(r.id);
+    }
+    await prisma.assessmentInvite.updateMany({
+      where: { applicationId: app.id, status: { in: ["INVITED", "IN_PROGRESS"] } },
+      data: { status: "EXPIRED" },
+    });
+    await prisma.offer.updateMany({
+      where: { applicationId: app.id, status: "SENT" },
+      data: { status: "WITHDRAWN" },
+    });
   }
   if (nextStage === "ON_HOLD" || app.stage === "ON_HOLD" || nextStage === "ASSESSMENT") {
     const existingResult =
@@ -920,7 +954,7 @@ export const changeApplicationStage = ah(async (req, res) => {
       where: { id: app.id },
       data: {
         holdReason: nextStage === "ON_HOLD" ? note ?? null : null,
-        ...(nextStage === "ASSESSMENT"
+        ...(nextStage === "ASSESSMENT" && app.stage === "ON_HOLD"
           ? {
             screeningResult: {
               ...existingResult,
@@ -1336,14 +1370,23 @@ export const createStaffJoinToken = ah(async (req, res) => {
 export const upsertOffer = ah(async (req, res) => {
   const app = await tenantApp(req, req.params.id!);
   const { terms, message, respondBy, send } = parse(offerCreateSchema, req.body);
+  const round = await finalRoundOf(app.id);
+  if (round?.hrDecision !== FINAL_ROUND_SELECTED) {
+    throw conflict("final_round_not_selected");
+  }
   const existing = await prisma.offer.findUnique({ where: { applicationId: app.id } });
-  if (existing && existing.status !== "DRAFT") throw conflict("offer_already_sent");
+  if (existing && !["DRAFT", "EXPIRED", "WITHDRAWN"].includes(existing.status)) throw conflict("offer_already_sent");
   const data = { terms: terms as Prisma.InputJsonValue, message, respondBy: new Date(respondBy) };
   let offer = existing
     ? await prisma.offer.update({ where: { id: existing.id }, data })
     : await prisma.offer.create({ data: { ...data, applicationId: app.id } });
   if (send) {
-    offer = await prisma.offer.update({ where: { id: offer.id }, data: { status: "SENT", sentAt: new Date() } });
+    const now = new Date();
+    offer = await prisma.offer.update({
+      where: { id: offer.id },
+      data: { status: "SENT", approvalStatus: "APPROVED", approvedBy: userOf(req).email, approvedAt: now, sentAt: now },
+    });
+    await ensureOnboardingTasks(tenantOf(req).id, app.id);
     await advanceTo(app.id, "OFFER", userOf(req).id);
     await publishMilestone({
       applicationId: app.id,
@@ -1391,7 +1434,10 @@ export const saveOnboardingTemplate = ah(async (req, res) => {
 });
 
 export const reviewOnboardingDocument = ah(async (req, res) => {
-  const task = await prisma.onboardingTask.findFirst({ where: { id: req.params.id, application: { tenantId: tenantOf(req).id } } });
+  const task = await prisma.onboardingTask.findFirst({
+    where: { id: req.params.id, application: { tenantId: tenantOf(req).id } },
+    include: { application: { select: { stage: true } } },
+  });
   if (!task) throw notFound("task");
   if (task.status !== "SUBMITTED") throw conflict("task_not_submitted");
   const { status, note } = parse(onboardingReviewSchema, req.body);
@@ -1399,12 +1445,13 @@ export const reviewOnboardingDocument = ah(async (req, res) => {
     where: { id: task.id },
     data: { status, reviewerNote: note ?? null, reviewedAt: new Date() },
   });
+  const docPage = task.application.stage === "OFFER" ? "offer" : "onboarding";
   await publishMilestone({
     applicationId: task.applicationId,
     type: status === "VERIFIED" ? "onboarding_document_verified" : "onboarding_document_rejected",
     data: { taskId: task.id, title: task.title },
     email: { vars: { taskTitle: task.title, note: note ?? "" } },
-    path: `/${tenantOf(req).slug}/applications/${task.applicationId}/onboarding`,
+    path: `/${tenantOf(req).slug}/applications/${task.applicationId}/${docPage}`,
   });
   res.json(updated);
 });

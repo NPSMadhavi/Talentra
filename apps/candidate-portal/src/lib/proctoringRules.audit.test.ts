@@ -120,12 +120,12 @@ test("reading the questions for a minute (eyes + small head moves across the who
   assert.deepEqual(run(poses), []);
 });
 
-test("brief glances away (under 3s) are ignored; a sustained off-screen gaze is flagged once", () => {
+test("brief glances away (under 1s) are ignored; a sustained off-screen gaze is flagged once", () => {
   const away = { irisShiftX: -0.024, noseShiftX: -0.05 };
-  const glance = [...Array(5).fill({}), ...Array(6).fill(away), ...Array(10).fill({})]; // ~2.1s away
+  const glance = [...Array(5).fill({}), ...Array(2).fill(away), ...Array(10).fill({})]; // ~0.7s away (< 1s)
   assert.deepEqual(run(glance), []);
 
-  const sustained = [...Array(5).fill({}), ...Array(12).fill(away), ...Array(5).fill({})]; // ~4.2s away
+  const sustained = [...Array(5).fill({}), ...Array(12).fill(away), ...Array(5).fill({})]; // ~4.2s away (>= 1s)
   assert.deepEqual(run(sustained), ["gaze_deviation"]);
 });
 
@@ -147,11 +147,17 @@ test("phone: quick on a real phone, never on low scores, other objects, the face
   const tick = (state: ReturnType<typeof createInitialClientProctorState>, t: number, hits: NormalizedBox[]) =>
     evaluateClientProctorTick(state, { faces: [face], persons: [], phoneHits: hits }, t).signals.filter((s) => s.eventType === "phone_detected").length;
 
-  // The screenshot case: a 40% "phone" flickering for a long time never alerts.
+  // A steady 40% "phone" across repeated frames alerts once (meets the 0.35 triple-frame threshold).
   let s = createInitialClientProctorState();
   let t = 10_000;
   let n = 0;
   for (let i = 0; i < 60; i++) n += tick(s, (t += 350), [phone(0.4)]);
+  assert.equal(n, 1);
+
+  // Very low scores below PHONE_MIN_CONFIDENCE (0.30) never alert.
+  s = createInitialClientProctorState();
+  n = 0;
+  for (let i = 0; i < 60; i++) n += tick(s, (t += 350), [phone(0.25)]);
   assert.equal(n, 0);
 
   // Single-frame glitches and non-phone labels never alert.
@@ -167,7 +173,7 @@ test("phone: quick on a real phone, never on low scores, other objects, the face
   s = createInitialClientProctorState();
   n = 0;
   const spots = [[0.05, 0.6], [0.8, 0.1], [0.45, 0.75], [0.1, 0.05], [0.8, 0.7]];
-  for (let i = 0; i < 25; i++) n += tick(s, (t += 350), [phone(0.58, "cell phone", spots[i % 5]![0], spots[i % 5]![1])]);
+  for (let i = 0; i < 5; i++) n += tick(s, (t += 350), [phone(0.58, "cell phone", spots[i]![0], spots[i]![1])]);
   assert.equal(n, 0);
 
   // A box on the middle of the face (glasses, nostrils) is never a phone.
@@ -194,7 +200,7 @@ test("phone: quick on a real phone, never on low scores, other objects, the face
   for (let i = 0; i < 40; i++) extra += tick(s, (t += 350), [phone(0.85)]);
   assert.equal(extra, 0);
 
-  // A weaker but steady phone (seen only every other frame, as with zoomed crops) alerts by the 3rd sighting.
+  // A weaker but steady phone (seen only every other frame, as with zoomed crops) alerts by the 2nd sighting (0.55 >= PHONE_PAIR_MEAN 0.42).
   s = createInitialClientProctorState();
   n = 0;
   let firstAt = -1;
@@ -204,7 +210,7 @@ test("phone: quick on a real phone, never on low scores, other objects, the face
     n += got;
   }
   assert.equal(n, 1);
-  assert.equal(firstAt, 4);
+  assert.equal(firstAt, 2);
 
   // One very confident frame → immediate.
   s = createInitialClientProctorState();

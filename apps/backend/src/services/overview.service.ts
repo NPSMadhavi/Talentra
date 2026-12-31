@@ -32,7 +32,7 @@ export async function buildOverview(applicationId: string, now = new Date()): Pr
       job: true,
       recruiter: { include: { admins: true } },
       events: { orderBy: { createdAt: "desc" } },
-      assessmentInvites: { include: { template: true, attempt: true }, orderBy: { createdAt: "asc" } },
+      assessmentInvites: { include: { template: true, attempt: true }, orderBy: { createdAt: "desc" } },
       interviewRounds: { orderBy: { sequence: "asc" } },
       offer: true,
       onboardingTasks: true,
@@ -105,6 +105,7 @@ export async function buildOverview(applicationId: string, now = new Date()): Pr
       (i.status === "INVITED" || i.status === "IN_PROGRESS") &&
       i.hrReviewStatus !== "APPROVED" &&
       i.hrReviewStatus !== "REJECTED" &&
+      i.hrReviewStatus !== "ON_HOLD" &&
       i.dueAt > now &&
       (!i.scheduledSlotStart || i.emailSentAt !== null),
   );
@@ -118,28 +119,35 @@ export async function buildOverview(applicationId: string, now = new Date()): Pr
     liveTask?.hrDecision === "REJECTED";
   // The live task shows once it is being generated, booked (Round 2 slot) or started; never once
   // submitted or decided by HR (e.g. manually marked Selected to advance to the next round).
+  const liveTaskWindowEnd = liveTask ? (liveTask.scheduledSlotEnd ?? liveTask.dueAt) : null;
   const liveTaskOpen =
     liveTask &&
     !liveTask.submittedAt &&
     !liveTaskPassed &&
     (liveTask.status === "PENDING_GENERATION" ||
       liveTask.status === "IN_PROGRESS" ||
-      (liveTask.status === "INVITED" && (liveTask.scheduledSlotEnd ?? liveTask.dueAt ?? now) > now));
+      (liveTask.status === "INVITED" && (liveTaskWindowEnd ? liveTaskWindowEnd > now : true)));
   const liveSpec = (liveTask?.taskSpec ?? {}) as { title?: string; domain?: "IT" | "CHEMICAL" };
-  const upcoming = app.interviewRounds.find((r) => r.status === "SCHEDULED" && r.scheduledEnd && r.scheduledEnd > now);
+  const upcoming = app.interviewRounds.find(
+    (r) => !isLegacyLiveTaskBooking(r) && r.status === "SCHEDULED" && r.scheduledEnd && r.scheduledEnd > now,
+  );
   const requiredOpenTasks = app.onboardingTasks.filter((t) => t.required && (t.status === "PENDING" || t.status === "REJECTED"));
   const confirmedStart = app.joiningDetails?.confirmedDate?.toISOString() ?? null;
   // "HIRED" is only ever recorded on the last round of the pipeline (the hire decision).
   const finalSelected = app.interviewRounds.some((r) => r.hrDecision === "HIRED");
 
+  const r1Def = rounds.rounds.find((r) => r.roundKind === "AI_ASSESSMENT");
+  const r2Def = rounds.rounds.find((r) => r.roundKind === "AI_LIVE_TASK");
   const pastRound1 =
-    rounds.rounds[0]?.status === "SELECTED" ||
-    rounds.currentRound >= 2 ||
+    !r1Def ||
+    r1Def.status === "SELECTED" ||
+    rounds.currentRound > r1Def.round ||
     rounds.completed ||
     ["OFFER", "ONBOARDING", "HIRED"].includes(app.stage);
   const pastRound2 =
-    rounds.rounds[1]?.status === "SELECTED" ||
-    rounds.currentRound >= 3 ||
+    !r2Def ||
+    r2Def.status === "SELECTED" ||
+    rounds.currentRound > r2Def.round ||
     rounds.completed ||
     ["OFFER", "ONBOARDING", "HIRED"].includes(app.stage);
 
@@ -244,10 +252,10 @@ export async function buildOverview(applicationId: string, now = new Date()): Pr
     recruiter: recruiterDto(app.recruiter, app.tenantId),
     sections: { assessment, interviews, offer, onboarding },
     badges: {
-      assessment: pendingInvite ? 1 : 0,
-      interviews: app.interviewRounds.filter((r) => r.status === "AWAITING_BOOKING").length,
-      offer: app.offer?.status === "SENT" ? 1 : 0,
-      onboarding: onboardingOpen ? requiredOpenTasks.length : 0,
+      assessment: closed ? 0 : pendingInvite ? 1 : 0,
+      interviews: closed ? 0 : app.interviewRounds.filter((r) => r.status === "AWAITING_BOOKING" && !isLegacyLiveTaskBooking(r)).length,
+      offer: closed ? 0 : app.offer?.status === "SENT" ? 1 : 0,
+      onboarding: closed ? 0 : onboardingOpen ? requiredOpenTasks.length : 0,
     },
     rounds,
     screening: screeningState(app, now),

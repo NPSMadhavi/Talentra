@@ -5,7 +5,7 @@ import { resumeSummarySchema } from "@verity/shared";
 import crypto from "node:crypto";
 import { env } from "../config/env.js";
 import { callAiJson } from "../services/ai.service.js";
-import { bookRound1SlotAndSchedule, evaluateScreeningAndAutomate } from "../services/automation.service.js";
+import { bookRound1SlotAndSchedule, ensureRound1InviteAndSendForApplication, evaluateScreeningAndAutomate } from "../services/automation.service.js";
 import { sendTrackedTemplate } from "../services/email.service.js";
 import { internalEvent, publishMilestone } from "../services/notification.service.js";
 import { FINAL_ROUND_SELECTED, finalRoundOf, generateOfferDraft } from "../services/offerFlow.service.js";
@@ -25,6 +25,7 @@ import {
 import { pickLiveTaskQuestionsForCandidate } from "../services/liveTaskBank.service.js";
 import { advanceToNextRound, applyRound2Outcome, ROUND2_EARLY_OPEN_MINUTES } from "../services/round2Automation.service.js";
 import { finalPosition, isLegacyLiveTaskBooking, pipelineForApplication } from "../services/pipeline.service.js";
+import { releaseRoundSlot } from "../services/slots.service.js";
 import { alertsForApplication, listAttemptAlerts, MAX_PROCTORING_ALERTS } from "../services/proctoringAlerts.service.js";
 import { ah, HttpError, notFound } from "../utils/errors.js";
 import { logger } from "../utils/logger.js";
@@ -599,6 +600,14 @@ export const reviewRound1 = ah(async (req, res) => {
       where: { id: app.id },
       data: { stage: "REJECTED", closedAt: new Date() },
     });
+    const upcoming = await prisma.interviewRound.findMany({
+      where: { applicationId: app.id, status: { in: ["AWAITING_BOOKING", "SCHEDULED"] } },
+      select: { id: true },
+    });
+    for (const r of upcoming) {
+      await prisma.interviewRound.update({ where: { id: r.id }, data: { status: "CANCELLED" } });
+      await releaseRoundSlot(r.id);
+    }
 
     await sendTrackedTemplate({
       tenantId: tenant.id,
@@ -1037,6 +1046,9 @@ export const submitRound2 = ah(async (req, res) => {
   const project = app.technicalProject;
   if (project.submittedAt) throw new HttpError(409, "already_submitted");
   if (project.status !== "IN_PROGRESS") throw new HttpError(409, "live_task_not_in_progress");
+  if (["ON_HOLD", "REJECTED", "NOT_SELECTED", "WITHDRAWN"].includes(app.stage) || project.hrDecision === "ON_HOLD") {
+    throw new HttpError(403, "application_not_active", "This application is currently closed or on hold.");
+  }
 
   const spec = project.taskSpec as unknown as Round2TaskSpec;
   const files = Array.isArray(submissionFiles) ? submissionFiles : [];
@@ -1081,7 +1093,16 @@ export const submitRound2 = ah(async (req, res) => {
   const deadline = project.startedAt ? project.startedAt.getTime() + project.durationMinutes * 60_000 : null;
   const lateSeconds = deadline && now.getTime() > deadline ? Math.round((now.getTime() - deadline) / 1000) : 0;
 
-  const report = await gradeRound2Submission({ spec, language, code: src, chemicalState });
+  let report: Awaited<ReturnType<typeof gradeRound2Submission>>;
+  try {
+    report = await gradeRound2Submission({ spec, language, code: src, chemicalState });
+  } catch (err) {
+    await prisma.technicalProjectAssessment.update({
+      where: { id: project.id },
+      data: { status: "IN_PROGRESS", submittedAt: null },
+    }).catch(() => undefined);
+    throw err;
+  }
   const passed = report.passed && !disqualified;
   const ext = { javascript: "js", typescript: "ts", python: "py", java: "java" } as const;
 
@@ -1233,11 +1254,24 @@ export const decideRound2 = ah(async (req, res) => {
     });
 
     await internalEvent(app.id, "round2_passed", { projectId: updated.id }, app.userId);
+  } else if (decision === "FURTHER_REVIEW") {
+    await prisma.application.update({
+      where: { id: app.id },
+      data: { stage: "ON_HOLD", holdReason: String(comments || `${taskRound.name} placed on hold for further review.`) },
+    });
   } else if (decision === "REJECTED") {
     await prisma.application.update({
       where: { id: app.id },
       data: { stage: "REJECTED", closedAt: new Date() },
     });
+    const upcoming = await prisma.interviewRound.findMany({
+      where: { applicationId: app.id, status: { in: ["AWAITING_BOOKING", "SCHEDULED"] } },
+      select: { id: true },
+    });
+    for (const r of upcoming) {
+      await prisma.interviewRound.update({ where: { id: r.id }, data: { status: "CANCELLED" } });
+      await releaseRoundSlot(r.id);
+    }
 
     emailResult = await sendTrackedTemplate({
       tenantId: tenant.id,
@@ -1597,8 +1631,16 @@ export const terminateRound1Application = ah(async (req, res) => {
 
   const updated = await prisma.application.update({
     where: { id: app.id },
-    data: { stage: "REJECTED", holdReason: String(reason) },
+    data: { stage: "REJECTED", closedAt: new Date(), holdReason: String(reason) },
   });
+  const upcoming = await prisma.interviewRound.findMany({
+    where: { applicationId: app.id, status: { in: ["AWAITING_BOOKING", "SCHEDULED"] } },
+    select: { id: true },
+  });
+  for (const r of upcoming) {
+    await prisma.interviewRound.update({ where: { id: r.id }, data: { status: "CANCELLED" } });
+    await releaseRoundSlot(r.id);
+  }
 
   await internalEvent(app.id, "application_terminated", { reason: String(reason) }, app.userId);
   res.json({ ok: true, application: updated });
@@ -1619,7 +1661,8 @@ export const overrideScreeningScore = ah(async (req, res) => {
   const existing = (app.screeningResult && typeof app.screeningResult === "object" ? app.screeningResult : {}) as Record<string, unknown>;
   const nextScore = typeof score === "number" ? Math.max(0, Math.min(100, Math.round(score))) : Number(existing.score ?? 0);
   const nextDecision = decision === "SHORTLISTED" || decision === "ON_HOLD" ? decision : (existing.decision as string) || "SHORTLISTED";
-  const nextStage = nextDecision === "SHORTLISTED" ? "ASSESSMENT" : "ON_HOLD";
+  const inLaterStage = ["INTERVIEW", "OFFER", "ONBOARDING", "HIRED"].includes(app.stage);
+  const nextStage = inLaterStage && nextDecision === "SHORTLISTED" ? app.stage : nextDecision === "SHORTLISTED" ? "ASSESSMENT" : "ON_HOLD";
 
   const updated = await prisma.application.update({
     where: { id: app.id },
@@ -1637,6 +1680,12 @@ export const overrideScreeningScore = ah(async (req, res) => {
       } as Prisma.InputJsonValue,
     },
   });
+
+  if (nextDecision === "SHORTLISTED" && !inLaterStage) {
+    void ensureRound1InviteAndSendForApplication(app.id).catch((err) =>
+      logger.warn({ err, applicationId: app.id }, "Auto Round 1 invite after screening override failed"),
+    );
+  }
 
   await internalEvent(app.id, "screening_score_overridden", { score: nextScore, decision: nextDecision, reason }, req.user?.id);
   res.json({ ok: true, application: updated });

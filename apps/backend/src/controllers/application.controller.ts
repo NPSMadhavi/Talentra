@@ -72,7 +72,7 @@ export const startApplication = ah(async (req, res) => {
   if (!job) throw notFound("job");
   const existing = await prisma.application.findUnique({ where: { jobId_userId: { jobId: job.id, userId: user.id } } });
   if (existing) {
-    if (existing.stage === "NOT_SELECTED" || existing.stage === "WITHDRAWN") {
+    if (existing.stage === "NOT_SELECTED" || existing.stage === "REJECTED" || existing.stage === "WITHDRAWN") {
       // Allow fresh application: delete old rejected/withdrawn app so candidate can re-apply cleanly!
       await prisma.application.delete({ where: { id: existing.id } });
     } else {

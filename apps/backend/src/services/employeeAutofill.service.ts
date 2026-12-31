@@ -48,9 +48,9 @@ export function normalizeSalaryFigures(input: {
     annual = Math.round(hourly * 2080);
     monthly = Math.round(annual / 12);
   } else {
-    annual = 120_000;
-    monthly = 10_000;
-    hourly = Math.round((120_000 / 2080) * 100) / 100;
+    annual = 0;
+    monthly = 0;
+    hourly = 0;
   }
 
   return { annualSalary: annual, monthlySalary: monthly, perHourCharge: hourly, salaryType };
@@ -201,7 +201,7 @@ export async function autoPopulateEmployeePayroll(
     app.joiningDetails?.startDate ||
     new Date(Date.now() + 14 * 24 * 60 * 60 * 1000);
 
-  const offerCtc = app.offer?.annualCtc ?? 120_000;
+  const offerCtc = app.offer?.annualCtc ?? 0;
   let salaryNorm = normalizeSalaryFigures({
     annualSalary: offerCtc,
     salaryType: "Monthly",
@@ -293,13 +293,15 @@ Return ONLY valid JSON:
       ? String(aiFields.dateOfBirth)
       : null;
 
-  const verifiedDocs = app.onboardingTasks.map((t) => ({
-    id: t.id,
-    title: t.title,
-    status: t.status,
-    fileName: t.fileName,
-    verifiedAt: t.reviewedAt?.toISOString() ?? null,
-  }));
+  const verifiedDocs = app.onboardingTasks
+    .filter((t) => t.status === "VERIFIED" || t.status === "SUBMITTED")
+    .map((t) => ({
+      id: t.id,
+      title: t.title,
+      status: t.status,
+      fileName: t.fileName,
+      verifiedAt: t.reviewedAt?.toISOString() ?? null,
+    }));
 
   const ctcBreakdown = (app.offer?.ctcBreakdown as any) || computeDefaultCtcBreakdown(salaryNorm.annualSalary);
   const aiPrefillMeta = {
@@ -361,34 +363,41 @@ Return ONLY valid JSON:
     });
   }
 
-  const employeeId = await generateNextSequentialEmployeeId(app.tenantId);
-
-  return prisma.employeePayroll.create({
-    data: {
-      tenantId: app.tenantId,
-      applicationId: app.id,
-      userId: app.userId,
-      employeeId,
-      fullName: finalFullName,
-      email: baseEmail,
-      phoneCountryCode: finalPhone.phoneCountryCode,
-      phone: finalPhone.phone,
-      gender: finalGender,
-      dateOfBirth: finalDob,
-      jobTitle: finalDesignation,
-      department: finalDepartment,
-      location: app.job.location,
-      employmentType: finalEmploymentType,
-      salaryType: salaryNorm.salaryType,
-      perHourCharge: salaryNorm.perHourCharge,
-      monthlySalary: salaryNorm.monthlySalary,
-      annualSalary: salaryNorm.annualSalary,
-      joiningDate,
-      annualCtc: salaryNorm.annualSalary,
-      ctcBreakdown: ctcBreakdown as unknown as Prisma.InputJsonValue,
-      verifiedDocs: verifiedDocs as unknown as Prisma.InputJsonValue,
-      aiPrefillMeta: aiPrefillMeta as unknown as Prisma.InputJsonValue,
-      status: "ACTIVE_EMPLOYEE",
-    },
-  });
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const employeeId = await generateNextSequentialEmployeeId(app.tenantId);
+    try {
+      return await prisma.employeePayroll.create({
+        data: {
+          tenantId: app.tenantId,
+          applicationId: app.id,
+          userId: app.userId,
+          employeeId,
+          fullName: finalFullName,
+          email: baseEmail,
+          phoneCountryCode: finalPhone.phoneCountryCode,
+          phone: finalPhone.phone,
+          gender: finalGender,
+          dateOfBirth: finalDob,
+          jobTitle: finalDesignation,
+          department: finalDepartment,
+          location: app.job.location,
+          employmentType: finalEmploymentType,
+          salaryType: salaryNorm.salaryType,
+          perHourCharge: salaryNorm.perHourCharge,
+          monthlySalary: salaryNorm.monthlySalary,
+          annualSalary: salaryNorm.annualSalary,
+          joiningDate,
+          annualCtc: salaryNorm.annualSalary,
+          ctcBreakdown: ctcBreakdown as unknown as Prisma.InputJsonValue,
+          verifiedDocs: verifiedDocs as unknown as Prisma.InputJsonValue,
+          aiPrefillMeta: aiPrefillMeta as unknown as Prisma.InputJsonValue,
+          status: "ACTIVE_EMPLOYEE",
+        },
+      });
+    } catch (err) {
+      if ((err as { code?: string })?.code === "P2002" && attempt < 4) continue;
+      throw err;
+    }
+  }
+  return null;
 }

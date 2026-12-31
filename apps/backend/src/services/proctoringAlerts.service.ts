@@ -83,23 +83,39 @@ export async function recordAlert(params: {
 }): Promise<{ recorded: boolean; alertCount: number; terminated: boolean; alerts: ProctoringAlertRecord[] }> {
   const attempt = await activeAttempt(params.applicationId, params.attemptId);
   if (!attempt) {
-    // Round 2 workspace has no attempt row: keep alerts on the project record.
-    const project = await prisma.technicalProjectAssessment.findUnique({ where: { applicationId: params.applicationId } });
-    // Only a live task that is actually running can collect alerts.
-    if (!project || project.status !== "IN_PROGRESS" || project.submittedAt) {
-      return { recorded: false, alertCount: 0, terminated: false, alerts: [] };
-    }
-    const meta = (project.submissionMeta ?? {}) as Record<string, unknown>;
-    const prev = Array.isArray(meta.proctoringAlerts) ? (meta.proctoringAlerts as ProctoringAlertRecord[]) : [];
-    if (prev.length >= MAX_PROCTORING_ALERTS) return { recorded: false, alertCount: prev.length, terminated: true, alerts: prev };
-    const next = [...prev, { ...params.alert, incidentNumber: prev.length + 1, at: new Date().toISOString() }];
-    await prisma.technicalProjectAssessment.update({
-      where: { id: project.id },
-      data: { submissionMeta: { ...meta, proctoringAlerts: next } as unknown as Prisma.InputJsonValue },
+    // Round 2 workspace has no attempt row: keep alerts on the project record (locked to avoid lost updates).
+    const r2Result = await prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`r2alert:${params.applicationId}`}))`;
+      const project = await tx.technicalProjectAssessment.findUnique({ where: { applicationId: params.applicationId } });
+      // Only a live task that is actually running can collect alerts.
+      if (!project || project.status !== "IN_PROGRESS" || project.submittedAt) {
+        return { recorded: false, alertCount: 0, terminated: false, alerts: [] as ProctoringAlertRecord[], projectId: null as string | null };
+      }
+      const meta = (project.submissionMeta ?? {}) as Record<string, unknown>;
+      const prev = Array.isArray(meta.proctoringAlerts) ? (meta.proctoringAlerts as ProctoringAlertRecord[]) : [];
+      if (prev.length >= MAX_PROCTORING_ALERTS) {
+        return { recorded: false, alertCount: prev.length, terminated: true, alerts: prev, projectId: project.id };
+      }
+      const next = [...prev, { ...params.alert, incidentNumber: prev.length + 1, at: new Date().toISOString() }];
+      const terminated = next.length >= MAX_PROCTORING_ALERTS;
+      await tx.technicalProjectAssessment.update({
+        where: { id: project.id },
+        data: {
+          ...(terminated ? { hrDecision: "ON_HOLD" } : {}),
+          submissionMeta: { ...meta, proctoringAlerts: next } as unknown as Prisma.InputJsonValue,
+        },
+      });
+      return { recorded: true, alertCount: next.length, terminated, alerts: next, projectId: project.id };
     });
-    const terminated = next.length >= MAX_PROCTORING_ALERTS;
-    if (terminated) await holdForProctoring(params.applicationId, next);
-    return { recorded: true, alertCount: next.length, terminated, alerts: next };
+    if (r2Result.terminated && r2Result.projectId) {
+      await holdForProctoring(params.applicationId, r2Result.alerts);
+    }
+    return {
+      recorded: r2Result.recorded,
+      alertCount: r2Result.alertCount,
+      terminated: r2Result.terminated,
+      alerts: r2Result.alerts,
+    };
   }
 
   const existing = await prisma.proctoringEvent.count({ where: { attemptId: attempt.id, ...ALERT_FILTER } });

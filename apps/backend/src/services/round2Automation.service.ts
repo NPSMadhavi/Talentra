@@ -91,48 +91,78 @@ export async function inviteRound2LiveTask(applicationId: string): Promise<{ inv
   if (existing && !["PENDING_GENERATION", "GENERATED", "HR_APPROVED"].includes(existing.status)) {
     return { invited: false, projectId: existing.id };
   }
+  if (existing?.status === "PENDING_GENERATION" && Date.now() - existing.updatedAt.getTime() < 5 * 60_000) {
+    return { invited: false, projectId: existing.id };
+  }
 
   // Placeholder first so the portal can show "preparing" while the task is generated.
-  const placeholder = existing
-    ? existing
-    : await prisma.technicalProjectAssessment.create({
+  let placeholder = existing;
+  if (!placeholder) {
+    try {
+      placeholder = await prisma.technicalProjectAssessment.create({
         data: { applicationId: app.id, tenantId: app.tenantId, jobId: app.jobId, status: "PENDING_GENERATION", taskSpec: {}, durationMinutes: 60 },
       });
+    } catch (err) {
+      if ((err as { code?: string })?.code === "P2002") {
+        const raced = await prisma.technicalProjectAssessment.findUnique({ where: { applicationId: app.id }, select: { id: true } });
+        return { invited: false, projectId: raced?.id };
+      }
+      throw err;
+    }
+  } else {
+    placeholder = await prisma.technicalProjectAssessment.update({
+      where: { id: placeholder.id },
+      data: { status: "PENDING_GENERATION" },
+    });
+  }
   await prisma.application.update({ where: { id: app.id }, data: { stage: "ASSESSMENT", holdReason: null } });
 
-  const summary = resumeSummarySchema.safeParse(app.resumeSummary ?? {});
-  const requiredSkills = app.job.requirements.filter((r) => r.kind === "HARD").flatMap((r) => r.keywords);
-  const preferredSkills = app.job.requirements.filter((r) => r.kind === "PREFERRED").flatMap((r) => r.keywords);
-  const profile = detectOrchestratorProfile({
-    jobTitle: app.job.title,
-    jobDescription: app.job.summary,
-    requiredSkills,
-    preferredSkills,
-    responsibilities: app.job.summary,
-  });
-  const liveQuestionsOverride = await pickLiveTaskQuestionsForCandidate(app.jobId, () =>
-    generateRound2LiveQuestions({
+  let spec: Awaited<ReturnType<typeof generateRound2TechnicalProject>>;
+  try {
+    const summary = resumeSummarySchema.safeParse(app.resumeSummary ?? {});
+    const requiredSkills = app.job.requirements.filter((r) => r.kind === "HARD").flatMap((r) => r.keywords);
+    const preferredSkills = app.job.requirements.filter((r) => r.kind === "PREFERRED").flatMap((r) => r.keywords);
+    const profile = detectOrchestratorProfile({
       jobTitle: app.job.title,
       jobDescription: app.job.summary,
       requiredSkills,
       preferredSkills,
+      responsibilities: app.job.summary,
+    });
+    const liveQuestionsOverride = await pickLiveTaskQuestionsForCandidate(app.jobId, () =>
+      generateRound2LiveQuestions({
+        jobTitle: app.job.title,
+        jobDescription: app.job.summary,
+        requiredSkills,
+        preferredSkills,
+        resumeText: app.resumeText,
+        resumeSummary: summary.success ? summary.data : null,
+        domain: profile.domain,
+        seniority: profile.seniority,
+      }),
+    );
+    spec = await generateRound2TechnicalProject({
+      seed: `${app.id}:${Date.now()}`,
+      jobTitle: app.job.title,
+      jobDescription: app.job.summary,
+      requiredSkills,
+      preferredSkills,
+      responsibilities: app.job.summary,
       resumeText: app.resumeText,
       resumeSummary: summary.success ? summary.data : null,
-      domain: profile.domain,
-      seniority: profile.seniority,
-    }),
-  );
-  const spec = await generateRound2TechnicalProject({
-    seed: `${app.id}:${Date.now()}`,
-    jobTitle: app.job.title,
-    jobDescription: app.job.summary,
-    requiredSkills,
-    preferredSkills,
-    responsibilities: app.job.summary,
-    resumeText: app.resumeText,
-    resumeSummary: summary.success ? summary.data : null,
-    liveQuestionsOverride,
-  });
+      liveQuestionsOverride,
+    });
+  } catch (err) {
+    if (existing) {
+      await prisma.technicalProjectAssessment.update({
+        where: { id: placeholder.id },
+        data: { status: existing.status === "PENDING_GENERATION" ? "GENERATED" : existing.status },
+      }).catch(() => undefined);
+    } else {
+      await prisma.technicalProjectAssessment.delete({ where: { id: placeholder.id } }).catch(() => undefined);
+    }
+    throw err;
+  }
 
   // Round 2 is run and checked by the AI, so no recruiter slot is needed: the task opens now and
   // the candidate starts it whenever they are ready within the window (the timer starts then).

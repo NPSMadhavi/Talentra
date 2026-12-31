@@ -247,6 +247,7 @@ export function InterviewsModule({
 
   // 3. INTERVIEW LIST STATE
   const [interviewTab, setInterviewTab] = useState<"ALL" | "UPCOMING" | "PAST">("ALL");
+  const [roundFilter, setRoundFilter] = useState<string>("ALL");
   const [currentPage, setCurrentPage] = useState(1);
   const PAGE_SIZE = 10;
 
@@ -255,6 +256,8 @@ export function InterviewsModule({
     return interviews.filter((item) => {
       if (!isFaceToFaceFinalRound(item)) return false;
 
+      if (roundFilter !== "ALL" && String(item.roundNumber) !== roundFilter) return false;
+
       if (interviewTab !== "ALL") {
         const isPast = isInterviewPast(item);
         if ((interviewTab === "PAST") !== isPast) return false;
@@ -262,12 +265,12 @@ export function InterviewsModule({
 
       return true;
     });
-  }, [interviews, interviewTab]);
+  }, [interviews, interviewTab, roundFilter]);
 
   // Reset page when filters change
   useEffect(() => {
     setCurrentPage(1);
-  }, [interviewTab]);
+  }, [interviewTab, roundFilter]);
 
   // 5. PAGINATION SLICE (10 records per page)
   const totalRecords = filteredInterviews.length;
@@ -585,7 +588,8 @@ export function InterviewsModule({
             <span className="text-xs font-semibold text-ink">Round</span>
             <select
               aria-label="Filter by interview round"
-              defaultValue="ALL"
+              value={roundFilter}
+              onChange={(e) => setRoundFilter(e.target.value)}
               className="h-9 rounded-xl border border-line bg-white px-3 text-xs font-medium text-ink focus:border-[#007EA7] focus:outline-none"
             >
               <option value="ALL">All interview rounds</option>
@@ -1122,8 +1126,28 @@ export function InterviewsModule({
               <Button
                 variant="primary"
                 disabled={!holdReasonInput.trim()}
-                onClick={() => {
+                onClick={async () => {
                   const reason = holdReasonInput.trim();
+                  const targetApp = applications.find(
+                    (a) =>
+                      a.id === holdInterview.candidateId ||
+                      a.candidateName === holdInterview.candidateName ||
+                      (holdInterview.candidateEmail && a.email === holdInterview.candidateEmail),
+                  );
+                  const targetAppId = holdInterview.candidateId || targetApp?.id;
+                  if (targetAppId && !holdInterview.id.startsWith("int-")) {
+                    try {
+                      await api(tp(tenant.slug, `/admin/applications/${targetAppId}/round-status`), {
+                        method: "PATCH",
+                        json: { round: holdInterview.roundNumber || 3, status: "ON_HOLD", note: reason },
+                        portal: "admin",
+                      });
+                    } catch {
+                      setNotice("Could not save hold status to the server. Please try again.");
+                      setTimeout(() => setNotice(""), 4000);
+                      return;
+                    }
+                  }
                   setInterviews((prev) =>
                     prev.map((item) =>
                       item.id === holdInterview.id

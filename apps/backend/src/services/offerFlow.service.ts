@@ -102,7 +102,7 @@ export async function generateOfferDraft(input: {
   if (app.stage === "REJECTED" || app.stage === "WITHDRAWN" || app.stage === "NOT_SELECTED") {
     throw new HttpError(409, "application_closed", "This application is closed");
   }
-  if (app.offer && app.offer.status !== "DRAFT") {
+  if (app.offer && !["DRAFT", "EXPIRED", "WITHDRAWN"].includes(app.offer.status)) {
     throw new HttpError(409, `offer_${app.offer.status.toLowerCase()}`, `The offer was already ${app.offer.status.toLowerCase()}`);
   }
 

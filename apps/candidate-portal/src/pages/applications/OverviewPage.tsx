@@ -143,7 +143,7 @@ export function OverviewPage() {
   const [toastMsg, setToastMsg] = useState("");
   const [selectedDayIdx, setSelectedDayIdx] = useState<number | null>(null);
   const [selectedSlotId, setSelectedSlotId] = useState<string | null>(null);
-  const [changingSlot, setChangingSlot] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const [localBookedSlot, setLocalBookedSlot] = useState<{
     id: string;
     startsAt: string;
@@ -153,14 +153,17 @@ export function OverviewPage() {
   const pendingUploadTaskIdRef = useRef<string | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
 
+  useEffect(() => {
+    const id = window.setInterval(() => setNowMs(Date.now()), 15_000);
+    return () => window.clearInterval(id);
+  }, []);
+
   const o = q.data;
   const action = o?.nextAction;
   const activeRoundId =
     action?.type === "BOOK_INTERVIEW" || action?.type === "ATTEND_INTERVIEW"
       ? action.roundId
-      : o?.stage?.toUpperCase().includes("ROUND_2") || o?.stage?.toUpperCase().includes("LIVE_TASK")
-        ? "round-2"
-        : "round-3";
+      : "";
   const interviewQuery = useInterview(tenant.slug, activeRoundId);
   const bookSlot = useBookSlot(tenant.slug, activeRoundId, appId);
 
@@ -312,7 +315,7 @@ export function OverviewPage() {
       interviewQuery.data?.scheduledEnd ||
       localBookedSlot?.endsAt ||
       null;
-  const isSlotBooked = Boolean(bookedStartIso) && !changingSlot;
+  const isSlotBooked = Boolean(bookedStartIso);
 
   let pillLabel = "Waiting on Talentra";
   let pillTone: "primary" | "wait" | "ok" = "wait";
@@ -565,6 +568,7 @@ export function OverviewPage() {
         desc: d.description || "Required verification document",
         optional: !d.required,
         status: String(d.status),
+        reviewerNote: (d as { reviewerNote?: string | null }).reviewerNote ?? null,
         canUpload: true,
       }))
       : V19_DEFAULT_DOCS.map((d) => ({
@@ -573,6 +577,7 @@ export function OverviewPage() {
         desc: d.desc,
         optional: d.optional,
         status: "PENDING",
+        reviewerNote: null as string | null,
         canUpload: false,
       }));
   const reqDocs = docRows.filter((d) => !d.optional);
@@ -591,7 +596,6 @@ export function OverviewPage() {
         startsAt: selectedSlotObj.startsAt,
         endsAt: selectedSlotObj.endsAt,
       });
-      setChangingSlot(false);
       showToast("Slot booked. We've emailed you the details.");
     } catch (err) {
       setSelectedSlotId(null);
@@ -614,8 +618,8 @@ export function OverviewPage() {
       showToast("Choose a PDF, JPG or PNG file.");
       return;
     }
-    if (file.size > 5 * 1024 * 1024) {
-      showToast("That file is over 5 MB. Choose a smaller one.");
+    if (file.size > 10 * 1024 * 1024) {
+      showToast("That file is over 10 MB. Choose a smaller one.");
       return;
     }
     try {
@@ -933,6 +937,7 @@ export function OverviewPage() {
                 {docRows.map((d) => {
                   const isOk = d.status === "VERIFIED" || d.status === "APPROVED";
                   const isChecking = d.status === "SUBMITTED" || d.status === "UPLOADED";
+                  const isRejected = d.status === "REJECTED";
                   return (
                     <li
                       key={d.id}
@@ -944,6 +949,11 @@ export function OverviewPage() {
                           {d.optional && <span className="ml-1 font-normal text-[13px] text-[#5d6985]">· optional</span>}
                         </b>
                         <span className="block text-[13.5px] text-[#5d6985]">{d.desc}</span>
+                        {isRejected && (
+                          <span className="mt-1 block text-[12.5px] font-medium text-rose-700">
+                            Rejected{d.reviewerNote ? `: ${d.reviewerNote}` : " — please re-upload a clearer copy."}
+                          </span>
+                        )}
                       </div>
                       {!isOk && !isChecking && d.canUpload ? (
                         <button
@@ -955,7 +965,7 @@ export function OverviewPage() {
                             fileInputRef.current?.click();
                           }}
                         >
-                          Upload
+                          {isRejected ? "Re-upload" : "Upload"}
                         </button>
                       ) : (
                         <span
@@ -963,10 +973,12 @@ export function OverviewPage() {
                             ? "bg-[#e6f7f1] text-[#0f7a55]"
                             : isChecking
                               ? "bg-[#eaf4f9] text-[#146592]"
-                              : "bg-[#f1f4f8] text-[#5d6985]"
+                              : isRejected
+                                ? "bg-rose-50 text-rose-700"
+                                : "bg-[#f1f4f8] text-[#5d6985]"
                             }`}
                         >
-                          {isOk ? "Verified" : isChecking ? "Checking" : "Pending"}
+                          {isOk ? "Verified" : isChecking ? "Checking" : isRejected ? "Rejected" : "Pending"}
                         </span>
                       )}
                     </li>
@@ -1044,11 +1056,6 @@ export function OverviewPage() {
                 )}
               </div>
               <div className="r">
-                {changingSlot && (
-                  <button type="button" className="v19-lnk q" onClick={() => setChangingSlot(false)}>
-                    Keep current time
-                  </button>
-                )}
                 <button
                   type="button"
                   className="v19-btn p"
@@ -1065,7 +1072,7 @@ export function OverviewPage() {
               <div className="r">
                 {nextHref && (() => {
                   const joinOpensMs = bookedStartDate ? bookedStartDate.getTime() - 5 * 60_000 : null;
-                  const canJoinNow = currentIdx !== 4 || joinOpensMs === null || Date.now() >= joinOpensMs;
+                  const canJoinNow = currentIdx !== 4 || joinOpensMs === null || nowMs >= joinOpensMs;
                   const joinOpensLabel = joinOpensMs
                     ? new Date(joinOpensMs).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })
                     : "";

@@ -13,6 +13,9 @@ const badRequest = (msg: string) => new HttpError(400, "bad_request", msg);
 export const listPublicJobs = ah(async (req, res) => {
   const tenantId = req.apiTenantId;
   if (!tenantId) throw new HttpError(401, "unauthorized", "Missing tenant scope");
+  if (req.apiScopes && !req.apiScopes.includes("careers:read")) {
+    throw new HttpError(403, "insufficient_scope", "This API key does not have careers:read permission.");
+  }
 
   const department = typeof req.query.department === "string" ? req.query.department.trim() : "";
   const location = typeof req.query.location === "string" ? req.query.location.trim() : "";
@@ -22,6 +25,7 @@ export const listPublicJobs = ah(async (req, res) => {
     where: {
       tenantId,
       status: "OPEN",
+      isExternallyPublished: true,
       ...(department ? { department: { contains: department, mode: "insensitive" } } : {}),
       ...(location ? { location: { contains: location, mode: "insensitive" } } : {}),
     },
@@ -66,12 +70,16 @@ export const listPublicJobs = ah(async (req, res) => {
 export const getPublicJob = ah(async (req, res) => {
   const tenantId = req.apiTenantId;
   if (!tenantId) throw new HttpError(401, "unauthorized", "Missing tenant scope");
+  if (req.apiScopes && !req.apiScopes.includes("careers:read")) {
+    throw new HttpError(403, "insufficient_scope", "This API key does not have careers:read permission.");
+  }
 
   const jobId = String(req.params.jobId || "").trim();
   const job = await prisma.job.findFirst({
     where: {
       tenantId,
       status: "OPEN",
+      isExternallyPublished: true,
       OR: [{ id: jobId }, { externalRef: jobId }],
     },
     include: {
@@ -106,12 +114,16 @@ export const getPublicJob = ah(async (req, res) => {
 export const applyPublicJob = ah(async (req, res) => {
   const tenantId = req.apiTenantId;
   if (!tenantId) throw new HttpError(401, "unauthorized", "Missing tenant scope");
+  if (req.apiScopes && !req.apiScopes.includes("careers:apply")) {
+    throw new HttpError(403, "insufficient_scope", "This API key does not have careers:apply permission.");
+  }
 
   const jobId = String(req.params.jobId || "").trim();
   const job = await prisma.job.findFirst({
     where: {
       tenantId,
       status: "OPEN",
+      isExternallyPublished: true,
       OR: [{ id: jobId }, { externalRef: jobId }],
     },
     include: { tenant: true },

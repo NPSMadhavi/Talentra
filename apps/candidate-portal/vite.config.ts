@@ -30,6 +30,11 @@ export default defineConfig(({ mode }) => {
             });
           },
         },
+        "/embed": {
+          target: apiTarget,
+          changeOrigin: true,
+          secure: false,
+        },
         "/proctor-lab": {
           target: apiTarget,
           changeOrigin: true,

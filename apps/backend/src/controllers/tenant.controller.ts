@@ -363,6 +363,8 @@ export const publishJobDirect = ah(async (req, res) => {
         workplaceType: workplaceType || "HYBRID",
         summary: description,
         status: "OPEN",
+        isExternallyPublished: true,
+        publishedAt: job.publishedAt ?? new Date(),
       },
     });
   } else {
@@ -378,6 +380,8 @@ export const publishJobDirect = ah(async (req, res) => {
         workplaceType: workplaceType || "HYBRID",
         summary: description,
         status: "OPEN",
+        isExternallyPublished: true,
+        publishedAt: new Date(),
       },
     });
   }
@@ -2502,7 +2506,7 @@ export const toggleJobExternalPublish = ah(async (req, res) => {
     data: {
       status: nextPublished ? "OPEN" : "CLOSED",
       isExternallyPublished: nextPublished,
-      publishedAt: nextPublished ? new Date() : null,
+      publishedAt: nextPublished ? job.publishedAt ?? new Date() : job.publishedAt,
     },
   });
   res.json({ ok: true, job: updated });

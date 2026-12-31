@@ -242,16 +242,13 @@ export async function decideFinalRound(params: {
 }) {
   const { tenant, selected } = params;
   const { app, round } = await heldFinalRound(params.applicationId, tenant.id);
-  if (round.hrDecision === FINAL_ROUND_SELECTED || round.hrDecision === "REJECTED") {
-    throw new HttpError(
-      409,
-      "final_round_decided",
-      `The final round outcome was already recorded (${round.hrDecision === FINAL_ROUND_SELECTED ? "selected" : "not selected"})`,
-    );
-  }
+  const decidedAt = new Date();
   const score = params.score;
-  const updatedRound = await prisma.interviewRound.update({
-    where: { id: round.id },
+  const claimed = await prisma.interviewRound.updateMany({
+    where: {
+      id: round.id,
+      OR: [{ hrDecision: null }, { hrDecision: { notIn: [FINAL_ROUND_SELECTED, "REJECTED"] } }],
+    },
     data: {
       status: "COMPLETED",
       hrFeedback: params.feedback ? String(params.feedback).slice(0, 5000) : round.hrFeedback,
@@ -259,10 +256,13 @@ export async function decideFinalRound(params: {
       hrRecommendation: params.recommendation ? String(params.recommendation).slice(0, 40) : round.hrRecommendation,
       hrDecision: selected ? FINAL_ROUND_SELECTED : "REJECTED",
       hrDecidedBy: params.actorEmail,
-      hrDecidedAt: new Date(),
-      decisionEmailSentAt: new Date(),
+      hrDecidedAt: decidedAt,
     },
   });
+  if (claimed.count !== 1) {
+    throw new HttpError(409, "final_round_decided", "The final round outcome was already recorded.");
+  }
+  const updatedRound = await prisma.interviewRound.findUniqueOrThrow({ where: { id: round.id } });
 
   if (selected) {
     await prisma.application.update({ where: { id: app.id }, data: { stage: "INTERVIEW", holdReason: null, closedAt: null } });
@@ -275,8 +275,11 @@ export async function decideFinalRound(params: {
       vars: { jobTitle: app.job.title },
       path: `/${tenant.slug}/applications/${app.id}`,
       buttonLabel: "Open candidate portal",
-      dedupKey: `r3-selected-${updatedRound.id}`,
+      dedupKey: `r3-selected-${updatedRound.id}-${decidedAt.getTime()}`,
     });
+    if (emailResult) {
+      await prisma.interviewRound.update({ where: { id: updatedRound.id }, data: { decisionEmailSentAt: new Date() } }).catch(() => undefined);
+    }
     await publishMilestone({ applicationId: app.id, type: "final_round_selected", email: false, data: { title: app.job.title } });
     await internalEvent(app.id, "final_round_selected", { roundId: updatedRound.id, by: params.actorEmail }, params.actorUserId);
 
@@ -309,8 +312,11 @@ export async function decideFinalRound(params: {
     tenant,
     vars: { jobTitle: app.job.title, roundName: updatedRound.title || "Final Round" },
     path: `/${tenant.slug}/applications/${app.id}`,
-    dedupKey: `r3-reject-${updatedRound.id}`,
+    dedupKey: `r3-reject-${updatedRound.id}-${decidedAt.getTime()}`,
   });
+  if (emailResult) {
+    await prisma.interviewRound.update({ where: { id: updatedRound.id }, data: { decisionEmailSentAt: new Date() } }).catch(() => undefined);
+  }
   await publishMilestone({ applicationId: app.id, type: "application_closed", email: false });
   await internalEvent(app.id, "application_closed", { round: updatedRound.sequence, by: params.actorEmail }, params.actorUserId);
   return { round: updatedRound, decision: "REJECTED" as const, emailResult, offer: null, offerError: null };
@@ -372,10 +378,14 @@ export async function setRoundStatus(params: {
 
   const before = await roundStatusesOf(app.id);
   const current = before.rounds[round - 1]!;
+  const hasActiveR1Attempt =
+    status === "PENDING" && def.kind === "AI_ASSESSMENT" && current.started && !current.decidedAt && current.score === null
+      ? (await prisma.assessmentAttempt.count({ where: { invite: { applicationId: app.id, roundNumber: 1 } } })) > 0
+      : false;
   const needsRetryReset =
     status === "PENDING" &&
     current.started &&
-    ((def.kind === "AI_ASSESSMENT" && Boolean(current.decidedAt || current.score !== null)) ||
+    ((def.kind === "AI_ASSESSMENT" && Boolean(current.decidedAt || current.score !== null || hasActiveR1Attempt)) ||
       (def.kind === "AI_LIVE_TASK" &&
         Boolean(
           app.technicalProject &&
@@ -415,7 +425,7 @@ export async function setRoundStatus(params: {
       await releaseRoundSlot(r.id);
     }
     if (
-      def.kind === "AI_ASSESSMENT" &&
+      pipeline.slice(round).some((p) => p.kind === "AI_LIVE_TASK") &&
       app.technicalProject &&
       !["APPROVED", "REJECTED"].includes(app.technicalProject.hrDecision)
     ) {
@@ -508,6 +518,8 @@ export async function setRoundStatus(params: {
           hrReviewedBy: actorEmail,
           hrReviewedAt: now,
           dueAt: retryDueAt,
+          emailSentAt: null,
+          candidateOpenedAt: null,
           ...(note ? { hrComments: note } : {}),
         },
       });
@@ -558,6 +570,8 @@ export async function setRoundStatus(params: {
                     status: "INVITED",
                     startedAt: null,
                     submittedAt: null,
+                    inviteSentAt: null,
+                    candidateOpenedAt: null,
                     submissionFiles: Prisma.DbNull,
                     submissionMeta: Prisma.DbNull,
                     aiReport: Prisma.DbNull,

@@ -155,9 +155,18 @@ export async function evaluateScreeningAndAutomate(
     return m ? parseFloat(m[0]) > a.maxExpectedValue : false;
   });
 
+  // Re-check stage after the async AI call so we never regress a candidate HR already moved forward.
+  const latestApp = await prisma.application.findUnique({ where: { id: app.id }, select: { stage: true } });
+  if (!latestApp || !["DRAFT", "SUBMITTED", "IN_REVIEW", "ON_HOLD"].includes(latestApp.stage)) {
+    return { evaluation };
+  }
+
   // 3. Persist result & trigger automated next action (ON_HOLD + official email on threshold/criteria failure)
   if (aiDecision === "ON_HOLD" || ctcCapExceeded || belowThreshold) {
-    const holdReasonText = aiReason;
+    const holdReasonText =
+      ctcCapExceeded && aiDecision !== "ON_HOLD"
+        ? "Expected compensation exceeds the configured maximum cap for this role."
+        : aiReason;
     await prisma.application.update({
       where: { id: app.id },
       data: {
@@ -253,7 +262,7 @@ export async function ensureRound1InviteAndSendForApplication(applicationId: str
     logger.warn({ err, inviteId: invite.id }, "Round 1 30-question generation failed"),
   );
 
-  const assessmentPath = `/applications/${app.id}/assessments/${invite.id}`;
+  const assessmentPath = `/${app.tenant.slug}/applications/${app.id}/assessments/${invite.id}`;
   void sendTrackedTemplate({
     tenantId: app.tenantId,
     applicationId: app.id,

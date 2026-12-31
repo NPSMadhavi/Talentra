@@ -78,6 +78,10 @@ export function OnboardingNegotiationPanel({
 
   useEffect(() => {
     void loadState();
+    const id = window.setInterval(() => {
+      if (!document.hidden) void loadState();
+    }, 30_000);
+    return () => window.clearInterval(id);
   }, [tenant.slug]);
 
   const handleProposeDate = async (app: OnboardingAppDto) => {

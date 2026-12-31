@@ -506,6 +506,8 @@ export function Round2ProjectWorkspace({
       proctor.stop();
       if (document.fullscreenElement) await document.exitFullscreen().catch(() => undefined);
       localStorage.removeItem(draftKey);
+      sessionStorage.removeItem(`bh_r2_gaze_warns_${appId}`);
+      sessionStorage.removeItem(`bh_r2_head_warns_${appId}`);
       onSubmitted(data as Round2ResultDto);
     } catch (err) {
       finishedRef.current = false;

@@ -151,7 +151,7 @@ export const getLifecycleState = ah(async (req, res) => {
       a.joiningDetails?.confirmedDate,
   );
   if (pendingBackfill.length > 0) {
-    await Promise.all(
+    const created = await Promise.all(
       pendingBackfill.map((a) =>
         autoPopulateEmployeePayroll(a.id, {
           joiningDate: a.joiningDetails!.confirmedDate!,
@@ -159,6 +159,10 @@ export const getLifecycleState = ah(async (req, res) => {
           overwriteExisting: false,
         }).catch(() => null),
       ),
+    );
+    const byAppId = new Map(created.filter(Boolean).map((p) => [p!.applicationId, p!]));
+    const syncedApplications = applications.map((a) =>
+      !a.payroll && byAppId.has(a.id) ? { ...a, payroll: byAppId.get(a.id)! } : a,
     );
     const refreshedPayroll = await prisma.employeePayroll.findMany({
       where: { tenantId: tenant.id },
@@ -169,7 +173,7 @@ export const getLifecycleState = ah(async (req, res) => {
       offerTemplates: templates,
       offers,
       documentConfigs: docConfigs,
-      applications,
+      applications: syncedApplications,
       payrollEmployees: refreshedPayroll,
     });
   }
@@ -449,20 +453,22 @@ export const saveDocumentConfigs = ah(async (req, res) => {
   const tenant = tenantOf(req);
   const items = Array.isArray(req.body?.items) ? req.body.items : [];
 
-  await prisma.onboardingTemplateItem.deleteMany({ where: { tenantId: tenant.id } });
-  if (items.length > 0) {
-    await prisma.onboardingTemplateItem.createMany({
-      data: items.map((it: any, idx: number) => ({
-        tenantId: tenant.id,
-        title: String(it.title || `Document ${idx + 1}`).trim(),
-        description: it.description ? String(it.description) : null,
-        category: String(it.category || "DOCUMENTS"),
-        acceptedFormats: String(it.acceptedFormats || "PDF,JPG,PNG"),
-        required: it.required !== false,
-        order: idx,
-      })),
-    });
-  }
+  await prisma.$transaction(async (tx) => {
+    await tx.onboardingTemplateItem.deleteMany({ where: { tenantId: tenant.id } });
+    if (items.length > 0) {
+      await tx.onboardingTemplateItem.createMany({
+        data: items.map((it: any, idx: number) => ({
+          tenantId: tenant.id,
+          title: String(it.title || `Document ${idx + 1}`).trim(),
+          description: it.description ? String(it.description) : null,
+          category: String(it.category || "DOCUMENTS"),
+          acceptedFormats: String(it.acceptedFormats || "PDF,JPG,PNG"),
+          required: it.required !== false,
+          order: idx,
+        })),
+      });
+    }
+  });
 
   const saved = await prisma.onboardingTemplateItem.findMany({
     where: { tenantId: tenant.id },
@@ -533,6 +539,7 @@ export const verifyCandidateDocument = ah(async (req, res) => {
 
   const task = await prisma.onboardingTask.findFirst({
     where: { id: String(req.params.taskId), application: { tenantId: tenant.id } },
+    include: { application: { select: { stage: true } } },
   });
   if (!task) throw notFound("onboarding task");
   if (!task.fileId) throw conflict("document_not_uploaded");
@@ -544,12 +551,13 @@ export const verifyCandidateDocument = ah(async (req, res) => {
     data: { status: reject ? "REJECTED" : "VERIFIED", reviewerNote: note, reviewedAt: new Date() },
   });
 
+  const docPage = task.application.stage === "OFFER" ? "offer" : "onboarding";
   await publishMilestone({
     applicationId: task.applicationId,
     type: reject ? "onboarding_document_rejected" : "onboarding_document_verified",
     actorUserId: userOf(req).id,
     data: { taskId: task.id, title: task.title },
-    path: `/${tenant.slug}/applications/${task.applicationId}/${reject ? "offer" : "onboarding"}`,
+    path: `/${tenant.slug}/applications/${task.applicationId}/${docPage}`,
     email: { vars: { taskTitle: task.title, note: note ?? "" } },
   });
 
@@ -605,6 +613,10 @@ export const proposeJoiningDate = ah(async (req, res) => {
     where: { applicationId: app.id },
     create: { applicationId: app.id, ...fields },
     update: fields,
+  });
+  await prisma.employeePayroll.updateMany({
+    where: { applicationId: app.id, tenantId: tenant.id },
+    data: { joiningDate: ymdToDate(ymd) },
   });
   await recordNegotiation(app.id, "HR", "PROPOSE", ymd, notes);
   await publishMilestone({
@@ -985,17 +997,41 @@ export const updatePayrollEmployee = ah(async (req, res) => {
     ? computeCtcBreakdown(salaryNorm.annualSalary)
     : existing.ctcBreakdown;
 
+  const ALLOWED_PAYROLL_STATUS = new Set(["ACTIVE_EMPLOYEE", "ON_LEAVE", "NOTICE_PERIOD", "EXITED", "INACTIVE", "PENDING_ONBOARDING"]);
+  let parsedJoiningDate: Date | undefined;
+  if (body.joiningDate) {
+    parsedJoiningDate = new Date(body.joiningDate);
+    if (Number.isNaN(parsedJoiningDate.getTime())) throw badRequest("Invalid joining date");
+  }
+  let nextEmployeeId: string | undefined;
+  if (body.employeeId) {
+    nextEmployeeId = String(body.employeeId).trim();
+    if (nextEmployeeId !== existing.employeeId) {
+      const dup = await prisma.employeePayroll.findFirst({
+        where: { employeeId: nextEmployeeId, id: { not: existing.id } },
+        select: { id: true },
+      });
+      if (dup) throw conflict("employee_id_taken");
+    }
+  }
+  let nextStatus: string | undefined;
+  if (body.status) {
+    const s = String(body.status).trim().toUpperCase();
+    if (!ALLOWED_PAYROLL_STATUS.has(s)) throw badRequest("Invalid employee status");
+    nextStatus = s;
+  }
+
   const updated = await prisma.employeePayroll.update({
     where: { id: existing.id },
     data: {
-      ...(body.employeeId ? { employeeId: String(body.employeeId).trim() } : {}),
+      ...(nextEmployeeId ? { employeeId: nextEmployeeId } : {}),
       ...(body.fullName ? { fullName: String(body.fullName).trim() } : {}),
       ...(body.email ? { email: String(body.email).trim() } : {}),
       ...(body.phoneCountryCode !== undefined ? { phoneCountryCode: body.phoneCountryCode ? String(body.phoneCountryCode).trim() : null } : {}),
       ...(body.phone !== undefined ? { phone: body.phone ? String(body.phone).trim() : null } : {}),
       ...(body.gender !== undefined ? { gender: body.gender ? String(body.gender).trim() : null } : {}),
       ...(body.dateOfBirth !== undefined ? { dateOfBirth: body.dateOfBirth ? String(body.dateOfBirth).trim() : null } : {}),
-      ...(body.joiningDate ? { joiningDate: new Date(body.joiningDate) } : {}),
+      ...(parsedJoiningDate ? { joiningDate: parsedJoiningDate } : {}),
       ...(body.department ? { department: String(body.department).trim() } : {}),
       ...(body.jobTitle || body.designation ? { jobTitle: String(body.jobTitle || body.designation).trim() } : {}),
       ...(body.employmentType ? { employmentType: String(body.employmentType).trim() } : {}),
@@ -1009,7 +1045,7 @@ export const updatePayrollEmployee = ah(async (req, res) => {
           ctcBreakdown: nextBreakdown as unknown as Prisma.InputJsonValue,
         }
         : {}),
-      ...(body.status ? { status: String(body.status).trim() } : {}),
+      ...(nextStatus ? { status: nextStatus } : {}),
     },
   });
   res.json({ ok: true, employee: updated });

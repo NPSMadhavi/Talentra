@@ -7,6 +7,7 @@ const ORDER: ApplicationStage[] = ["DRAFT", "SUBMITTED", "IN_REVIEW", "ASSESSMEN
 const PUBLIC_FOR: Partial<Record<ApplicationStage, PublicEventType>> = {
   IN_REVIEW: "review_started",
   NOT_SELECTED: "application_closed",
+  REJECTED: "application_closed",
   WITHDRAWN: "application_withdrawn",
   HIRED: "hired",
 };
@@ -15,7 +16,7 @@ const PUBLIC_FOR: Partial<Record<ApplicationStage, PublicEventType>> = {
 export async function changeStage(applicationId: string, to: ApplicationStage, actorUserId: string | null, note?: string) {
   const app = await prisma.application.findUniqueOrThrow({ where: { id: applicationId } });
   if (app.stage === to) return app;
-  const closing = to === "NOT_SELECTED" || to === "WITHDRAWN";
+  const closing = to === "NOT_SELECTED" || to === "REJECTED" || to === "WITHDRAWN";
   const updated = await prisma.application.update({
     where: { id: applicationId },
     data: { stage: to, closedAt: closing ? new Date() : null },

@@ -60,6 +60,7 @@ import { OffersPipelineModule } from "./OffersPipelineModule";
 import { OnboardingModule } from "./OnboardingModule";
 import { DocumentChecklistModule } from "./DocumentChecklistModule";
 import { PayrollModule } from "./PayrollModule";
+import { CareerApiIntegrationPanel } from "./CareerApiIntegrationPanel";
 import { CandidateCtcApprovalBox } from "./CandidateCtcApprovalBox";
 import {
   CandidateRoundStatusesCard,
@@ -95,6 +96,7 @@ interface JobItem {
   workplaceType: "REMOTE" | "HYBRID" | "ONSITE";
   employmentType?: string;
   status: "OPEN" | "DRAFT" | "CLOSED";
+  isExternallyPublished?: boolean;
   description: string;
   applicantCount: number;
   requirements?: Array<{ label: string; kind: "HARD" | "PREFERRED"; keywords: string[]; weight: number }>;
@@ -112,6 +114,7 @@ interface AdminJobRecord {
   experienceText: string | null;
   summary: string;
   status: JobItem["status"];
+  isExternallyPublished?: boolean;
   version: number;
   _count: { applications: number };
   requirements: NonNullable<JobItem["requirements"]>;
@@ -230,6 +233,7 @@ function mapAdminJob(job: AdminJobRecord): JobItem {
     workplaceType,
     employmentType: job.employmentType,
     status: job.status,
+    isExternallyPublished: Boolean(job.isExternallyPublished),
     description: job.summary,
     applicantCount: job._count?.applications ?? 0,
     requirements: job.requirements || [],
@@ -1334,7 +1338,8 @@ export function AdminDashboard() {
     // Ensure backend Round 2 project is generated if backend workflow is active
     fetch(`/api/t/${tenantSlug}/workflow/applications/${target.id}/round2/generate`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", "x-verity-csrf": "1" },
+      credentials: "include",
+      headers: { "Content-Type": "application/json", "x-verity-csrf": "1", "x-talentra-portal": "admin" },
       body: JSON.stringify({}),
     }).catch(() => undefined);
 
@@ -2535,9 +2540,10 @@ export function AdminDashboard() {
 
       // Call backend approve-assessment endpoint
       try {
-        const res = await fetch(`/api/admin/applications/${app.id}/approve-assessment`, {
+        const res = await fetch(`/api/t/${tenantSlug}/admin/applications/${app.id}/approve-assessment`, {
           method: "POST",
-          headers: { "Content-Type": "application/json", "x-verity-csrf": "1" },
+          credentials: "include",
+          headers: { "Content-Type": "application/json", "x-verity-csrf": "1", "x-talentra-portal": "admin" },
         });
         if (res.ok) {
           const data = await res.json();
@@ -3276,6 +3282,7 @@ export function AdminDashboard() {
                 { id: "documents", label: "Document Checklist", icon: <Shield size={17} />, badge: 0 },
                 { id: "onboarding", label: "Onboarding Tracker", icon: <Check size={17} />, badge: 0 },
                 { id: "payroll", label: "HR Payroll", icon: <Briefcase size={17} />, badge: 0 },
+                { id: "integrations", label: "API & Careers", icon: <Globe size={17} />, badge: 0 },
                 { id: "staff", label: "Team", icon: <Users size={17} />, badge: staff.length },
                 { id: "settings", label: "My Profile", icon: <User size={17} />, badge: 0 },
               ].filter((tab) => tab.id !== "staff" || canManageTeam).map((tab) => {
@@ -3399,8 +3406,8 @@ export function AdminDashboard() {
       </div>
 
       {/* Main Content Area */}
-      <main className={`flex h-screen min-w-0 flex-1 flex-col overflow-hidden ${activeTab === "dashboard" ? "pt-7 px-2 sm:px-2 lg:px-2" : (activeTab === "candidates" && !activeReviewApp) || activeTab === "jobs" || activeTab === "assessments" ? "pt-7 px-2 sm:px-2 lg:px-2" : activeTab === "brutallyScore" || activeTab === "interviews" || activeTab === "offers" || activeTab === "documents" || activeTab === "onboarding" || activeTab === "payroll" || activeTab === "staff" || activeTab === "settings" || activeTab === "interviewSlots" || hasActiveSubPage ? "pt-7 px-2 sm:px-2 lg:px-2" : "pt-2 px-4 sm:px-6 lg:px-7"}`}>
-        <div className={`mx-auto flex h-full w-full flex-col gap-2 ${activeTab === "dashboard" || (activeTab === "candidates" && !activeReviewApp) || activeTab === "jobs" || activeTab === "assessments" || activeTab === "brutallyScore" || activeTab === "interviews" || activeTab === "offers" || activeTab === "documents" || activeTab === "onboarding" || activeTab === "payroll" || activeTab === "staff" || activeTab === "settings" || activeTab === "interviewSlots" || hasActiveSubPage ? "" : "max-w-[1440px]"}`}>
+      <main className={`flex h-screen min-w-0 flex-1 flex-col overflow-hidden ${activeTab === "dashboard" ? "pt-7 px-2 sm:px-2 lg:px-2" : (activeTab === "candidates" && !activeReviewApp) || activeTab === "jobs" || activeTab === "assessments" ? "pt-7 px-2 sm:px-2 lg:px-2" : activeTab === "brutallyScore" || activeTab === "interviews" || activeTab === "offers" || activeTab === "documents" || activeTab === "onboarding" || activeTab === "payroll" || activeTab === "integrations" || activeTab === "staff" || activeTab === "settings" || activeTab === "interviewSlots" || hasActiveSubPage ? "pt-7 px-2 sm:px-2 lg:px-2" : "pt-2 px-4 sm:px-6 lg:px-7"}`}>
+        <div className={`mx-auto flex h-full w-full flex-col gap-2 ${activeTab === "dashboard" || (activeTab === "candidates" && !activeReviewApp) || activeTab === "jobs" || activeTab === "assessments" || activeTab === "brutallyScore" || activeTab === "interviews" || activeTab === "offers" || activeTab === "documents" || activeTab === "onboarding" || activeTab === "payroll" || activeTab === "integrations" || activeTab === "staff" || activeTab === "settings" || activeTab === "interviewSlots" || hasActiveSubPage ? "" : "max-w-[1440px]"}`}>
           {/* Mobile & Tablet Compact Header + Scrollable Nav */}
           <div className="lg:hidden space-y-3 border-b border-line pb-3">
             <div className="flex items-center justify-between gap-3">
@@ -3440,6 +3447,7 @@ export function AdminDashboard() {
                 { id: "documents", label: "Document Checklist" },
                 { id: "onboarding", label: "Onboarding Tracker" },
                 { id: "payroll", label: "HR Payroll" },
+                { id: "integrations", label: "API & Careers" },
                 { id: "staff", label: `Team (${staff.length})` },
                 { id: "settings", label: "My Profile" },
               ].filter((tab) => tab.id !== "staff" || canManageTeam).map((tab) => (
@@ -5993,6 +6001,17 @@ export function AdminDashboard() {
                     {(activeTab === "payroll" || visitedTabs.has("payroll")) && (
                       <div className={activeTab === "payroll" ? "block" : "hidden"}>
                         <PayrollModule tenant={tenant} />
+                      </div>
+                    )}
+
+                    {/* TAB: API & CAREERS INTEGRATION */}
+                    {(activeTab === "integrations" || visitedTabs.has("integrations")) && (
+                      <div className={activeTab === "integrations" ? "block" : "hidden"}>
+                        <CareerApiIntegrationPanel
+                          tenant={tenant}
+                          jobs={jobs}
+                          onOpenJobs={() => switchTab("jobs")}
+                        />
                       </div>
                     )}
 
