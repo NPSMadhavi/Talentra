@@ -104,6 +104,8 @@ export function RoundSlotsModule({ tenantSlug }: { tenantSlug: string }) {
   const [slotMinutes, setSlotMinutes] = useState<number | "">("");
   const [gapMinutes, setGapMinutes] = useState(15);
   const [slotTimeZone, setSlotTimeZone] = useState<string>(() => getStoredTimeZone() || browserTimeZone());
+  const [selectedStaffIds, setSelectedStaffIds] = useState<string[]>([]);
+  const [filterByDay, setFilterByDay] = useState(false);
   const [viewMode, setViewMode] = useState<"mine" | "company">("mine");
   const [savingCompanyTz, setSavingCompanyTz] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -144,6 +146,12 @@ export function RoundSlotsModule({ tenantSlug }: { tenantSlug: string }) {
         setSlotTimeZone((prev) => (res.myTimezone ? res.myTimezone : prev || preferredTz));
         setSlotMinutes((prev) => (prev === "" ? res.defaultSlotMinutes : prev));
         setDate((prev) => prev || todayYmd(preferredTz));
+        setSelectedStaffIds((prev) => {
+          const validIds = res.staff.map((s) => s.userId);
+          const kept = prev.filter((id) => validIds.includes(id));
+          if (kept.length > 0) return kept;
+          return res.canManageOthers && validIds.length > 0 ? validIds : [res.me];
+        });
       } catch (e) {
         setError(e);
       } finally {
@@ -249,9 +257,16 @@ export function RoundSlotsModule({ tenantSlug }: { tenantSlug: string }) {
 
   const addSlots = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (round === null || !date) return;
     setSaving(true);
     setNotice(null);
     try {
+      const staffIds =
+        data?.canManageOthers && selectedStaffIds.length > 0
+          ? selectedStaffIds
+          : data?.canManageOthers && data.staff.length > 0
+            ? data.staff.map((s) => s.userId)
+            : undefined;
       const r = await api<{ created: number; skipped: number; slotMinutes: number }>(tp(tenantSlug, "/admin/slots"), {
         method: "POST",
         json: {
@@ -259,18 +274,17 @@ export function RoundSlotsModule({ tenantSlug }: { tenantSlug: string }) {
           date,
           startTime,
           endTime,
-          slotMinutes: slotMinutes === "" ? undefined : slotMinutes,
+          slotMinutes: slotMinutes === "" ? undefined : Number(slotMinutes),
           gapMinutes,
           timeZone: slotTimeZone,
-          ...(data?.canManageOthers && data.staff.length > 0
-            ? { staffUserIds: data.staff.map((s) => s.userId) }
-            : {}),
+          ...(staffIds ? { staffUserIds: staffIds } : {}),
         },
       });
+      setFilterByDay(false);
       setNotice({
         kind: "ok",
         text:
-          `Added ${r.created} slot${r.created === 1 ? "" : "s"} of ${r.slotMinutes} minutes.` +
+          `Added ${r.created} slot${r.created === 1 ? "" : "s"} of ${r.slotMinutes} minutes for ${date}.` +
           (r.skipped ? ` ${r.skipped} skipped because the recruiter already has a slot then.` : ""),
       });
       await load(round, true);
@@ -281,11 +295,18 @@ export function RoundSlotsModule({ tenantSlug }: { tenantSlug: string }) {
     }
   };
 
-  const removeSlot = async (id: string) => {
-    setDeleting(id);
+  const removeSlotGroup = async (group: SlotTimeGroup) => {
+    const removable = group.slots.filter((s) => !s.booked);
+    if (removable.length === 0) return;
+    setDeleting(group.startsAt);
     setNotice(null);
     try {
-      await api(tp(tenantSlug, `/admin/slots/${encodeURIComponent(id)}`), { method: "DELETE" });
+      let deleted = 0;
+      for (const s of removable) {
+        await api(tp(tenantSlug, `/admin/slots/${encodeURIComponent(s.id)}`), { method: "DELETE" });
+        deleted += 1;
+      }
+      setNotice({ kind: "ok", text: `Deleted ${deleted} open slot${deleted === 1 ? "" : "s"}.` });
       await load(round, true);
     } catch (err) {
       setNotice({ kind: "error", text: errorText(err, "Could not remove the slot.") });
@@ -293,6 +314,35 @@ export function RoundSlotsModule({ tenantSlug }: { tenantSlug: string }) {
       setDeleting(null);
     }
   };
+
+  const roundsList = data?.rounds ?? [];
+  const activeRoundObj = roundsList.find((r) => r.round === round) ?? roundsList[0] ?? null;
+  const visibleGroups = useMemo(() => {
+    const list = [...(data?.times ?? [])].sort(
+      (a, b) => new Date(a.startsAt).getTime() - new Date(b.startsAt).getTime(),
+    );
+    if (!filterByDay || !date) return list;
+    return list.filter((t) => {
+      const key = new Intl.DateTimeFormat("en-CA", {
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        timeZone: activeViewZone,
+      }).format(new Date(t.startsAt));
+      return key === date;
+    });
+  }, [data?.times, filterByDay, date, activeViewZone]);
+
+  const deleteTargetGroup = deleteSlotTarget
+    ? (data?.times ?? []).find((t) => t.startsAt === deleteSlotTarget) ?? null
+    : null;
+
+  const durationOptions = useMemo(() => {
+    const base = new Set([15, 30, 45, 60, 90]);
+    if (data?.defaultSlotMinutes) base.add(data.defaultSlotMinutes);
+    if (typeof slotMinutes === "number" && slotMinutes >= 15) base.add(slotMinutes);
+    return [...base].sort((a, b) => a - b);
+  }, [data?.defaultSlotMinutes, slotMinutes]);
 
   return (
     <div className="space-y-5">
@@ -305,32 +355,43 @@ export function RoundSlotsModule({ tenantSlug }: { tenantSlug: string }) {
         <div className="flex flex-col items-start gap-1">
           <span className="text-[11px] font-medium text-ink">Timezone</span>
           <select
-            defaultValue="Asia/Calcutta"
-            className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-ink focus:outline-none"
+            value={slotTimeZone}
+            onChange={(e) => handleChangeSlotTimeZone(e.target.value)}
+            className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-ink focus:border-[#007EA7] focus:outline-none"
           >
-            <option value="Asia/Calcutta">India (GMT+5:30)</option>
-            <option value="UTC">UTC (GMT+0:00)</option>
-            <option value="America/New_York">New York (EST)</option>
-            <option value="Europe/London">London (GMT)</option>
-            <option value="Asia/Singapore">Singapore (SGT)</option>
+            {tzList.map((z) => (
+              <option key={z} value={z}>
+                {z} ({tzShortName(z)})
+              </option>
+            ))}
           </select>
         </div>
       </div>
 
+      {notice && (
+        <div
+          className={`rounded-xl border px-4 py-2.5 text-xs font-semibold ${
+            notice.kind === "ok"
+              ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+              : "border-rose-200 bg-rose-50 text-rose-700"
+          }`}
+        >
+          {notice.text}
+        </div>
+      )}
+
+      {error ? <InlineError error={error} /> : null}
+
       {/* Round Tabs + Summary Pills */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div className="inline-flex items-center gap-1 rounded-full bg-slate-200/70 p-1" role="tablist">
-          {(() => {
-            const roundsList =
-              data?.rounds && data.rounds.length >= 2
-                ? data.rounds
-                : [
-                    { round: 3, name: "Interview", durationMinutes: 45 },
-                    { round: 4, name: "Final Round", durationMinutes: 45 },
-                  ];
-            const activeRound = roundsList.some((r) => r.round === round) ? round : roundsList[0]?.round;
-            return roundsList.map((o) => {
-              const active = activeRound === o.round;
+        <div className="inline-flex flex-wrap items-center gap-1 rounded-full bg-slate-200/70 p-1" role="tablist">
+          {roundsList.length === 0 && loading ? (
+            <span className="inline-flex items-center gap-2 px-3 py-1.5 text-xs text-ink-muted">
+              <Spinner /> Loading rounds…
+            </span>
+          ) : (
+            roundsList.map((o) => {
+              const active = (activeRoundObj?.round ?? round) === o.round;
               return (
                 <button
                   key={o.round}
@@ -352,16 +413,16 @@ export function RoundSlotsModule({ tenantSlug }: { tenantSlug: string }) {
                   </span>
                 </button>
               );
-            });
-          })()}
+            })
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <span className="rounded-full bg-[#EBF6FA] px-3 py-1 text-[11px] font-semibold text-[#007EA7]">
-            {data?.times?.reduce((acc, s) => acc + Math.max(0, s.capacity - s.booked), 0) ?? 0} open seats
+            {Math.max(0, totals.capacity - totals.booked)} open seats
           </span>
           <span className="rounded-full bg-emerald-50 px-3 py-1 text-[11px] font-semibold text-emerald-700">
-            {data?.times?.reduce((acc, s) => acc + s.booked, 0) ?? 0} booked
+            {totals.booked} booked
           </span>
           <span className="rounded-full bg-amber-50 px-3 py-1 text-[11px] font-semibold text-amber-700">
             {data?.waiting?.length ?? 0} waiting to book
@@ -372,10 +433,12 @@ export function RoundSlotsModule({ tenantSlug }: { tenantSlug: string }) {
       {/* Main 2-column layout */}
       <div className="grid grid-cols-1 lg:grid-cols-[320px_1fr] gap-5 items-start">
         {/* Left: Add slots */}
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
-          <div className="flex items-center justify-between">
+        <form onSubmit={(e) => void addSlots(e)} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
+          <div className="flex items-center justify-between gap-2">
             <h3 className="text-sm font-bold text-ink">Add slots</h3>
-            <span className="text-[11px] text-ink-muted">Interview · Round {round}</span>
+            <span className="text-[11px] text-ink-muted truncate">
+              {activeRoundObj ? `${activeRoundObj.name} · Round ${activeRoundObj.round}` : round ? `Round ${round}` : "—"}
+            </span>
           </div>
 
           <div className="space-y-3 border-t border-slate-200 pt-3">
@@ -384,6 +447,7 @@ export function RoundSlotsModule({ tenantSlug }: { tenantSlug: string }) {
               <label className="block text-xs font-medium text-ink mb-1">Date</label>
               <input
                 type="date"
+                required
                 value={date}
                 onChange={(e) => setDate(e.target.value)}
                 className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-ink focus:border-[#007EA7] focus:outline-none"
@@ -394,7 +458,9 @@ export function RoundSlotsModule({ tenantSlug }: { tenantSlug: string }) {
                 <label className="block text-xs font-medium text-ink mb-1">From</label>
                 <input
                   type="time"
-                  defaultValue="17:00"
+                  required
+                  value={startTime}
+                  onChange={(e) => setStartTime(e.target.value)}
                   className="w-full rounded-lg border border-slate-200 px-2.5 py-2 text-xs text-ink focus:border-[#007EA7] focus:outline-none"
                 />
               </div>
@@ -402,7 +468,9 @@ export function RoundSlotsModule({ tenantSlug }: { tenantSlug: string }) {
                 <label className="block text-xs font-medium text-ink mb-1">Until</label>
                 <input
                   type="time"
-                  defaultValue="19:00"
+                  required
+                  value={endTime}
+                  onChange={(e) => setEndTime(e.target.value)}
                   className="w-full rounded-lg border border-slate-200 px-2.5 py-2 text-xs text-ink focus:border-[#007EA7] focus:outline-none"
                 />
               </div>
@@ -415,12 +483,15 @@ export function RoundSlotsModule({ tenantSlug }: { tenantSlug: string }) {
               <div>
                 <label className="block text-xs font-medium text-ink mb-1">Length (min)</label>
                 <select
-                  defaultValue={45}
+                  value={slotMinutes === "" ? data?.defaultSlotMinutes ?? 45 : slotMinutes}
+                  onChange={(e) => setSlotMinutes(Number(e.target.value))}
                   className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs text-ink focus:border-[#007EA7] focus:outline-none"
                 >
-                  <option value={30}>30</option>
-                  <option value={45}>45</option>
-                  <option value={60}>60</option>
+                  {durationOptions.map((m) => (
+                    <option key={m} value={m}>
+                      {m} min
+                    </option>
+                  ))}
                 </select>
               </div>
               <div>
@@ -437,75 +508,138 @@ export function RoundSlotsModule({ tenantSlug }: { tenantSlug: string }) {
                 </select>
               </div>
             </div>
-            <div>
-              <label className="block text-xs font-medium text-ink mb-1">Seats per slot</label>
-              <input
-                type="number"
-                defaultValue={12}
-                min={1}
-                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-ink focus:border-[#007EA7] focus:outline-none"
-              />
-            </div>
+
+            {data?.canManageOthers && data.staff.length > 0 && (
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-medium text-ink">Recruiters (1 seat each)</label>
+                  <span className="text-[10px] font-semibold text-[#007EA7]">
+                    {selectedStaffIds.length} seat{selectedStaffIds.length === 1 ? "" : "s"}/slot
+                  </span>
+                </div>
+                <div className="max-h-28 overflow-y-auto rounded-lg border border-slate-200 bg-slate-50/50 divide-y divide-slate-100">
+                  {data.staff.map((m) => {
+                    const checked = selectedStaffIds.includes(m.userId);
+                    return (
+                      <label
+                        key={m.userId}
+                        className="flex items-center gap-2 px-2.5 py-1.5 text-[11px] text-ink cursor-pointer hover:bg-white"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() =>
+                            setSelectedStaffIds((prev) =>
+                              checked ? prev.filter((id) => id !== m.userId) : [...prev, m.userId],
+                            )
+                          }
+                          className="h-3.5 w-3.5 rounded border-slate-300 text-[#007EA7] focus:ring-[#007EA7]"
+                        />
+                        <span className="truncate font-medium">{m.name}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </div>
 
           <button
-            type="button"
-            className="w-full rounded-xl bg-[#007EA7] hover:bg-[#0B1B48] py-2.5 text-xs font-semibold text-white shadow-sm transition cursor-pointer"
+            type="submit"
+            disabled={saving || !date || round === null || (data?.canManageOthers && selectedStaffIds.length === 0)}
+            className="w-full rounded-xl bg-[#007EA7] hover:bg-[#0B1B48] py-2.5 text-xs font-semibold text-white shadow-sm transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            Add slots
+            {saving ? "Adding slots…" : "Add slots"}
           </button>
-        </div>
+        </form>
 
         {/* Right: Schedule */}
         <div className="space-y-3">
-          <div className="inline-flex items-center gap-3 text-xs font-semibold text-ink">
-            <button
-              type="button"
-              onClick={() => {
-                const base = date ? new Date(`${date}T12:00:00`) : new Date(2026, 11, 30, 12, 0, 0);
-                base.setDate(base.getDate() - 1);
-                setDate(base.toISOString().slice(0, 10));
-              }}
-              className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-ink hover:bg-slate-50 shadow-sm cursor-pointer"
-            >
-              ‹ Previous
-            </button>
-            <span className="px-1">
-              {(date ? new Date(`${date}T12:00:00`) : new Date(2026, 11, 30, 12, 0, 0)).toLocaleDateString("en-US", {
-                weekday: "short",
-                day: "numeric",
-                month: "short",
-              })}
-            </span>
-            <button
-              type="button"
-              onClick={() => {
-                const base = date ? new Date(`${date}T12:00:00`) : new Date(2026, 11, 30, 12, 0, 0);
-                base.setDate(base.getDate() + 1);
-                setDate(base.toISOString().slice(0, 10));
-              }}
-              className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-ink hover:bg-slate-50 shadow-sm cursor-pointer"
-            >
-              Next ›
-            </button>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="inline-flex items-center gap-2 text-xs font-semibold text-ink">
+              <button
+                type="button"
+                onClick={() => {
+                  const base = date ? new Date(`${date}T12:00:00`) : new Date();
+                  base.setDate(base.getDate() - 1);
+                  setDate(base.toISOString().slice(0, 10));
+                  setFilterByDay(true);
+                }}
+                className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-ink hover:bg-slate-50 shadow-sm cursor-pointer"
+              >
+                ‹ Previous
+              </button>
+              <span className="px-1">
+                {filterByDay && date
+                  ? new Date(`${date}T12:00:00`).toLocaleDateString("en-US", {
+                      weekday: "short",
+                      day: "numeric",
+                      month: "short",
+                    })
+                  : "All upcoming days"}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  const base = date ? new Date(`${date}T12:00:00`) : new Date();
+                  base.setDate(base.getDate() + 1);
+                  setDate(base.toISOString().slice(0, 10));
+                  setFilterByDay(true);
+                }}
+                className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-ink hover:bg-slate-50 shadow-sm cursor-pointer"
+              >
+                Next ›
+              </button>
+              {filterByDay && (
+                <button
+                  type="button"
+                  onClick={() => setFilterByDay(false)}
+                  className="rounded-lg border border-[#007EA7]/30 bg-[#EBF6FA] px-2.5 py-1.5 text-[11px] font-semibold text-[#007EA7] hover:bg-sky-100 cursor-pointer"
+                >
+                  Show all
+                </button>
+              )}
+            </div>
+            <div className="text-[11px] text-ink-muted">
+              {visibleGroups.length} time slot{visibleGroups.length === 1 ? "" : "s"} · {tzShortName(activeViewZone)}
+            </div>
           </div>
 
-          <div className="text-[11px] text-ink-muted">{data?.times?.length ?? 0} slots</div>
-
-          {(data?.times?.length ?? 0) === 0 ? (
-            <div className="rounded-2xl border border-dashed border-slate-200 bg-white p-10 text-center text-xs text-ink-muted">
-              No slots yet for this round. Add some on the left.
+          {loading && !data ? (
+            <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-xs text-ink-muted flex items-center justify-center gap-2">
+              <Spinner /> Loading slots…
+            </div>
+          ) : visibleGroups.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-slate-200 bg-white p-10 text-center text-xs text-ink-muted space-y-2">
+              <p>
+                {filterByDay
+                  ? "No slots on this date."
+                  : "No slots yet for this round. Add some on the left."}
+              </p>
+              {filterByDay && (data?.times?.length ?? 0) > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setFilterByDay(false)}
+                  className="text-[#007EA7] font-semibold hover:underline cursor-pointer"
+                >
+                  View all {data!.times.length} upcoming slots
+                </button>
+              )}
             </div>
           ) : (
             <div className="space-y-3">
-              {(data?.times ?? []).map((s) => {
+              {visibleGroups.map((s) => {
                 const bookedNames = s.slots.filter((sl) => sl.booked).map((sl) => sl.booked!.candidateName);
                 const endsAt = s.slots[0]?.endsAt;
+                const openCount = s.capacity - s.booked;
                 return (
                   <div key={s.startsAt} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm space-y-3">
                     <div className="flex items-start justify-between gap-4">
-                      <div className="flex items-baseline gap-5">
+                      <div className="flex flex-wrap items-baseline gap-5">
                         <div>
+                          <div className="text-[10px] font-semibold uppercase tracking-wide text-ink-muted">
+                            {fmtDay(s.startsAt)}
+                          </div>
                           <div className="text-sm font-bold text-ink">{fmtTime(s.startsAt)}</div>
                           {endsAt && <div className="text-[11px] text-ink-muted">to {fmtTime(endsAt)}</div>}
                         </div>
@@ -513,12 +647,20 @@ export function RoundSlotsModule({ tenantSlug }: { tenantSlug: string }) {
                           {s.booked}/{s.capacity} booked
                         </div>
                       </div>
-                      <span className="rounded-full border border-[#007EA7]/40 text-[#007EA7] bg-[#EBF6FA]/40 px-3 py-0.5 text-[11px] font-semibold">
+                      <span
+                        className={`rounded-full border px-3 py-0.5 text-[11px] font-semibold ${
+                          s.booked >= s.capacity
+                            ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                            : s.booked > 0
+                              ? "border-amber-200 bg-amber-50 text-amber-800"
+                              : "border-[#007EA7]/40 text-[#007EA7] bg-[#EBF6FA]/40"
+                        }`}
+                      >
                         {s.booked >= s.capacity ? "Fully booked" : s.booked > 0 ? "Partly booked" : "Open"}
                       </span>
                     </div>
 
-                    <div className="border-t border-slate-100 pt-2.5 flex items-center justify-between gap-3">
+                    <div className="border-t border-slate-100 pt-2.5 flex flex-wrap items-center justify-between gap-3">
                       {bookedNames.length > 0 ? (
                         <div className="flex flex-wrap items-center gap-2 text-xs">
                           {bookedNames.slice(0, 3).map((name, idx) => (
@@ -527,19 +669,22 @@ export function RoundSlotsModule({ tenantSlug }: { tenantSlug: string }) {
                             </span>
                           ))}
                           {bookedNames.length > 3 && (
-                            <span className="text-[11px] font-semibold text-ink-muted">View all {bookedNames.length}</span>
+                            <span className="text-[11px] font-semibold text-ink-muted">+{bookedNames.length - 3} more</span>
                           )}
                         </div>
                       ) : (
-                        <span className="text-[11px] text-ink-muted">No candidate booked</span>
+                        <span className="text-[11px] text-ink-muted">
+                          No candidate booked · {s.slots.map((sl) => sl.staffName).join(", ")}
+                        </span>
                       )}
-                      {s.booked === 0 && (
+                      {openCount > 0 && (
                         <button
                           type="button"
+                          disabled={deleting === s.startsAt}
                           onClick={() => setDeleteSlotTarget(s.startsAt)}
-                          className="text-[11px] font-semibold text-rose-600 hover:underline cursor-pointer"
+                          className="text-[11px] font-semibold text-rose-600 hover:underline cursor-pointer disabled:opacity-50"
                         >
-                          Delete slot
+                          {deleting === s.startsAt ? "Deleting…" : s.booked > 0 ? "Delete open seats" : "Delete slot"}
                         </button>
                       )}
                     </div>
@@ -548,9 +693,24 @@ export function RoundSlotsModule({ tenantSlug }: { tenantSlug: string }) {
               })}
             </div>
           )}
+
+          {data?.waiting && data.waiting.length > 0 && (
+            <div className="rounded-2xl border border-amber-200 bg-amber-50/60 p-4 space-y-2">
+              <div className="text-xs font-bold text-amber-900">
+                Waiting to book ({data.waiting.length})
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {data.waiting.map((w) => (
+                  <span key={w.roundId} className="rounded-lg border border-amber-200 bg-white px-2.5 py-1 text-[11px] font-medium text-ink">
+                    {w.candidateName} · <span className="text-ink-muted">{w.jobTitle}</span>
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       </div>
-      {deleteSlotTarget &&
+      {deleteTargetGroup &&
         createPortal(
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
             <div className="w-full max-w-xl rounded-2xl bg-white shadow-2xl overflow-hidden flex min-h-[200px]">
@@ -559,11 +719,17 @@ export function RoundSlotsModule({ tenantSlug }: { tenantSlug: string }) {
                   <Trash size={16} />
                 </div>
                 <h3 className="text-lg font-bold text-ink">Delete slot?</h3>
+                <p className="text-[11px] text-ink-muted mt-1">
+                  {fmtDay(deleteTargetGroup.startsAt)} · {fmtTime(deleteTargetGroup.startsAt)}
+                </p>
               </div>
               <div className="flex-1 p-6 flex flex-col justify-between gap-5">
                 <div className="rounded-xl border border-rose-200 bg-rose-50/70 px-4 py-3.5 flex items-start gap-2.5 text-xs text-rose-700">
                   <span className="shrink-0 font-bold">⚠</span>
-                  <span>Candidates will no longer be able to book this time.</span>
+                  <span>
+                    {deleteTargetGroup.capacity - deleteTargetGroup.booked} open seat
+                    {deleteTargetGroup.capacity - deleteTargetGroup.booked === 1 ? "" : "s"} will be removed. Candidates will no longer be able to book this time.
+                  </span>
                 </div>
                 <div className="flex items-center justify-end gap-2.5">
                   <button
@@ -575,7 +741,11 @@ export function RoundSlotsModule({ tenantSlug }: { tenantSlug: string }) {
                   </button>
                   <button
                     type="button"
-                    onClick={() => setDeleteSlotTarget(null)}
+                    onClick={() => {
+                      const target = deleteTargetGroup;
+                      setDeleteSlotTarget(null);
+                      void removeSlotGroup(target);
+                    }}
                     className="rounded-lg bg-[#BE1E3C] hover:bg-rose-800 px-4 py-2 text-xs font-semibold text-white shadow-sm transition cursor-pointer"
                   >
                     Delete slot

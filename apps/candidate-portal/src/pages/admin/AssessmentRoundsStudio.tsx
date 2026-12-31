@@ -31,6 +31,7 @@ import {
   X,
 } from "@/components/ui/icons";
 import { sendEmailNotification } from "@/lib/emailService";
+import { LiveTaskDiagram, buildClientFallbackDiagram, type LiveTaskDiagramSpec } from "@/components/assessment/LiveTaskDiagram";
 
 export type AssessmentRoundType = "TECHNICAL_MCQ" | "LIVE_CODING" | "MANAGERIAL" | "CUSTOM";
 
@@ -1006,7 +1007,19 @@ export function AssessmentRoundsStudio({ jobs, applications, tenant }: Assessmen
   const [modalQuestionSearch, setModalQuestionSearch] = useState("");
   const [liveTaskModalOpen, setLiveTaskModalOpen] = useState(false);
   const [addLiveTaskOpen, setAddLiveTaskOpen] = useState(false);
+  const [addLiveTaskMode, setAddLiveTaskMode] = useState<"ai" | "manual">("ai");
   const [manualTaskBrief, setManualTaskBrief] = useState("");
+  const [aiGenSkill, setAiGenSkill] = useState("");
+  const [aiGenDifficulty, setAiGenDifficulty] = useState<"EASY" | "MEDIUM" | "HARD">("MEDIUM");
+  const [aiGenLoading, setAiGenLoading] = useState(false);
+  const [aiGenError, setAiGenError] = useState<string | null>(null);
+  const [draftTitle, setDraftTitle] = useState("");
+  const [draftSkillTag, setDraftSkillTag] = useState("");
+  const [draftDifficulty, setDraftDifficulty] = useState<"EASY" | "MEDIUM" | "HARD">("MEDIUM");
+  const [draftPrompt, setDraftPrompt] = useState("");
+  const [draftFocus, setDraftFocus] = useState("");
+  const [draftAnswers, setDraftAnswers] = useState("");
+  const [draftDiagram, setDraftDiagram] = useState<LiveTaskDiagramSpec | null>(null);
   const [liveTaskSearch, setLiveTaskSearch] = useState("");
   const [liveTaskLoading, setLiveTaskLoading] = useState(false);
   const [liveTaskError, setLiveTaskError] = useState<string | null>(null);
@@ -1021,6 +1034,7 @@ export function AssessmentRoundsStudio({ jobs, applications, tenant }: Assessmen
         difficulty: "EASY" | "MEDIUM" | "HARD";
         expectedFocus: string[];
         sampleAnswerPoints: string[];
+        diagram?: LiveTaskDiagramSpec | null;
       }>
     >
   >({});
@@ -1033,6 +1047,20 @@ export function AssessmentRoundsStudio({ jobs, applications, tenant }: Assessmen
   const activeLiveTaskQuestions = activeLiveTaskJobId ? liveTaskQuestionsByJob[activeLiveTaskJobId] || [] : [];
   const activeSelectedLiveTaskIds = activeLiveTaskJobId ? selectedLiveTaskIdsByJob[activeLiveTaskJobId] || [] : [];
 
+  const resetAddLiveTaskDraft = () => {
+    setManualTaskBrief("");
+    setAiGenSkill("");
+    setAiGenDifficulty("MEDIUM");
+    setAiGenError(null);
+    setDraftTitle("");
+    setDraftSkillTag("");
+    setDraftDifficulty("MEDIUM");
+    setDraftPrompt("");
+    setDraftFocus("");
+    setDraftAnswers("");
+    setDraftDiagram(null);
+  };
+
   const saveLiveTaskBank = async (
     nextQuestions: Array<{
       id: string;
@@ -1042,21 +1070,108 @@ export function AssessmentRoundsStudio({ jobs, applications, tenant }: Assessmen
       difficulty: "EASY" | "MEDIUM" | "HARD";
       expectedFocus: string[];
       sampleAnswerPoints: string[];
+      diagram?: LiveTaskDiagramSpec | null;
     }>,
     nextSelectedIds: string[],
   ) => {
     if (!activeLiveTaskJobId || jobs.length === 0) return;
     setLiveTaskSaving(true);
+    setLiveTaskError(null);
     try {
-      await api(`/t/${tenant.slug}/admin/jobs/${activeLiveTaskJobId}/live-task-questions`, {
+      const saved = await api<{
+        ok: boolean;
+        questions?: typeof nextQuestions;
+        selectedIds?: string[];
+      }>(`/t/${tenant.slug}/admin/jobs/${activeLiveTaskJobId}/live-task-questions`, {
         method: "PUT",
         json: { questions: nextQuestions, selectedIds: nextSelectedIds },
       });
-    } catch {
-      // Keep UI responsive
+      if (Array.isArray(saved?.questions)) {
+        setLiveTaskQuestionsByJob((prev) => ({ ...prev, [activeLiveTaskJobId]: saved.questions! }));
+      }
+      if (Array.isArray(saved?.selectedIds)) {
+        setSelectedLiveTaskIdsByJob((prev) => ({ ...prev, [activeLiveTaskJobId]: saved.selectedIds! }));
+      }
+    } catch (err) {
+      setLiveTaskError(err instanceof Error ? err.message : "Could not save live task questions.");
     } finally {
       setLiveTaskSaving(false);
     }
+  };
+
+  const handleGenerateOneLiveTask = async () => {
+    if (!activeLiveTaskJobId || manualTaskBrief.trim().length < 8) {
+      setAiGenError("Please explain the question briefly (at least 8 characters).");
+      return;
+    }
+    setAiGenLoading(true);
+    setAiGenError(null);
+    try {
+      const res = await api<{
+        ok: boolean;
+        question: {
+          id: string;
+          title: string;
+          prompt: string;
+          skillTag: string;
+          difficulty: "EASY" | "MEDIUM" | "HARD";
+          expectedFocus: string[];
+          sampleAnswerPoints: string[];
+          diagram?: LiveTaskDiagramSpec | null;
+        };
+      }>(`/t/${tenant.slug}/admin/jobs/${activeLiveTaskJobId}/live-task-questions/generate-one`, {
+        method: "POST",
+        json: {
+          brief: manualTaskBrief.trim(),
+          skillTag: aiGenSkill.trim() || undefined,
+          difficulty: aiGenDifficulty,
+        },
+      });
+      const q = res.question;
+      setDraftTitle(q.title);
+      setDraftSkillTag(q.skillTag);
+      setDraftDifficulty(q.difficulty);
+      setDraftPrompt(q.prompt);
+      setDraftFocus((q.expectedFocus || []).join("\n"));
+      setDraftAnswers((q.sampleAnswerPoints || []).join("\n"));
+      setDraftDiagram(q.diagram || null);
+      setAddLiveTaskMode("manual");
+    } catch (err) {
+      setAiGenError(err instanceof Error ? err.message : "Could not generate question with AI.");
+    } finally {
+      setAiGenLoading(false);
+    }
+  };
+
+  const handleSaveDraftLiveTask = async () => {
+    if (!activeLiveTaskJobId || !draftTitle.trim() || !draftPrompt.trim()) return;
+    const expectedFocus = draftFocus.split("\n").map((s) => s.trim()).filter(Boolean);
+    const sampleAnswerPoints = draftAnswers.split("\n").map((s) => s.trim()).filter(Boolean);
+    const newQuestion = {
+      id: `custom-${Date.now()}`,
+      title: draftTitle.trim(),
+      skillTag: draftSkillTag.trim() || "Custom",
+      difficulty: draftDifficulty,
+      prompt: draftPrompt.trim(),
+      expectedFocus,
+      sampleAnswerPoints,
+      diagram:
+        draftDiagram ||
+        buildClientFallbackDiagram({
+          title: draftTitle.trim(),
+          prompt: draftPrompt.trim(),
+          skillTag: draftSkillTag.trim() || "Custom",
+          expectedFocus,
+        }),
+    };
+    const nextQuestions = [newQuestion, ...activeLiveTaskQuestions];
+    const nextSelected = [...activeSelectedLiveTaskIds, newQuestion.id];
+    setLiveTaskQuestionsByJob((prev) => ({ ...prev, [activeLiveTaskJobId]: nextQuestions }));
+    setSelectedLiveTaskIdsByJob((prev) => ({ ...prev, [activeLiveTaskJobId]: nextSelected }));
+    setExpandedLiveTaskId(newQuestion.id);
+    setAddLiveTaskOpen(false);
+    resetAddLiveTaskDraft();
+    await saveLiveTaskBank(nextQuestions, nextSelected);
   };
 
   const toggleLiveTaskSelect = (qId: string) => {
@@ -2527,69 +2642,6 @@ SESSION DETAILS:
                         </div>
 
                         <div className="flex-1 min-h-0 space-y-3 overflow-y-scroll bg-[#F8FAFC] p-6">
-                          {addLiveTaskOpen && (
-                            <div
-                              className="fixed inset-0 z-[10000] flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4"
-                              onClick={() => setAddLiveTaskOpen(false)}
-                            >
-                              <div
-                                className="w-full max-w-lg rounded-2xl border border-line bg-white p-6 shadow-2xl space-y-4"
-                                onClick={(e) => e.stopPropagation()}
-                              >
-                                <div className="flex items-center justify-between">
-                                  <h4 className="text-base font-bold text-ink">Task brief</h4>
-                                  <button
-                                    type="button"
-                                    onClick={() => setAddLiveTaskOpen(false)}
-                                    className="text-slate-400 hover:text-ink text-lg font-bold cursor-pointer"
-                                  >
-                                    ×
-                                  </button>
-                                </div>
-                                <textarea
-                                  rows={4}
-                                  value={manualTaskBrief}
-                                  onChange={(e) => setManualTaskBrief(e.target.value)}
-                                  placeholder="Describe the task and what to submit"
-                                  className="w-full rounded-xl border border-line bg-white px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-muted focus:border-[#007EA7] focus:outline-none"
-                                />
-                                <div className="flex justify-end gap-2">
-                                  <button
-                                    type="button"
-                                    onClick={() => setAddLiveTaskOpen(false)}
-                                    className="rounded-lg border border-line bg-white px-4 py-2 text-xs font-semibold text-ink hover:bg-slate-50 cursor-pointer"
-                                  >
-                                    Cancel
-                                  </button>
-                                  <button
-                                    type="button"
-                                    disabled={!manualTaskBrief.trim()}
-                                    onClick={() => {
-                                      setLiveTaskQuestionsByJob((prev) => ({
-                                        ...prev,
-                                        [selectedJobId]: [
-                                          {
-                                            id: `manual-${Date.now()}`,
-                                            title: "Custom Task",
-                                            skillTag: "Custom",
-                                            difficulty: "MEDIUM",
-                                            prompt: manualTaskBrief.trim(),
-                                            expectedFocus: [],
-                                            sampleAnswerPoints: [],
-                                          },
-                                          ...(prev[selectedJobId] || []),
-                                        ],
-                                      }));
-                                      setAddLiveTaskOpen(false);
-                                    }}
-                                    className="rounded-lg bg-[#007EA7] hover:bg-[#0B1B48] px-4 py-2 text-xs font-semibold text-white disabled:opacity-50 cursor-pointer"
-                                  >
-                                    Add question
-                                  </button>
-                                </div>
-                              </div>
-                            </div>
-                          )}
                           {jobs.length === 0 ? (
                             <div className="rounded-2xl border border-dashed border-line bg-canvas/40 p-10 text-center">
                               <p className="text-sm font-bold text-ink">No job created yet</p>
@@ -2795,8 +2847,8 @@ SESSION DETAILS:
                             {jobs.length > 0 && activeLiveTaskQuestions.length > 0 && (
                               <span className="rounded-full border border-line bg-white px-2.5 py-1 text-[11px] font-semibold text-ink-2">
                                 {activeSelectedLiveTaskIds.length > 0
-                                  ? `${activeSelectedLiveTaskIds.length} selected (sent to candidates)`
-                                  : "0 selected · sends random 10"}
+                                  ? `${activeSelectedLiveTaskIds.length} selected · picks 1 per candidate`
+                                  : `0 selected · picks 1 of ${activeLiveTaskQuestions.length} per candidate`}
                                 {liveTaskSaving ? " · Saving…" : ""}
                               </span>
                             )}
@@ -2815,7 +2867,8 @@ SESSION DETAILS:
                             <button
                               type="button"
                               onClick={() => {
-                                setManualTaskBrief("");
+                                resetAddLiveTaskDraft();
+                                setAddLiveTaskMode("ai");
                                 setAddLiveTaskOpen(true);
                               }}
                               className="h-8 inline-flex items-center gap-1.5 rounded-lg border border-[#007EA7] bg-white px-3 text-xs font-semibold text-[#007EA7] hover:bg-[#E6F4F9] transition cursor-pointer"
@@ -2845,27 +2898,184 @@ SESSION DETAILS:
                               onClick={() => setAddLiveTaskOpen(false)}
                             >
                               <div
-                                className="w-full max-w-lg rounded-2xl border border-line bg-white p-6 shadow-2xl space-y-4"
+                                className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-line bg-white shadow-2xl"
                                 onClick={(e) => e.stopPropagation()}
                               >
-                                <div className="flex items-center justify-between">
-                                  <h4 className="text-base font-bold text-ink">Task brief</h4>
+                                <div className="flex items-center justify-between border-b border-line px-6 py-4">
+                                  <div>
+                                    <h4 className="text-base font-bold text-ink">Add Live Task Question</h4>
+                                    <p className="text-xs text-ink-muted">Generate a complete task + diagram with AI from a brief, or write it manually.</p>
+                                  </div>
                                   <button
                                     type="button"
                                     onClick={() => setAddLiveTaskOpen(false)}
-                                    className="text-slate-400 hover:text-ink text-lg font-bold cursor-pointer"
+                                    className="text-slate-400 hover:text-ink text-xl font-bold cursor-pointer"
                                   >
                                     ×
                                   </button>
                                 </div>
-                                <textarea
-                                  rows={4}
-                                  value={manualTaskBrief}
-                                  onChange={(e) => setManualTaskBrief(e.target.value)}
-                                  placeholder="Describe the task and what to submit"
-                                  className="w-full rounded-xl border border-line bg-white px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-muted focus:border-[#007EA7] focus:outline-none"
-                                />
-                                <div className="flex justify-end gap-2">
+
+                                <div className="flex gap-1 border-b border-line bg-slate-50 px-6 py-2.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => setAddLiveTaskMode("ai")}
+                                    className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                                      addLiveTaskMode === "ai"
+                                        ? "bg-[#007EA7] text-white shadow-xs"
+                                        : "bg-white text-ink-2 border border-line hover:bg-slate-100"
+                                    }`}
+                                  >
+                                    <Sparkle size={13} /> Generate with AI
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setAddLiveTaskMode("manual")}
+                                    className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                                      addLiveTaskMode === "manual"
+                                        ? "bg-[#007EA7] text-white shadow-xs"
+                                        : "bg-white text-ink-2 border border-line hover:bg-slate-100"
+                                    }`}
+                                  >
+                                    <Plus size={13} /> Manual entry
+                                  </button>
+                                </div>
+
+                                <div className="flex-1 overflow-y-auto p-6 space-y-4">
+                                  {addLiveTaskMode === "ai" ? (
+                                    <>
+                                      <div className="space-y-1.5">
+                                        <label className="text-xs font-bold text-ink">Explain briefly about the question</label>
+                                        <textarea
+                                          rows={4}
+                                          value={manualTaskBrief}
+                                          onChange={(e) => setManualTaskBrief(e.target.value)}
+                                          placeholder="Example: Ask the candidate to diagnose cavitation in a centrifugal pump operating at 70°C with low NPSH and recommend piping/operating fixes."
+                                          className="w-full rounded-xl border border-line bg-white px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-muted focus:border-[#007EA7] focus:outline-none"
+                                        />
+                                      </div>
+                                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                        <div className="space-y-1">
+                                          <label className="text-xs font-semibold text-ink">Skill / topic (optional)</label>
+                                          <input
+                                            type="text"
+                                            value={aiGenSkill}
+                                            onChange={(e) => setAiGenSkill(e.target.value)}
+                                            placeholder="e.g. Pump Hydraulics"
+                                            className="w-full rounded-xl border border-line bg-white px-3 py-2 text-xs text-ink focus:border-[#007EA7] focus:outline-none"
+                                          />
+                                        </div>
+                                        <div className="space-y-1">
+                                          <label className="text-xs font-semibold text-ink">Difficulty</label>
+                                          <select
+                                            value={aiGenDifficulty}
+                                            onChange={(e) => setAiGenDifficulty(e.target.value as "EASY" | "MEDIUM" | "HARD")}
+                                            className="w-full rounded-xl border border-line bg-white px-3 py-2 text-xs text-ink focus:border-[#007EA7] focus:outline-none"
+                                          >
+                                            <option value="EASY">Easy</option>
+                                            <option value="MEDIUM">Medium</option>
+                                            <option value="HARD">Hard</option>
+                                          </select>
+                                        </div>
+                                      </div>
+                                      {aiGenError && (
+                                        <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-medium text-rose-700">
+                                          {aiGenError}
+                                        </div>
+                                      )}
+                                      <div className="rounded-xl border border-[#007EA7]/20 bg-[#F0F9FC] p-3 text-[11px] text-[#0B4F6C]">
+                                        AI will generate the full scenario, expected focus areas, grading answer points, and a tailored diagram so you can review or edit everything before saving.
+                                      </div>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                                        <div className="sm:col-span-2 space-y-1">
+                                          <label className="text-xs font-bold text-ink">Question title *</label>
+                                          <input
+                                            type="text"
+                                            value={draftTitle}
+                                            onChange={(e) => setDraftTitle(e.target.value)}
+                                            placeholder="e.g. Diagnose Pump Cavitation"
+                                            className="w-full rounded-xl border border-line bg-white px-3 py-2 text-xs text-ink focus:border-[#007EA7] focus:outline-none"
+                                          />
+                                        </div>
+                                        <div className="space-y-1">
+                                          <label className="text-xs font-bold text-ink">Difficulty</label>
+                                          <select
+                                            value={draftDifficulty}
+                                            onChange={(e) => setDraftDifficulty(e.target.value as "EASY" | "MEDIUM" | "HARD")}
+                                            className="w-full rounded-xl border border-line bg-white px-3 py-2 text-xs text-ink focus:border-[#007EA7] focus:outline-none"
+                                          >
+                                            <option value="EASY">Easy</option>
+                                            <option value="MEDIUM">Medium</option>
+                                            <option value="HARD">Hard</option>
+                                          </select>
+                                        </div>
+                                      </div>
+                                      <div className="space-y-1">
+                                        <label className="text-xs font-bold text-ink">Skill / category tag</label>
+                                        <input
+                                          type="text"
+                                          value={draftSkillTag}
+                                          onChange={(e) => setDraftSkillTag(e.target.value)}
+                                          placeholder="e.g. Process Safety, Pump Hydraulics, API Design"
+                                          className="w-full rounded-xl border border-line bg-white px-3 py-2 text-xs text-ink focus:border-[#007EA7] focus:outline-none"
+                                        />
+                                      </div>
+                                      <div className="space-y-1">
+                                        <label className="text-xs font-bold text-ink">Complete question / scenario prompt *</label>
+                                        <textarea
+                                          rows={4}
+                                          value={draftPrompt}
+                                          onChange={(e) => setDraftPrompt(e.target.value)}
+                                          placeholder="Include realistic values, constraints, and what the candidate must deliver."
+                                          className="w-full rounded-xl border border-line bg-white px-3 py-2 text-xs leading-relaxed text-ink focus:border-[#007EA7] focus:outline-none"
+                                        />
+                                      </div>
+                                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                        <div className="space-y-1">
+                                          <label className="text-xs font-bold text-ink">Focus areas (one per line)</label>
+                                          <textarea
+                                            rows={3}
+                                            value={draftFocus}
+                                            onChange={(e) => setDraftFocus(e.target.value)}
+                                            placeholder={"NPSH calculation\nRoot-cause analysis\nCorrective actions"}
+                                            className="w-full rounded-xl border border-line bg-white px-3 py-2 text-xs text-ink focus:border-[#007EA7] focus:outline-none"
+                                          />
+                                        </div>
+                                        <div className="space-y-1">
+                                          <label className="text-xs font-bold text-ink">Expected answer points (one per line)</label>
+                                          <textarea
+                                            rows={3}
+                                            value={draftAnswers}
+                                            onChange={(e) => setDraftAnswers(e.target.value)}
+                                            placeholder={"Identifies low NPSHa vs NPSHr\nRecommends suction head increase\nVerifies impeller damage"}
+                                            className="w-full rounded-xl border border-line bg-white px-3 py-2 text-xs text-ink focus:border-[#007EA7] focus:outline-none"
+                                          />
+                                        </div>
+                                      </div>
+                                      {draftTitle.trim() && draftPrompt.trim() && (
+                                        <div className="space-y-1.5">
+                                          <div className="text-[10.5px] font-bold uppercase tracking-wider text-ink-muted">Diagram preview</div>
+                                          <LiveTaskDiagram
+                                            compact
+                                            spec={
+                                              draftDiagram ||
+                                              buildClientFallbackDiagram({
+                                                title: draftTitle,
+                                                prompt: draftPrompt,
+                                                skillTag: draftSkillTag,
+                                                expectedFocus: draftFocus.split("\n").map((s) => s.trim()).filter(Boolean),
+                                              })
+                                            }
+                                          />
+                                        </div>
+                                      )}
+                                    </>
+                                  )}
+                                </div>
+
+                                <div className="flex items-center justify-end gap-2 border-t border-line bg-white px-6 py-3.5">
                                   <button
                                     type="button"
                                     onClick={() => setAddLiveTaskOpen(false)}
@@ -2873,31 +3083,26 @@ SESSION DETAILS:
                                   >
                                     Cancel
                                   </button>
-                                  <button
-                                    type="button"
-                                    disabled={!manualTaskBrief.trim()}
-                                    onClick={() => {
-                                      setLiveTaskQuestionsByJob((prev) => ({
-                                        ...prev,
-                                        [selectedJobId]: [
-                                          {
-                                            id: `manual-${Date.now()}`,
-                                            title: "Custom Task",
-                                            skillTag: "Custom",
-                                            difficulty: "MEDIUM",
-                                            prompt: manualTaskBrief.trim(),
-                                            expectedFocus: [],
-                                            sampleAnswerPoints: [],
-                                          },
-                                          ...(prev[selectedJobId] || []),
-                                        ],
-                                      }));
-                                      setAddLiveTaskOpen(false);
-                                    }}
-                                    className="rounded-lg bg-[#007EA7] hover:bg-[#0B1B48] px-4 py-2 text-xs font-semibold text-white disabled:opacity-50 cursor-pointer"
-                                  >
-                                    Add question
-                                  </button>
+                                  {addLiveTaskMode === "ai" ? (
+                                    <Button
+                                      type="button"
+                                      size="sm"
+                                      loading={aiGenLoading}
+                                      disabled={aiGenLoading || manualTaskBrief.trim().length < 8}
+                                      onClick={() => void handleGenerateOneLiveTask()}
+                                    >
+                                      {aiGenLoading ? "Generating…" : "Generate Question"}
+                                    </Button>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      disabled={!draftTitle.trim() || !draftPrompt.trim()}
+                                      onClick={() => void handleSaveDraftLiveTask()}
+                                      className="rounded-lg bg-[#007EA7] hover:bg-[#0B1B48] px-4 py-2 text-xs font-semibold text-white disabled:opacity-50 cursor-pointer"
+                                    >
+                                      Save to Bank
+                                    </button>
+                                  )}
                                 </div>
                               </div>
                             </div>
@@ -2972,9 +3177,26 @@ SESSION DETAILS:
                                         {q.difficulty}
                                       </span>
                                     </div>
-                                    <span className="text-[10px] font-semibold text-[#007EA7]">
-                                      {isExpanded ? "Hide details ▲" : "View complete question ▼"}
-                                    </span>
+                                    <div className="flex items-center gap-3">
+                                      <button
+                                        type="button"
+                                        title="Remove question"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          const nextQs = activeLiveTaskQuestions.filter((item) => item.id !== qId);
+                                          const nextSel = activeSelectedLiveTaskIds.filter((id) => id !== qId);
+                                          setLiveTaskQuestionsByJob((prev) => ({ ...prev, [activeLiveTaskJobId]: nextQs }));
+                                          setSelectedLiveTaskIdsByJob((prev) => ({ ...prev, [activeLiveTaskJobId]: nextSel }));
+                                          void saveLiveTaskBank(nextQs, nextSel);
+                                        }}
+                                        className="rounded-md p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 transition cursor-pointer"
+                                      >
+                                        <Trash size={13} />
+                                      </button>
+                                      <span className="text-[10px] font-semibold text-[#007EA7]">
+                                        {isExpanded ? "Hide details ▲" : "View complete question ▼"}
+                                      </span>
+                                    </div>
                                   </div>
                                   <div>
                                     <p className="text-sm font-bold text-ink">{q.title}</p>
@@ -2982,6 +3204,9 @@ SESSION DETAILS:
                                       {q.prompt}
                                     </p>
                                   </div>
+                                  {isExpanded && (
+                                    <LiveTaskDiagram compact spec={buildClientFallbackDiagram(q)} />
+                                  )}
                                   {isExpanded && q.expectedFocus?.length > 0 && (
                                     <div className="flex flex-wrap gap-1.5">
                                       {q.expectedFocus.map((pt) => (

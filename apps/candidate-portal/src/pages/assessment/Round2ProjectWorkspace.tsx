@@ -16,6 +16,7 @@ import { ProctoringAlertDock, useProctoringToasts } from "@/components/proctorin
 import type { ProctoringViolationReport } from "./AssessmentRunner";
 import { ChemicalSandboxWorkspace, type ChemicalBatchSampleDto, type ChemicalControlState, type ChemicalGuideDto } from "./ChemicalSandboxWorkspace";
 import { ItSandboxWorkspace, type CodeLanguage, type CodingChallengeDto } from "./ItSandboxWorkspace";
+import { LiveTaskDiagram, buildClientFallbackDiagram, type LiveTaskDiagramSpec } from "@/components/assessment/LiveTaskDiagram";
 
 export interface Round2TestResultDto {
   id: string;
@@ -58,10 +59,21 @@ export interface Round2LiveQuestionProgressDto {
   currentAnswer: string;
 }
 
+export interface AssignedLiveQuestionDto {
+  id: string;
+  title: string;
+  prompt: string;
+  skillTag: string;
+  difficulty: "EASY" | "MEDIUM" | "HARD";
+  expectedFocus: string[];
+  diagram?: LiveTaskDiagramSpec | null;
+}
+
 export interface Round2TaskSpecDto {
   domain?: "IT" | "CHEMICAL";
   codingChallenge?: CodingChallengeDto;
   liveQuestionProgress?: Round2LiveQuestionProgressDto;
+  assignedLiveQuestion?: AssignedLiveQuestionDto;
   chemicalSandbox?: {
     scenarioType: string;
     initialControls: Omit<ChemicalControlState, "batchDecisions"> & { batchDecisions?: Record<string, "RELEASE" | "QUARANTINE" | "REWORK"> };
@@ -469,23 +481,31 @@ export function Round2ProjectWorkspace({
     return () => document.body.classList.remove("exam-mode");
   }, []);
 
+  const activeAssignedQuestion = spec.assignedLiveQuestion ?? null;
+  const activeAssignedDiagram = activeAssignedQuestion ? buildClientFallbackDiagram(activeAssignedQuestion) : null;
+
   const handleSubmitProject = async (force = false) => {
     if (!force && finishedRef.current) return;
     finishedRef.current = true;
     setSubmitting(true);
     setSubmitError(null);
     try {
+      const answerPayload = activeAssignedQuestion
+        ? { liveQuestionAnswer: { questionId: activeAssignedQuestion.id, answer: liveAnswer.trim() || architectureNotes.trim() } }
+        : liveProgress?.currentQuestion && liveAnswer.trim()
+          ? { liveQuestionAnswer: { questionId: liveProgress.currentQuestion.id, answer: liveAnswer.trim() } }
+          : {};
       const res = await fetch(`/api/t/${tenant.slug}/workflow/applications/${appId}/round2/submit`, {
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json", "x-verity-csrf": "1" },
         body: JSON.stringify({
-          ...(isChemicalDomain
-            ? { chemicalState: chemicalControls, architectureNotes }
-            : { language, code, architectureNotes }),
-          ...(liveProgress?.currentQuestion && liveAnswer.trim()
-            ? { liveQuestionAnswer: { questionId: liveProgress.currentQuestion.id, answer: liveAnswer.trim() } }
-            : {}),
+          ...(activeAssignedQuestion
+            ? { architectureNotes: liveAnswer.trim() || architectureNotes.trim() }
+            : isChemicalDomain
+              ? { chemicalState: chemicalControls, architectureNotes }
+              : { language, code, architectureNotes }),
+          ...answerPayload,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -623,7 +643,7 @@ export function Round2ProjectWorkspace({
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <span className="rounded-full bg-brand-soft px-2.5 py-0.5 text-[11px] font-bold text-brand">
-              Round 2 · {isChemicalDomain ? "Process & QC Lab" : "Coding Task"}
+              Round 2 · {activeAssignedQuestion ? activeAssignedQuestion.skillTag : isChemicalDomain ? "Process & QC Lab" : "Coding Task"}
             </span>
             <span className="text-xs text-ink-muted">{jobTitle}</span>
           </div>
@@ -859,9 +879,82 @@ export function Round2ProjectWorkspace({
 
         </div>
 
-        {/* Right pane: live-task workspace (code editor or live plant simulation, independently scrollable) */}
+        {/* Right pane: live-task workspace (assigned scenario task, code editor, or live plant simulation) */}
         <div className="lg:col-span-8 min-w-0 space-y-4 lg:h-full lg:overflow-y-auto lg:pr-1 pb-6 lg:pt-0">
-          {isChemicalDomain && spec.chemicalSandbox ? (
+          {activeAssignedQuestion && activeAssignedDiagram ? (
+            <div className="space-y-4">
+              <LiveTaskDiagram spec={activeAssignedDiagram} />
+
+              <section className="card p-5 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="rounded-full bg-[#EBF6FA] px-2.5 py-0.5 text-[11px] font-bold text-[#007EA7]">
+                      {activeAssignedQuestion.skillTag}
+                    </span>
+                    <span
+                      className={clsx(
+                        "rounded-full px-2.5 py-0.5 text-[11px] font-bold",
+                        activeAssignedQuestion.difficulty === "HARD"
+                          ? "bg-rose-50 text-rose-700"
+                          : activeAssignedQuestion.difficulty === "MEDIUM"
+                            ? "bg-amber-50 text-amber-800"
+                            : "bg-emerald-50 text-emerald-700",
+                      )}
+                    >
+                      {activeAssignedQuestion.difficulty}
+                    </span>
+                  </div>
+                  <span className="text-[11px] text-ink-muted">
+                    {liveAnswer.trim().length} characters written
+                  </span>
+                </div>
+
+                {activeAssignedQuestion.expectedFocus?.length > 0 && (
+                  <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-2">
+                    <p className="text-[10.5px] font-bold uppercase tracking-wider text-ink-muted">
+                      Key Areas to Cover
+                    </p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {activeAssignedQuestion.expectedFocus.map((pt, i) => (
+                        <span
+                          key={i}
+                          className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-ink-2"
+                        >
+                          {pt}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <div className="space-y-1.5">
+                  <label htmlFor="assigned-live-answer" className="text-xs font-bold text-ink">
+                    Your Solution
+                  </label>
+                  <p className="text-[11px] text-ink-muted">
+                    Explain your diagnosis, design, formulas/calculations, assumptions, and verification steps clearly.
+                  </p>
+                  <textarea
+                    id="assigned-live-answer"
+                    rows={12}
+                    value={liveAnswer}
+                    onChange={(e) => setLiveAnswer(e.target.value)}
+                    placeholder="Write your complete step-by-step solution here..."
+                    className="w-full rounded-xl border border-line-2 bg-white p-3.5 text-sm leading-relaxed text-ink focus:border-[#007EA7] focus:outline-none focus:ring-2 focus:ring-[#007EA7]/15"
+                  />
+                </div>
+
+                <div className="flex items-center justify-between gap-3 pt-1 border-t border-slate-100">
+                  <span className="text-[11px] text-ink-muted">
+                    Pass mark: 70% against the task rubric
+                  </span>
+                  <Button onClick={() => setConfirmSubmit(true)}>
+                    Review &amp; Submit Solution
+                  </Button>
+                </div>
+              </section>
+            </div>
+          ) : isChemicalDomain && spec.chemicalSandbox ? (
             <ChemicalSandboxWorkspace
               tenantSlug={tenant.slug}
               appId={appId}

@@ -167,7 +167,7 @@ function ControlField({
         onChange={(e) => onChange(snapValue(Number(e.target.value), lim))}
         className="w-full accent-[#007EA7] focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand"
       />
-      <div className="flex justify-between font-mono text-[10.5px] text-ink-muted">
+      <div className="flex justify-between gap-2 font-mono text-[10px] text-ink-muted whitespace-nowrap">
         <span>{lim.min}{unit}</span>
         <span>step {lim.step}</span>
         <span>{lim.max}{unit}</span>
@@ -335,92 +335,93 @@ export function ChemicalSandboxWorkspace({
       {/* Process diagram */}
       <div className="bg-[#0b1320] p-4 border-b border-slate-800">
         <div className="overflow-x-auto">
-          <svg viewBox="0 0 900 270" className="w-full min-w-[680px] h-auto select-none" role="img" aria-label="Process diagram: feed tank, feed valve, reactor with cooling jacket and safety valve, distillation column with reflux and reboiler, product tank and bottoms to recovery">
+          <svg viewBox="0 0 900 312" className="w-full min-w-[680px] h-auto select-none" role="img" aria-label="Process diagram: feed tank, feed valve, reactor with cooling jacket and safety valve, distillation column with reflux and reboiler, product tank and bottoms to recovery">
             <defs>
               <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
                 <path d="M 0 0 L 10 5 L 0 10 z" fill="#cbd5e1" />
               </marker>
             </defs>
             {/* Feed → reactor */}
-            <path d="M 112 130 H 213" stroke="#38bdf8" strokeWidth="4" fill="none" markerEnd="url(#arrow)" />
+            <path d="M 112 162 H 213" stroke="#38bdf8" strokeWidth="4" fill="none" markerEnd="url(#arrow)" />
             {/* Reactor → column */}
-            <path d="M 345 130 H 478" stroke={safetyColor} strokeWidth="4" fill="none" markerEnd="url(#arrow)" />
-            <text x="412" y="122" textAnchor="middle" fill="#cbd5e1" fontSize="11">reactor outlet</text>
+            <path d="M 345 162 H 478" stroke={safetyColor} strokeWidth="4" fill="none" markerEnd="url(#arrow)" />
+            <text x="412" y="152" textAnchor="middle" fill="#cbd5e1" fontSize="11">reactor outlet</text>
             {/* Overhead distillate → product */}
-            <path d="M 525 44 V 30 H 690 V 92" stroke="#34d399" strokeWidth="4" fill="none" markerEnd="url(#arrow)" />
-            <text x="610" y="22" textAnchor="middle" fill="#a7f3d0" fontSize="11">overhead distillate (B) → V-401</text>
+            <path d="M 525 76 V 42 H 775 V 124" stroke="#34d399" strokeWidth="4" fill="none" markerEnd="url(#arrow)" />
+            <text x="650" y="30" textAnchor="middle" fill="#a7f3d0" fontSize="11.5" fontWeight="600">overhead distillate (B) → V-401</text>
             {/* Reflux return */}
-            <path d="M 600 30 V 58 H 572" stroke="#fbbf24" strokeWidth="2" fill="none" markerEnd="url(#arrow)" />
-            <text x="606" y="72" fill="#fde68a" fontSize="11">reflux R = {controls.refluxRatio.toFixed(1)}</text>
+            <path d="M 608 42 V 92 H 572" stroke="#fbbf24" strokeWidth="2.5" fill="none" markerEnd="url(#arrow)" />
+            <text x="618" y="88" fill="#fde68a" fontSize="11">reflux R = {controls.refluxRatio.toFixed(1)}</text>
             {/* Bottoms → recovery (dashed) */}
-            <path d="M 525 222 V 246 H 690" stroke="#94a3b8" strokeWidth="3" strokeDasharray="6 4" fill="none" markerEnd="url(#arrow)" />
-            <text x="700" y="243" fill="#cbd5e1" fontSize="11">bottoms: A, solvent, heavies C</text>
-            <text x="700" y="257" fill="#94a3b8" fontSize="10.5">→ solvent recovery (not modelled)</text>
+            <path d="M 525 254 V 282 H 684" stroke="#94a3b8" strokeWidth="3" strokeDasharray="6 4" fill="none" markerEnd="url(#arrow)" />
+            <text x="694" y="279" fill="#cbd5e1" fontSize="11">bottoms: A, solvent, heavies C</text>
+            <text x="694" y="294" fill="#94a3b8" fontSize="10.5">→ solvent recovery (not modelled)</text>
 
             {/* Feed tank */}
-            <rect x="22" y="80" width="90" height="100" rx="10" fill="#132238" stroke="#38bdf8" strokeWidth="2" />
-            <text x="67" y="102" textAnchor="middle" fill="#e2e8f0" fontSize="12" fontWeight="bold">T-101 FEED</text>
-            <text x="67" y="118" textAnchor="middle" fill="#94a3b8" fontSize="10.5">A + solvent</text>
-            <text x="67" y="138" textAnchor="middle" fill="#38bdf8" fontSize="12" fontFamily="monospace">{controls.feedFlowLpm} L/min</text>
-            <text x="67" y="156" textAnchor="middle" fill="#cbd5e1" fontSize="11" fontFamily="monospace">{controls.feedTempC} °C fixed</text>
+            <rect x="22" y="112" width="90" height="100" rx="10" fill="#132238" stroke="#38bdf8" strokeWidth="2" />
+            <text x="67" y="134" textAnchor="middle" fill="#e2e8f0" fontSize="12" fontWeight="bold">T-101 FEED</text>
+            <text x="67" y="150" textAnchor="middle" fill="#94a3b8" fontSize="10.5">A + solvent</text>
+            <text x="67" y="170" textAnchor="middle" fill="#38bdf8" fontSize="12" fontFamily="monospace">{controls.feedFlowLpm} L/min</text>
+            <text x="67" y="188" textAnchor="middle" fill="#cbd5e1" fontSize="11" fontFamily="monospace">{controls.feedTempC} °C fixed</text>
 
             {/* Feed valve */}
-            <polygon points="150,120 170,130 150,140" fill="#38bdf8" />
-            <polygon points="190,120 170,130 190,140" fill="#38bdf8" />
-            <text x="170" y="112" textAnchor="middle" fill="#cbd5e1" fontSize="11" fontFamily="monospace">FV-101</text>
+            <polygon points="150,152 170,162 150,172" fill="#38bdf8" />
+            <polygon points="190,152 170,162 190,172" fill="#38bdf8" />
+            <text x="170" y="143" textAnchor="middle" fill="#cbd5e1" fontSize="11" fontFamily="monospace">FV-101</text>
 
             {/* Reactor with jacket */}
-            <rect x="207" y="58" width="144" height="152" rx="22" fill="none" stroke="#38bdf8" strokeWidth="2" strokeDasharray="4 3" />
-            <rect x="215" y="66" width="128" height="136" rx="18" fill="#111d2e" stroke={safetyColor} strokeWidth="2.5" />
-            <line x1="279" y1="46" x2="279" y2="166" stroke="#94a3b8" strokeWidth="2" />
-            <line x1="252" y1="166" x2="306" y2="166" stroke="#cbd5e1" strokeWidth="3" />
-            <text x="279" y="86" textAnchor="middle" fill="#f8fafc" fontSize="12" fontWeight="bold">CSTR R-201</text>
-            <text x="279" y="104" textAnchor="middle" fill={safetyColor} fontSize="13" fontWeight="bold" fontFamily="monospace">
+            <rect x="207" y="90" width="144" height="152" rx="22" fill="none" stroke="#38bdf8" strokeWidth="2" strokeDasharray="4 3" />
+            <rect x="215" y="98" width="128" height="136" rx="18" fill="#111d2e" stroke={safetyColor} strokeWidth="2.5" />
+            <line x1="279" y1="78" x2="279" y2="198" stroke="#94a3b8" strokeWidth="2" />
+            <line x1="252" y1="198" x2="306" y2="198" stroke="#cbd5e1" strokeWidth="3" />
+            <text x="279" y="118" textAnchor="middle" fill="#f8fafc" fontSize="12" fontWeight="bold">CSTR R-201</text>
+            <text x="279" y="136" textAnchor="middle" fill={safetyColor} fontSize="13" fontWeight="bold" fontFamily="monospace">
               TI-201 {st ? `${st.reactorTempC} °C` : "--"}
             </text>
-            <text x="279" y="121" textAnchor="middle" fill="#e2e8f0" fontSize="11.5" fontFamily="monospace">
+            <text x="279" y="153" textAnchor="middle" fill="#e2e8f0" fontSize="11.5" fontFamily="monospace">
               PI-201 {st ? `${p2(st.reactorPressureBar)} barg` : "--"}
             </text>
-            <text x="279" y="138" textAnchor="middle" fill="#34d399" fontSize="11" fontFamily="monospace">
+            <text x="279" y="170" textAnchor="middle" fill="#34d399" fontSize="10.5" fontFamily="monospace">
               Conv {st ? `${st.conversionPct}%` : "--"} · Sel {st ? `${st.selectivityPct}%` : "--"}
             </text>
-            <text x="279" y="190" textAnchor="middle" fill="#cbd5e1" fontSize="11" fontFamily="monospace">
+            <text x="279" y="220" textAnchor="middle" fill="#cbd5e1" fontSize="11" fontFamily="monospace">
               {controls.agitatorRpm} rpm
             </text>
-            <text x="279" y="226" textAnchor="middle" fill="#7dd3fc" fontSize="11">
-              cooling jacket · coolant valve {controls.coolantValvePct}% open
+            <text x="279" y="264" textAnchor="middle" fill="#7dd3fc" fontSize="11">
+              cooling jacket · valve {controls.coolantValvePct}% open
             </text>
 
-            {/* PSV-201 (automatic) */}
-            <line x1="320" y1="66" x2="320" y2="40" stroke={psvLifting ? "#f87171" : "#fbbf24"} strokeWidth="2" />
-            <polygon points="312,40 328,40 320,28" fill={psvLifting ? "#f87171" : "#fbbf24"} />
-            <text x="336" y="34" fill={psvLifting ? "#fca5a5" : "#fde68a"} fontSize="11" fontFamily="monospace">
+            {/* PSV-201 (automatic — clean headroom with no overlap) */}
+            <line x1="316" y1="98" x2="316" y2="62" stroke={psvLifting ? "#f87171" : "#fbbf24"} strokeWidth="2.5" />
+            <polygon points="308,62 324,62 316,50" fill={psvLifting ? "#f87171" : "#fbbf24"} />
+            <rect x="200" y="18" width="232" height="24" rx="6" fill={psvLifting ? "#450a0a" : "#1e293b"} stroke={psvLifting ? "#f87171" : "#fbbf24"} strokeWidth="1" />
+            <text x="316" y="34" textAnchor="middle" fill={psvLifting ? "#fca5a5" : "#fde68a"} fontSize="10.5" fontFamily="monospace" fontWeight="600">
               PSV-201 auto · set {psvSet.toFixed(1)} barg · {psvLifting ? "LIFTING" : "closed"}
             </text>
 
             {/* Column with reboiler */}
-            <rect x="480" y="44" width="90" height="178" rx="14" fill="#111d2e" stroke="#60a5fa" strokeWidth="2.5" />
-            <line x1="490" y1="84" x2="560" y2="84" stroke="#334155" strokeDasharray="4 3" />
-            <line x1="490" y1="118" x2="560" y2="118" stroke="#334155" strokeDasharray="4 3" />
-            <line x1="490" y1="152" x2="560" y2="152" stroke="#334155" strokeDasharray="4 3" />
-            <text x="525" y="72" textAnchor="middle" fill="#f8fafc" fontSize="12" fontWeight="bold">COL C-301</text>
-            <text x="525" y="140" textAnchor="middle" fill={st && st.floodingPct > loadTarget ? "#f87171" : "#cbd5e1"} fontSize="11.5" fontFamily="monospace">
+            <rect x="480" y="76" width="90" height="178" rx="14" fill="#111d2e" stroke="#60a5fa" strokeWidth="2.5" />
+            <line x1="490" y1="116" x2="560" y2="116" stroke="#334155" strokeDasharray="4 3" />
+            <line x1="490" y1="150" x2="560" y2="150" stroke="#334155" strokeDasharray="4 3" />
+            <line x1="490" y1="184" x2="560" y2="184" stroke="#334155" strokeDasharray="4 3" />
+            <text x="525" y="104" textAnchor="middle" fill="#f8fafc" fontSize="12" fontWeight="bold">COL C-301</text>
+            <text x="525" y="172" textAnchor="middle" fill={st && st.floodingPct > loadTarget ? "#f87171" : "#cbd5e1"} fontSize="11.5" fontFamily="monospace">
               Load {st ? `${st.floodingPct}%` : "--"}
             </text>
-            <text x="525" y="155" textAnchor="middle" fill="#94a3b8" fontSize="10">of flood</text>
-            <rect x="490" y="186" width="70" height="26" rx="6" fill="#1f2937" stroke="#fbbf24" strokeWidth="1.5" />
-            <text x="525" y="203" textAnchor="middle" fill="#fde68a" fontSize="11" fontFamily="monospace">reboiler {controls.reboilerDutyKw} kW</text>
+            <text x="525" y="187" textAnchor="middle" fill="#94a3b8" fontSize="10">of flood</text>
+            <rect x="490" y="218" width="70" height="26" rx="6" fill="#1f2937" stroke="#fbbf24" strokeWidth="1.5" />
+            <text x="525" y="235" textAnchor="middle" fill="#fde68a" fontSize="10.5" fontFamily="monospace">reb {controls.reboilerDutyKw} kW</text>
 
             {/* Product tank */}
-            <rect x="690" y="94" width="170" height="104" rx="12" fill="#102520" stroke="#34d399" strokeWidth="2" />
-            <text x="775" y="116" textAnchor="middle" fill="#ecfdf5" fontSize="12" fontWeight="bold">PRODUCT V-401</text>
-            <text x="775" y="136" textAnchor="middle" fill="#34d399" fontSize="12.5" fontWeight="bold" fontFamily="monospace">
+            <rect x="690" y="126" width="175" height="104" rx="12" fill="#102520" stroke="#34d399" strokeWidth="2" />
+            <text x="777" y="148" textAnchor="middle" fill="#ecfdf5" fontSize="12" fontWeight="bold">PRODUCT V-401</text>
+            <text x="777" y="168" textAnchor="middle" fill="#34d399" fontSize="12.5" fontWeight="bold" fontFamily="monospace">
               Purity {st ? `${st.overheadPurityPct} mol% B` : "--"}
             </text>
-            <text x="775" y="155" textAnchor="middle" fill="#e2e8f0" fontSize="11.5" fontFamily="monospace">
+            <text x="777" y="187" textAnchor="middle" fill="#e2e8f0" fontSize="11.5" fontFamily="monospace">
               Yield {st ? `${st.yieldPct}%` : "--"}
             </text>
-            <text x="775" y="174" textAnchor="middle" fill="#cbd5e1" fontSize="11" fontFamily="monospace">
+            <text x="777" y="206" textAnchor="middle" fill="#cbd5e1" fontSize="11" fontFamily="monospace">
               QC lots {decidedCount}/{batchSamples.length} classified
             </text>
           </svg>
@@ -457,7 +458,7 @@ export function ChemicalSandboxWorkspace({
       </div>
 
       {/* Controls & QC */}
-      <div className="grid gap-5 p-4 lg:grid-cols-2">
+      <div className="grid gap-5 p-4 xl:grid-cols-2">
         <div className="space-y-2.5">
           <h3 className="text-xs font-bold uppercase tracking-wider text-ink-muted">Process controls (6 adjustable)</h3>
           <div className="grid gap-2.5 sm:grid-cols-2 text-xs">

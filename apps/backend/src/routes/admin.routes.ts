@@ -14,6 +14,7 @@ adminRoutes.put("/settings", c.updateSettings);
 adminRoutes.patch("/settings/timezone", adminOnly, c.updateTenantTimezone);
 adminRoutes.get("/jobs/:jobId/live-task-questions", recruiterOnly, c.getLiveTaskQuestions);
 adminRoutes.post("/jobs/:jobId/live-task-questions", recruiterOnly, c.previewLiveTaskQuestions);
+adminRoutes.post("/jobs/:jobId/live-task-questions/generate-one", recruiterOnly, c.generateOneLiveTaskQuestion);
 adminRoutes.put("/jobs/:jobId/live-task-questions", recruiterOnly, c.saveLiveTaskQuestions);
 adminRoutes.put("/profile", c.updateMyProfile);
 adminRoutes.get("/staff", c.listStaff);

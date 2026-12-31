@@ -11,6 +11,7 @@ import type { ResumeSummary } from "@verity/shared";
 import { env } from "../config/env.js";
 import { logger } from "../utils/logger.js";
 import { callAiJson } from "./ai.service.js";
+import { ensureDiagram, sanitizeDiagramSpec, type LiveTaskDiagramSpec } from "./liveTaskDiagram.service.js";
 import { canonicalChemicalAssertions, type ChemicalControlInputs } from "./chemicalPhysics.service.js";
 import {
   CHEMICAL_SCENARIO_VERSION,
@@ -68,6 +69,8 @@ export interface Round2LiveQuestion {
   expectedFocus: string[];
   /** Hidden from candidates; shown to staff for review. */
   sampleAnswerPoints: string[];
+  /** Structured visual diagram tailored to this exact question. */
+  diagram?: LiveTaskDiagramSpec | null;
 }
 
 export interface Round2LiveQuestionProgress {
@@ -87,6 +90,8 @@ export interface Round2TaskSpec {
   chemicalSandbox?: ChemicalSandboxSpec;
   /** 10 tailored practical live-task questions presented randomly one at a time. */
   liveQuestions?: Round2LiveQuestion[];
+  /** The single question picked from the job's 10-question bank or admin-selected subset as this applicant's live task. */
+  assignedLiveQuestion?: Round2LiveQuestion;
   title: string;
   description: string;
   problemStatement: string;
@@ -354,10 +359,23 @@ Return JSON:
       "skillTag": "Specific skill tested (unique across tasks)",
       "difficulty": "EASY" | "MEDIUM" | "HARD",
       "expectedFocus": ["concrete check 1", "concrete check 2", "concrete check 3"],
-      "sampleAnswerPoints": ["precise grading signal 1", "precise grading signal 2", "precise grading signal 3", "precise grading signal 4"]
+      "sampleAnswerPoints": ["precise grading signal 1", "precise grading signal 2", "precise grading signal 3", "precise grading signal 4"],
+      "diagram": {
+        "title": "Diagram title specific to this question",
+        "subtitle": "Short subtitle explaining the visual",
+        "layout": "flow" | "decision" | "layers",
+        "nodes": [
+          { "id": "n1", "label": "Node Name", "sublabel": "Short context", "metric": "Exact value from prompt", "kind": "input" | "process" | "utility" | "alert" | "output" | "decision" }
+        ],
+        "edges": [
+          { "from": "n1", "to": "n2", "label": "Short stream/flow label", "style": "solid" | "dashed" | "recycle" | "alert" }
+        ],
+        "callouts": ["Key parameter or constraint from prompt"]
+      }
     }
   ]
-}`,
+}
+Diagram rules: ALWAYS include 3 to 5 accurate nodes and edges that visually explain THIS exact question with the exact numbers/units/equipment/services mentioned in the prompt. Never emit generic placeholder names.`,
     temperature: 0.55,
     timeoutMs: 60_000,
   }).catch((err) => {
@@ -374,21 +392,26 @@ Return JSON:
     if (!q || typeof q !== "object") continue;
     const prompt = String(q.prompt ?? "").trim();
     const title = String(q.title ?? "").trim();
+    const skillTag = String(q.skillTag ?? (input.requiredSkills[valid.length] || resumeSkills[valid.length] || input.domain)).trim();
+    const expectedFocus = Array.isArray(q.expectedFocus) ? q.expectedFocus.map((x) => String(x).trim()).filter(Boolean).slice(0, 4) : [];
+    const sampleAnswerPoints = Array.isArray(q.sampleAnswerPoints)
+      ? q.sampleAnswerPoints.map((x) => String(x).trim()).filter(Boolean).slice(0, 5)
+      : [];
     const promptKey = prompt.toLowerCase().slice(0, 100);
     const titleKey = title.toLowerCase();
     if (!prompt || prompt.length < 25 || seenPrompts.has(promptKey) || (titleKey && seenTitles.has(titleKey))) continue;
     seenPrompts.add(promptKey);
     if (titleKey) seenTitles.add(titleKey);
+    const finalTitle = title || `Practical Question ${valid.length + 1}`;
     valid.push({
       id: `q${valid.length + 1}`,
-      title: title || `Practical Question ${valid.length + 1}`,
+      title: finalTitle,
       prompt,
-      skillTag: String(q.skillTag ?? (input.requiredSkills[valid.length] || resumeSkills[valid.length] || input.domain)).trim(),
+      skillTag,
       difficulty: normalizeLiveDifficulty(q.difficulty, valid.length),
-      expectedFocus: Array.isArray(q.expectedFocus) ? q.expectedFocus.map((x) => String(x).trim()).filter(Boolean).slice(0, 4) : [],
-      sampleAnswerPoints: Array.isArray(q.sampleAnswerPoints)
-        ? q.sampleAnswerPoints.map((x) => String(x).trim()).filter(Boolean).slice(0, 5)
-        : [],
+      expectedFocus,
+      sampleAnswerPoints,
+      diagram: ensureDiagram({ title: finalTitle, prompt, skillTag, expectedFocus, diagram: sanitizeDiagramSpec(q.diagram) }),
     });
   }
 
@@ -396,10 +419,94 @@ Return JSON:
     const f = fallback[i]!;
     if (seenPrompts.has(f.prompt.toLowerCase())) continue;
     seenPrompts.add(f.prompt.toLowerCase());
-    valid.push({ ...f, id: `q${valid.length + 1}` });
+    valid.push({ ...f, id: `q${valid.length + 1}`, diagram: ensureDiagram(f) });
   }
 
   return valid.slice(0, LIVE_QUESTION_COUNT);
+}
+
+/**
+ * Generates ONE complete live-task question (with expected answers + tailored diagram)
+ * from a brief description entered by an admin.
+ */
+export async function generateSingleLiveTaskQuestion(input: {
+  brief: string;
+  jobTitle: string;
+  jobDescription?: string | null;
+  requiredSkills?: string[];
+  preferredSkills?: string[];
+  skillTag?: string;
+  difficulty?: "EASY" | "MEDIUM" | "HARD";
+  domain: "IT" | "CHEMICAL";
+}): Promise<Round2LiveQuestion> {
+  const brief = input.brief.trim();
+  const preferredDifficulty = input.difficulty ?? "MEDIUM";
+  const parsed = await callAiJson<Record<string, unknown>>({
+    systemPrompt:
+      "You are a senior hiring panelist turning a brief recruiter note into ONE polished, realistic, scenario-based Round 2 live task question with precise grading criteria and a clean visual diagram specification. Output ONLY valid JSON.",
+    message: `Turn this brief into ONE complete Round 2 live task question for the role below.
+
+Job Title: ${input.jobTitle}
+Domain: ${input.domain}
+Job Description: ${(input.jobDescription || "").slice(0, 1200)}
+Required Skills: ${(input.requiredSkills || []).join(", ") || "N/A"}
+Preferred Skill Tag: ${input.skillTag || "Auto"}
+Requested Difficulty: ${preferredDifficulty}
+
+Admin Brief:
+${brief}
+
+Return JSON:
+{
+  "title": "Short specific task title",
+  "prompt": "Concrete, realistic scenario with exact numbers/constraints/inputs and clear deliverable (3-6 sentences)",
+  "skillTag": "Concise skill tag (1-3 words)",
+  "difficulty": "EASY" | "MEDIUM" | "HARD",
+  "expectedFocus": ["focus point 1", "focus point 2", "focus point 3"],
+  "sampleAnswerPoints": ["precise verifiable grading point 1", "grading point 2", "grading point 3", "grading point 4"],
+  "diagram": {
+    "title": "Visual diagram title matching the exact scenario",
+    "subtitle": "Short subtitle",
+    "layout": "flow" | "decision" | "layers",
+    "nodes": [
+      { "id": "n1", "label": "Node name", "sublabel": "Short context", "metric": "Exact value/unit", "kind": "input" | "process" | "utility" | "alert" | "output" | "decision" }
+    ],
+    "edges": [
+      { "from": "n1", "to": "n2", "label": "Flow label", "style": "solid" | "dashed" | "recycle" | "alert" }
+    ],
+    "callouts": ["Key spec/constraint 1", "Key spec/constraint 2"]
+  }
+}`,
+    temperature: 0.35,
+    timeoutMs: 45_000,
+  }).catch((err) => {
+    logger.warn({ err }, "Single live-task question AI generation failed; using structured fallback");
+    return null;
+  });
+
+  const title = String(parsed?.title ?? "").trim() || brief.slice(0, 56).replace(/[.?!]+$/, "") || "Custom Live Task";
+  const prompt = String(parsed?.prompt ?? "").trim() || brief;
+  const skillTag = String(parsed?.skillTag ?? input.skillTag ?? input.domain).trim() || "Custom";
+  const diffRaw = String(parsed?.difficulty ?? preferredDifficulty).toUpperCase();
+  const difficulty: "EASY" | "MEDIUM" | "HARD" =
+    diffRaw === "EASY" || diffRaw === "MEDIUM" || diffRaw === "HARD" ? diffRaw : preferredDifficulty;
+  const expectedFocus = Array.isArray(parsed?.expectedFocus)
+    ? parsed.expectedFocus.map((x) => String(x).trim()).filter(Boolean).slice(0, 5)
+    : ["Structured problem analysis", "Concrete technical reasoning", "Verification & edge cases"];
+  const sampleAnswerPoints = Array.isArray(parsed?.sampleAnswerPoints)
+    ? parsed.sampleAnswerPoints.map((x) => String(x).trim()).filter(Boolean).slice(0, 6)
+    : ["Addresses every constraint mentioned in the scenario", "Provides clear calculations, steps, or design decisions", "Identifies key risks, trade-offs, or verification checks"];
+
+  return {
+    id: `custom-${Date.now()}-${crypto.randomInt(100, 999)}`,
+    title,
+    prompt,
+    skillTag,
+    difficulty,
+    expectedFocus,
+    sampleAnswerPoints,
+    diagram: ensureDiagram({ title, prompt, skillTag, expectedFocus, diagram: sanitizeDiagramSpec(parsed?.diagram) }),
+  };
 }
 
 // ── generation ─────────────────────────────────────────────────────────────
@@ -435,6 +542,60 @@ export async function generateRound2TechnicalProject(input: {
           domain: profile.domain,
           seniority: profile.seniority,
         });
+
+  // If a specific question was selected from the job's 10-question bank / admin selection,
+  // assign that exact tailored question (with its own diagram & AI grading rubric) as this applicant's live task!
+  const pickedQuestion =
+    input.liveQuestionsOverride && input.liveQuestionsOverride.length > 0
+      ? input.liveQuestionsOverride[crypto.randomInt(0, input.liveQuestionsOverride.length)]!
+      : null;
+
+  if (pickedQuestion) {
+    const assigned: Round2LiveQuestion = { ...pickedQuestion, diagram: ensureDiagram(pickedQuestion) };
+    const durationMinutes = input.durationMinutes || (profile.domain === "CHEMICAL" ? 45 : 60);
+    return {
+      domain: profile.domain,
+      orchestratorProfile: profile,
+      liveQuestions: [assigned],
+      assignedLiveQuestion: assigned,
+      title: `${role}: ${assigned.title}`,
+      description: assigned.prompt,
+      problemStatement: assigned.prompt,
+      objectives:
+        assigned.expectedFocus.length > 0
+          ? assigned.expectedFocus
+          : ["Address every constraint and requirement in the scenario", "Show clear step-by-step reasoning and calculations/decisions", "Include verification steps and edge-case/risk handling"],
+      functionalRequirements: [],
+      technicalRequirements: [`Skill area: ${assigned.skillTag}`, `Difficulty: ${assigned.difficulty}`],
+      requiredTechnologies: [assigned.skillTag, ...profile.stackOrUnitOps.slice(0, 3)],
+      expectedDeliverables: ["A clear, structured written solution covering all focus points and calculations"],
+      implementationInstructions: [
+        "Review the scenario diagram and key constraints carefully.",
+        "Write your complete solution with clear steps, calculations, trade-offs, and verification checks.",
+        `Pass mark: ≥ ${ROUND2_PASS_PERCENTAGE}% rubric score.`,
+      ],
+      evaluationCriteria: (assigned.sampleAnswerPoints.length ? assigned.sampleAnswerPoints : assigned.expectedFocus).map((pt, idx) => ({
+        id: `rubric-${idx + 1}`,
+        name: `Criterion ${idx + 1}`,
+        description: pt,
+        maxMarks: Math.round(100 / Math.max(1, (assigned.sampleAnswerPoints.length || assigned.expectedFocus.length))),
+      })),
+      testCases: assigned.expectedFocus.map((pt, idx) => ({
+        id: `focus-${idx + 1}`,
+        title: pt,
+        input: assigned.skillTag,
+        expectedBehavior: pt,
+        hidden: false,
+      })),
+      starterFiles: [],
+      durationMinutes,
+      totalMarks: 100,
+      difficulty: assigned.difficulty,
+      scoringRubric: { pass: `≥ ${ROUND2_PASS_PERCENTAGE}% rubric score`, fail: `< ${ROUND2_PASS_PERCENTAGE}% rubric score` },
+      generatedAt,
+      generatedModel: env.AI_MODEL || "live-task-bank",
+    };
+  }
 
   if (profile.domain === "CHEMICAL") {
     const scenario = chemicalScenario(input.seed);
@@ -552,6 +713,10 @@ export function candidateTaskSpec(spec: Round2TaskSpec | null | undefined, meta?
   if (!spec) return spec;
   const { liveQuestions: _hiddenQuestions, ...baseSpec } = spec;
   const out: Record<string, unknown> = { ...baseSpec, testCases: (spec.testCases || []).filter((t) => !t.hidden) };
+  if (spec.assignedLiveQuestion) {
+    const { sampleAnswerPoints: _hiddenAnswers, ...safeAssigned } = spec.assignedLiveQuestion;
+    out.assignedLiveQuestion = { ...safeAssigned, diagram: ensureDiagram(safeAssigned) };
+  }
   const liveQuestionProgress = buildLiveQuestionProgress(spec, meta);
   if (liveQuestionProgress) out.liveQuestionProgress = liveQuestionProgress;
   if (spec.codingChallenge) {
@@ -624,9 +789,176 @@ export async function gradeRound2Submission(input: {
   language?: string;
   code?: string;
   chemicalState?: Partial<ChemicalControlInputs> | null;
+  writtenAnswer?: string;
 }): Promise<Round2AiReport> {
   const { spec } = input;
   const evaluatedAt = new Date().toISOString();
+
+  if (spec.assignedLiveQuestion) {
+    const q = spec.assignedLiveQuestion;
+    const answerText = String(input.writtenAnswer ?? input.code ?? "").trim();
+    const rubricPoints =
+      q.sampleAnswerPoints && q.sampleAnswerPoints.length > 0
+        ? q.sampleAnswerPoints
+        : q.expectedFocus.length > 0
+          ? q.expectedFocus
+          : ["Addresses the scenario requirements accurately", "Explains reasoning and concrete steps", "Covers verification and edge cases"];
+    const passPct = ROUND2_PASS_PERCENTAGE;
+
+    if (!answerText || answerText.length < 10) {
+      const results: Round2TestResult[] = rubricPoints.map((pt, idx) => ({
+        id: `rubric-${idx + 1}`,
+        title: pt,
+        category: q.skillTag,
+        hidden: true,
+        passed: false,
+        status: "FAILED",
+        expected: pt,
+        actual: "No substantive answer submitted.",
+      }));
+      return {
+        overallScore: 0,
+        maxScore: 100,
+        percentage: 0,
+        passPercentage: passPct,
+        passed: false,
+        testSummary: summarise(results),
+        testResults: results,
+        testExecutionResults: results.map((r) => ({ testCase: r.title, passed: false, details: "No answer submitted" })),
+        criteriaScores: results.map((r, i) => ({
+          criterion: `Criterion ${i + 1}`,
+          score: 0,
+          maxScore: Math.round(100 / Math.max(1, results.length)),
+          feedback: "No substantive answer submitted.",
+        })),
+        skillsDemonstrated: [],
+        skillsMissing: [q.skillTag],
+        codeQualityAnalysis: "Candidate submitted an empty or insufficient response.",
+        technicalStrengths: [],
+        weaknessesAndImprovements: ["Provide a complete written solution addressing every requirement in the prompt."],
+        summary: `0/${results.length} rubric criteria met (0%). Does not meet the ${passPct}% pass mark.`,
+        recommendation: "FAIL",
+        confidence: 1,
+        evaluationLimitations: "Graded against the assigned task rubric.",
+        evaluatedAt,
+        evaluatedModel: "rubric-empty-check",
+      };
+    }
+
+    const aiGrade = await callAiJson<{
+      criteria?: Array<{ index: number; met: boolean; scorePct: number; feedback: string }>;
+      strengths?: string[];
+      improvements?: string[];
+      summary?: string;
+    }>({
+      systemPrompt:
+        "You are a strict, fair senior technical evaluator grading a candidate's Round 2 live task answer against explicit rubric points. Output ONLY valid JSON.",
+      message: `Evaluate the candidate's answer strictly against EACH rubric point.
+
+Task Title: ${q.title}
+Skill: ${q.skillTag}
+Difficulty: ${q.difficulty}
+Scenario Prompt:
+${q.prompt}
+
+Rubric Points (score each 0-100 independently, mark met=true if scorePct >= 65):
+${rubricPoints.map((pt, i) => `${i + 1}. ${pt}`).join("\n")}
+
+Candidate Answer:
+${answerText.slice(0, 8000)}
+
+Return JSON:
+{
+  "criteria": [
+    { "index": 1, "met": true, "scorePct": 85, "feedback": "Concise evidence-based note" }
+  ],
+  "strengths": ["specific strength"],
+  "improvements": ["specific gap"],
+  "summary": "2-sentence overall evaluation"
+}`,
+      temperature: 0,
+      timeoutMs: 45_000,
+    }).catch((err) => {
+      logger.warn({ err }, "Round 2 written-answer AI grading failed; using deterministic keyword rubric");
+      return null;
+    });
+
+    const answerLower = answerText.toLowerCase();
+    const criteriaRows = rubricPoints.map((pt, idx) => {
+      const fromAi = Array.isArray(aiGrade?.criteria)
+        ? aiGrade!.criteria.find((c) => Number(c.index) === idx + 1) ?? aiGrade!.criteria[idx]
+        : undefined;
+      if (fromAi && typeof fromAi.scorePct === "number") {
+        const scorePct = Math.max(0, Math.min(100, Math.round(fromAi.scorePct)));
+        const met = typeof fromAi.met === "boolean" ? fromAi.met : scorePct >= 65;
+        return { pt, scorePct, met, feedback: String(fromAi.feedback || (met ? "Covered well." : "Needs more depth.")) };
+      }
+      // Deterministic coverage fallback when AI is unavailable
+      const keywords = pt
+        .toLowerCase()
+        .replace(/[^a-z0-9\s]/g, " ")
+        .split(/\s+/)
+        .filter((w) => w.length >= 4 && !["that", "with", "from", "this", "must", "should", "have", "each", "more", "into", "when", "will", "about"].includes(w));
+      const matched = keywords.filter((w) => answerLower.includes(w));
+      const coverage = keywords.length ? matched.length / keywords.length : answerText.length >= 120 ? 0.7 : 0.4;
+      const scorePct = Math.max(0, Math.min(100, Math.round(coverage * 100)));
+      const met = scorePct >= 50;
+      return {
+        pt,
+        scorePct,
+        met,
+        feedback: met ? `Addressed key concepts (${matched.slice(0, 3).join(", ") || "substantive detail"}).` : "Missing key expected concepts.",
+      };
+    });
+
+    const pct = Math.round(criteriaRows.reduce((s, r) => s + r.scorePct, 0) / Math.max(1, criteriaRows.length));
+    const passed = pct >= passPct;
+    const results: Round2TestResult[] = criteriaRows.map((c, idx) => ({
+      id: `rubric-${idx + 1}`,
+      title: c.pt,
+      category: q.skillTag,
+      hidden: true,
+      passed: c.met,
+      status: c.met ? "PASSED" : "FAILED",
+      expected: c.pt,
+      actual: `${c.scorePct}% · ${c.feedback}`,
+    }));
+    const summary = summarise(results);
+    return {
+      overallScore: pct,
+      maxScore: 100,
+      percentage: pct,
+      passPercentage: passPct,
+      passed,
+      testSummary: summary,
+      testResults: results,
+      testExecutionResults: results.map((r) => ({ testCase: r.title, passed: r.passed, details: r.actual ?? "" })),
+      criteriaScores: criteriaRows.map((c, idx) => {
+        const max = Math.round(100 / Math.max(1, criteriaRows.length));
+        return { criterion: `Criterion ${idx + 1}`, score: Math.round((c.scorePct / 100) * max), maxScore: max, feedback: c.feedback };
+      }),
+      skillsDemonstrated: passed ? [q.skillTag] : [],
+      skillsMissing: passed ? [] : [q.skillTag],
+      codeQualityAnalysis: String(
+        aiGrade?.summary ||
+          `Evaluated ${answerText.length} characters against ${criteriaRows.length} rubric points for "${q.title}".`,
+      ),
+      technicalStrengths: Array.isArray(aiGrade?.strengths) && aiGrade.strengths.length
+        ? aiGrade.strengths.map(String).slice(0, 5)
+        : criteriaRows.filter((c) => c.met).map((c) => c.pt).slice(0, 4),
+      weaknessesAndImprovements: Array.isArray(aiGrade?.improvements) && aiGrade.improvements.length
+        ? aiGrade.improvements.map(String).slice(0, 5)
+        : criteriaRows.filter((c) => !c.met).map((c) => `Strengthen: ${c.pt}`).slice(0, 4),
+      summary: `${summary.passed}/${summary.total} rubric criteria met (${pct}%). ${passed ? "Meets" : "Does not meet"} the ${passPct}% pass mark.`,
+      recommendation: passed ? "PASS" : "FAIL",
+      confidence: aiGrade ? 0.9 : 0.6,
+      evaluationLimitations: aiGrade
+        ? "Evaluated by AI against the admin/bank rubric points; HR can review the full answer and adjust the decision."
+        : "AI evaluator unavailable; scored using deterministic rubric coverage. HR review recommended.",
+      evaluatedAt,
+      evaluatedModel: aiGrade ? env.AI_MODEL || "ai-rubric" : "deterministic-rubric",
+    };
+  }
 
   if (spec.domain === "CHEMICAL" && spec.chemicalSandbox) {
     const { inputs, state, results } = runChemicalChecks(spec, input.chemicalState, true);

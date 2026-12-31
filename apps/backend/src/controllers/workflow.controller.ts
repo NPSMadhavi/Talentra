@@ -1094,8 +1094,13 @@ export const submitRound2 = ah(async (req, res) => {
   const lateSeconds = deadline && now.getTime() > deadline ? Math.round((now.getTime() - deadline) / 1000) : 0;
 
   let report: Awaited<ReturnType<typeof gradeRound2Submission>>;
+  const writtenAnswer =
+    (liveQuestionAnswer && typeof liveQuestionAnswer.answer === "string" && liveQuestionAnswer.answer.trim()) ||
+    (spec.assignedLiveQuestion ? String(existingAnswers[spec.assignedLiveQuestion.id] ?? "").trim() : "") ||
+    String(architectureNotes ?? "").trim() ||
+    src;
   try {
-    report = await gradeRound2Submission({ spec, language, code: src, chemicalState });
+    report = await gradeRound2Submission({ spec, language, code: src, chemicalState, writtenAnswer });
   } catch (err) {
     await prisma.technicalProjectAssessment.update({
       where: { id: project.id },

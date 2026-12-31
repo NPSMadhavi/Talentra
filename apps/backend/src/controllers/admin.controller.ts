@@ -45,7 +45,13 @@ import { randomToken } from "../utils/crypto.js";
 import { logger } from "../utils/logger.js";
 import { formatInTimeZone } from "../utils/time.js";
 import { ah, conflict, HttpError, notFound, parse } from "../utils/errors.js";
-import { detectOrchestratorProfile, generateRound2LiveQuestions, type Round2LiveQuestion } from "../services/round2Ai.service.js";
+import {
+  detectOrchestratorProfile,
+  generateRound2LiveQuestions,
+  generateSingleLiveTaskQuestion,
+  type Round2LiveQuestion,
+} from "../services/round2Ai.service.js";
+import { ensureDiagram } from "../services/liveTaskDiagram.service.js";
 import { getLiveTaskQuestionBank, saveLiveTaskQuestionBank } from "../services/liveTaskBank.service.js";
 import { tenantOf, userOf } from "../utils/request.js";
 import { addMs, minutes } from "../utils/time.js";
@@ -218,10 +224,56 @@ export const saveLiveTaskQuestions = ah(async (req, res) => {
     ? req.body.selectedIds.filter((id: unknown): id is string => typeof id === "string")
     : undefined;
   const existing = await getLiveTaskQuestionBank(job.id);
-  const nextQuestions = rawQuestions ?? existing.questions;
+  const nextQuestions = (rawQuestions ?? existing.questions).map((q) => ({ ...q, diagram: ensureDiagram(q) }));
   const nextSelected = rawSelectedIds ?? existing.selectedIds;
   const saved = await saveLiveTaskQuestionBank(job.id, nextQuestions, nextSelected);
   res.json({ ok: true, jobId: job.id, jobTitle: job.title, questions: saved.questions, selectedIds: saved.selectedIds, updatedAt: saved.updatedAt });
+});
+
+/**
+ * POST /api/t/:tenantSlug/admin/jobs/:jobId/live-task-questions/generate-one
+ * Expands a short admin brief into one full live-task question (with rubric & diagram).
+ */
+export const generateOneLiveTaskQuestion = ah(async (req, res) => {
+  const tenant = tenantOf(req);
+  const jobId = String(req.params.jobId || "");
+  const job = await prisma.job.findFirst({
+    where: { id: jobId, tenantId: tenant.id },
+    include: { requirements: true },
+  });
+  if (!job) throw notFound("job");
+
+  const brief = String(req.body?.brief ?? "").trim();
+  if (brief.length < 8) {
+    throw new HttpError(400, "brief_too_short", "Please explain the question briefly (at least 8 characters).");
+  }
+  const skillTag = typeof req.body?.skillTag === "string" ? req.body.skillTag.trim() : undefined;
+  const diffRaw = String(req.body?.difficulty ?? "MEDIUM").toUpperCase();
+  const difficulty: "EASY" | "MEDIUM" | "HARD" =
+    diffRaw === "EASY" || diffRaw === "MEDIUM" || diffRaw === "HARD" ? diffRaw : "MEDIUM";
+
+  const requiredSkills = job.requirements.filter((r) => r.kind === "HARD").flatMap((r) => r.keywords);
+  const preferredSkills = job.requirements.filter((r) => r.kind === "PREFERRED").flatMap((r) => r.keywords);
+  const profile = detectOrchestratorProfile({
+    jobTitle: job.title,
+    jobDescription: job.summary,
+    requiredSkills,
+    preferredSkills,
+    responsibilities: job.summary,
+  });
+
+  const question = await generateSingleLiveTaskQuestion({
+    brief,
+    jobTitle: job.title,
+    jobDescription: job.summary,
+    requiredSkills,
+    preferredSkills,
+    skillTag,
+    difficulty,
+    domain: profile.domain,
+  });
+
+  res.json({ ok: true, question });
 });
 
 /**
