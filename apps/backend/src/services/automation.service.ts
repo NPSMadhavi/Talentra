@@ -676,8 +676,8 @@ export async function dispatchRound1IfWithinWindow(inviteId: string): Promise<bo
     data: { stage: "ASSESSMENT" },
   });
 
-  const assessPath = `/applications/${app.id}/assessments/${invite.id}`;
-  await sendTrackedTemplate({
+  const assessPath = `/${app.tenant.slug}/applications/${app.id}/assessments/${invite.id}`;
+  const mailResult = await sendTrackedTemplate({
     tenantId: app.tenantId,
     applicationId: app.id,
     to: app.user.email,
@@ -692,6 +692,15 @@ export async function dispatchRound1IfWithinWindow(inviteId: string): Promise<bo
     path: assessPath,
     dedupKey: `r${invite.roundNumber}-24hr-dispatch-${invite.id}`,
   });
+
+  if (!mailResult.sent) {
+    if (mailResult.skipped) return false;
+    logger.warn(
+      { applicationId: app.id, inviteId: invite.id, round: invite.roundNumber, error: mailResult.error },
+      "24-hour pre-slot assessment email failed to send",
+    );
+    return false;
+  }
 
   await internalEvent(
     app.id,

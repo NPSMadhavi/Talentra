@@ -4,7 +4,6 @@ import { offerDto, onboardingDto, recruiterDto } from "../serializers/candidate.
 import { ownedApplication } from "../services/access.service.js";
 import { emailRecruiters, internalEvent, publishMilestone } from "../services/notification.service.js";
 import { candidateNameOf, offerMeta, offerPdfFor } from "../services/offerFlow.service.js";
-import { changeStage } from "../services/stage.service.js";
 import { ah, conflict, HttpError, notFound, parse } from "../utils/errors.js";
 import { tenantOf, userOf } from "../utils/request.js";
 
@@ -79,19 +78,38 @@ export const acceptOffer = ah(async (req, res) => {
   if (missing.length) {
     throw new HttpError(409, "documents_required", `Upload these documents before signing: ${missing.join(", ")}`);
   }
-  const claimed = await prisma.offer.updateMany({
-    where: { id: offer.id, status: "SENT" },
-    data: { status: "ACCEPTED", respondedAt: new Date(), signatureName, signatureIp: req.ip ?? null },
-  });
-  if (claimed.count === 0) throw conflict("offer_already_answered");
+  const actorId = userOf(req).id;
+  await prisma.$transaction(async (tx) => {
+    const claimed = await tx.offer.updateMany({
+      where: { id: offer.id, status: "SENT" },
+      data: { status: "ACCEPTED", respondedAt: new Date(), signatureName, signatureIp: req.ip ?? null },
+    });
+    if (claimed.count === 0) throw conflict("offer_already_answered");
 
-  await changeStage(app.id, "ONBOARDING", userOf(req).id, "Offer signed by candidate");
+    const curApp = await tx.application.findUniqueOrThrow({ where: { id: app.id }, select: { stage: true } });
+    if (curApp.stage !== "ONBOARDING") {
+      await tx.application.update({
+        where: { id: app.id },
+        data: { stage: "ONBOARDING", closedAt: null },
+      });
+      await tx.applicationEvent.create({
+        data: {
+          applicationId: app.id,
+          type: "stage_changed",
+          visibility: "INTERNAL",
+          data: { from: curApp.stage, to: "ONBOARDING", note: "Offer signed by candidate" },
+          actorUserId: actorId,
+        },
+      });
+    }
+  });
+
   const tenant = tenantOf(req);
   const signed = await offerPdfFor(offer.id, tenant);
   await publishMilestone({
     applicationId: app.id,
     type: "offer_accepted",
-    actorUserId: userOf(req).id,
+    actorUserId: actorId,
     path: `/${tenant.slug}/applications/${app.id}/onboarding`,
     email: { vars: {}, attachments: [{ filename: signed.filename, content: signed.bytes, contentType: "application/pdf" }] },
   });

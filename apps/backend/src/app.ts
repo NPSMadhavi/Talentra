@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import helmet from "helmet";
+import pino from "pino";
 import { pinoHttp } from "pino-http";
 import { env, isProd } from "./config/env.js";
 import { csrfGuard, loadSession } from "./middlewares/auth.middleware.js";
@@ -15,7 +16,7 @@ import { authRoutes } from "./routes/auth.routes.js";
 import { labRoutes } from "./routes/lab.routes.js";
 import { publicCareersRoutes } from "./routes/publicCareers.routes.js";
 import { serveEmbedScript } from "./controllers/publicCareers.controller.js";
-import { logger } from "./utils/logger.js";
+import { logger, redactUrlQuery } from "./utils/logger.js";
 
 export function createApp() {
   const app = express();
@@ -49,7 +50,26 @@ export function createApp() {
       },
     }),
   );
-  app.use(pinoHttp({ logger, autoLogging: { ignore: (req) => req.url === "/api/health" } }));
+  app.use(
+    pinoHttp({
+      logger,
+      autoLogging: { ignore: (req) => req.url === "/api/health" },
+      serializers: {
+        req(req) {
+          const serialized = pino.stdSerializers.req(req);
+          const safeQuery =
+            serialized.query && typeof serialized.query === "object"
+              ? Object.fromEntries(Object.keys(serialized.query).map((k) => [k, "[REDACTED]"]))
+              : undefined;
+          return {
+            ...serialized,
+            url: redactUrlQuery(serialized.url),
+            ...(safeQuery ? { query: safeQuery } : {}),
+          };
+        },
+      },
+    }),
+  );
   app.use(express.json({ limit: "1mb" }));
   app.use(cookieParser());
   // Public External Career Page API & embeddable widget (X-API-Key authenticated, no CSRF cookie)

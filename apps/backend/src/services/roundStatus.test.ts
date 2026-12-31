@@ -107,7 +107,7 @@ test("pipeline rules: first is the AI assessment, one live task, last is an inte
   assert.throws(() => normalisePipeline([ok, ok]), /first round/);
   assert.throws(
     () => normalisePipeline([{ kind: "AI_ASSESSMENT", name: "A", durationMinutes: 60 }, { kind: "AI_LIVE_TASK", name: "T", durationMinutes: 60 }]),
-    /last round/,
+    /final round/,
   );
   assert.throws(
     () =>

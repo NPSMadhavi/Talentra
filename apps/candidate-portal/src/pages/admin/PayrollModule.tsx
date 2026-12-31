@@ -105,7 +105,10 @@ export function PayrollModule({ tenant }: { tenant: { slug: string; name: string
     dept: string;
     joiningDate: string;
     ctc: string;
+    grossMonthly: string;
     net: string;
+    location: string;
+    email: string;
   } | null>(null);
   const [drafts, setDrafts] = useState<Record<string, EmployeeDraft>>({});
   const [savingId, setSavingId] = useState<string | null>(null);
@@ -244,28 +247,23 @@ export function PayrollModule({ tenant }: { tenant: { slug: string; name: string
         </div>
         <button
           type="button"
+          disabled={filtered.length === 0}
           onClick={() => {
+            if (filtered.length === 0) return;
             const csvRows = [
               ["Employee ID", "Name", "Role", "Department", "Joining Date", "Annual CTC", "Monthly Net (est.)"],
-              ...(employees.length === 0
-                ? [
-                    ["EMP1", "Pavan Kumar", "Chemical Engineer", "Engineering", "Jan 1, 2027", "2,40,000", "17,495"],
-                    ["EMP2", "Priya Nair", "Data Analyst", "Analytics", "Jan 4, 2027", "6,00,000", "43,738"],
-                    ["EMP3", "Kavya Iyer", "HR Executive", "People", "Jan 6, 2027", "4,50,000", "32,803"],
-                    ["EMP4", "Neha Gupta", "Content Strategist", "Marketing", "Jan 11, 2027", "4,90,000", "35,719"],
-                  ]
-                : filtered.map((emp) => {
-                    const d = drafts[emp.id] || toDraft(emp);
-                    return [
-                      d.employeeId || emp.id.slice(0, 6).toUpperCase(),
-                      emp.fullName,
-                      emp.jobTitle,
-                      d.department || "Engineering",
-                      d.joiningDate || "TBD",
-                      String(Number(d.annualSalary) || 0),
-                      String(Number(emp.ctcBreakdown?.netMonthly) || 0),
-                    ];
-                  })),
+              ...filtered.map((emp) => {
+                const d = drafts[emp.id] || toDraft(emp);
+                return [
+                  d.employeeId || emp.id.slice(0, 6).toUpperCase(),
+                  emp.fullName,
+                  emp.jobTitle,
+                  d.department || "Engineering",
+                  d.joiningDate || "TBD",
+                  String(Number(d.annualSalary) || 0),
+                  String(Number(emp.ctcBreakdown?.netMonthly) || 0),
+                ];
+              }),
             ];
             const csv = csvRows
               .map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(","))
@@ -278,7 +276,7 @@ export function PayrollModule({ tenant }: { tenant: { slug: string; name: string
             a.click();
             URL.revokeObjectURL(url);
           }}
-          className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-ink hover:bg-slate-50 shadow-sm self-start sm:self-auto cursor-pointer"
+          className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-ink hover:bg-slate-50 shadow-sm self-start sm:self-auto cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
         >
           Export CSV
         </button>
@@ -306,7 +304,10 @@ export function PayrollModule({ tenant }: { tenant: { slug: string; name: string
                 dept: d.department || "Engineering",
                 joiningDate: d.joiningDate || "TBD",
                 ctc: (Number(d.annualSalary) || 0).toLocaleString("en-IN"),
+                grossMonthly: (Number(emp.ctcBreakdown?.grossMonthly) || 0).toLocaleString("en-IN"),
                 net: (Number(emp.ctcBreakdown?.netMonthly) || 0).toLocaleString("en-IN"),
+                location: emp.location || "—",
+                email: emp.email || "—",
               };
             });
         const depts = Array.from(new Set(rows.map((r) => r.dept)));
@@ -729,9 +730,7 @@ export function PayrollModule({ tenant }: { tenant: { slug: string; name: string
                   </div>
                   <div className="rounded-xl border border-slate-200 p-3">
                     <div className="text-[10px] font-semibold uppercase text-ink-muted">GROSS MONTHLY (EST.)</div>
-                    <div className="font-bold text-ink mt-1">
-                      {viewEmployee.empId === "EMP1" ? "18,655" : viewEmployee.net}
-                    </div>
+                    <div className="font-bold text-ink mt-1">{viewEmployee.grossMonthly}</div>
                   </div>
                   <div className="rounded-xl border border-slate-200 p-3">
                     <div className="text-[10px] font-semibold uppercase text-ink-muted">MONTHLY NET (EST.)</div>
@@ -739,11 +738,11 @@ export function PayrollModule({ tenant }: { tenant: { slug: string; name: string
                   </div>
                   <div className="rounded-xl border border-slate-200 p-3">
                     <div className="text-[10px] font-semibold uppercase text-ink-muted">WORK LOCATION</div>
-                    <div className="font-bold text-ink mt-1">Singapore</div>
+                    <div className="font-bold text-ink mt-1">{viewEmployee.location}</div>
                   </div>
                   <div className="col-span-2 rounded-xl border border-slate-200 p-3">
-                    <div className="text-[10px] font-semibold uppercase text-ink-muted">REFERENCE</div>
-                    <div className="font-bold text-ink mt-1">NET-2612-QY44</div>
+                    <div className="text-[10px] font-semibold uppercase text-ink-muted">EMAIL</div>
+                    <div className="font-bold text-ink mt-1">{viewEmployee.email}</div>
                   </div>
                 </div>
                 <div className="flex justify-end">

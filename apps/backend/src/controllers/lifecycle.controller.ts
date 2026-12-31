@@ -398,24 +398,43 @@ export const approveAndSendOffer = ah(async (req, res) => {
   const round = await finalRoundOf(offer.applicationId);
   if (round?.hrDecision !== FINAL_ROUND_SELECTED) throw conflict("final_round_not_selected");
 
-  const now = new Date();
-  const respondBy = new Date(now.getTime() + OFFER_RESPONSE_DAYS * 86_400_000);
-  const claimed = await prisma.offer.updateMany({
-    where: { id: offer.id, status: "DRAFT" },
-    data: {
-      status: "SENT",
-      approvalStatus: "SENT",
-      approvedBy: userOf(req).email,
-      approvedAt: now,
-      sentAt: now,
-      respondBy,
-    },
-  });
-  if (claimed.count === 0) throw conflict("offer_already_sent");
-
   await ensureDocConfigs(tenant.id);
   const tasks = await ensureOnboardingTasks(tenant.id, offer.applicationId);
-  await changeStage(offer.applicationId, "OFFER", userOf(req).id, "Offer approved and sent");
+
+  const actor = userOf(req);
+  const now = new Date();
+  const respondBy = new Date(now.getTime() + OFFER_RESPONSE_DAYS * 86_400_000);
+  await prisma.$transaction(async (tx) => {
+    const claimed = await tx.offer.updateMany({
+      where: { id: offer.id, status: "DRAFT" },
+      data: {
+        status: "SENT",
+        approvalStatus: "SENT",
+        approvedBy: actor.email,
+        approvedAt: now,
+        sentAt: now,
+        respondBy,
+      },
+    });
+    if (claimed.count === 0) throw conflict("offer_already_sent");
+
+    const curApp = await tx.application.findUniqueOrThrow({ where: { id: offer.applicationId }, select: { stage: true } });
+    if (curApp.stage !== "OFFER") {
+      await tx.application.update({
+        where: { id: offer.applicationId },
+        data: { stage: "OFFER", closedAt: null },
+      });
+      await tx.applicationEvent.create({
+        data: {
+          applicationId: offer.applicationId,
+          type: "stage_changed",
+          visibility: "INTERNAL",
+          data: { from: curApp.stage, to: "OFFER", note: "Offer approved and sent" },
+          actorUserId: actor.id,
+        },
+      });
+    }
+  });
 
   const pdf = await offerPdfFor(offer.id, tenant);
   await publishMilestone({
